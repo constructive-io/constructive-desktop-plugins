@@ -25,7 +25,11 @@ type Connection<T> = { nodes: (T | null)[] } | null;
 type Commit = { id: string; treeId: string | null };
 type Ref = { id: string; commitId: string | null };
 export type OpenFlow = { graph: Graph; canonical: boolean };
-export type Execution = { status: string; errorMessage: string | null; outputPayload: unknown };
+export type Execution = {
+  status: string;
+  errorMessage: string | null;
+  outputPayload: unknown;
+};
 type NodeState = { nodeName: string; status: string };
 
 const CATALOG = `query DesktopFlowsCatalog {
@@ -51,6 +55,14 @@ const OBJECT = `query DesktopFlowObject($scope: UUID!, $id: UUID!) {
   }
 }`;
 const READ = `query DesktopReadFlow($id: UUID!) { readFunctionGraph(graphId: $id) }`;
+const CREATE_STORE = `mutation DesktopCreateFlowStore($scope: UUID!, $name: String!) {
+  createFunctionGraphStore(input: { functionGraphStore: { scopeId: $scope, name: $name } }) {
+    functionGraphStore { id name scopeId }
+  }
+}`;
+const DELETE_STORE = `mutation DesktopDeleteFlowStore($id: UUID!) {
+  deleteFunctionGraphStore(input: { id: $id }) { functionGraphStore { id } }
+}`;
 const CREATE_OBJECT = `mutation DesktopCreateFlowObject($object: FunctionGraphObjectInput!) {
   createFunctionGraphObject(input: { functionGraphObject: $object }) { functionGraphObject { id } }
 }`;
@@ -97,10 +109,13 @@ export function createFlowsApi(host: PluginHost) {
 
   async function references(store: Store, flow: Flow | undefined) {
     const draft = draftName(flow);
-    const data = await request<{ functionGraphRefs: Connection<Ref & { name: string }> }>(
-      REFERENCES,
-      { scope: store.scopeId, store: store.id, names: [draft, 'main'] },
-    );
+    const data = await request<{
+      functionGraphRefs: Connection<Ref & { name: string }>;
+    }>(REFERENCES, {
+      scope: store.scopeId,
+      store: store.id,
+      names: [draft, 'main'],
+    });
     const refs = rows(data.functionGraphRefs);
     return {
       draft: refs.find((ref) => ref.name === draft),
@@ -116,7 +131,9 @@ export function createFlowsApi(host: PluginHost) {
     });
     const treeId = rows(data.functionGraphCommits)[0]?.treeId;
     if (!treeId) return null;
-    const object = await request<{ functionGraphObjects: Connection<{ data: unknown }> }>(OBJECT, {
+    const object = await request<{
+      functionGraphObjects: Connection<{ data: unknown }>;
+    }>(OBJECT, {
       scope: store.scopeId,
       id: treeId,
     });
@@ -130,7 +147,9 @@ export function createFlowsApi(host: PluginHost) {
     context = graph.context ?? 'function',
     definitionsCommitId?: string | null,
   ) {
-    const data = await request<{ importGraphJson: { result: string | null } | null }>(IMPORT, {
+    const data = await request<{
+      importGraphJson: { result: string | null } | null;
+    }>(IMPORT, {
       input: {
         scopeId,
         name,
@@ -175,7 +194,9 @@ export function createFlowsApi(host: PluginHost) {
         if (graph) return { graph, canonical: false };
       }
       if (!flow) return null;
-      const data = await request<{ readFunctionGraph: unknown }>(READ, { id: flow.id });
+      const data = await request<{ readFunctionGraph: unknown }>(READ, {
+        id: flow.id,
+      });
       const graph = readGraph(data.readFunctionGraph);
       if (!graph) throw new Error('The server did not return a readable flow graph.');
       return { graph, canonical: true };
@@ -185,13 +206,19 @@ export function createFlowsApi(host: PluginHost) {
       const { scopeId, id: storeId } = store;
       const { draft, main } = await references(store, flow);
       const object = await request<{
-        createFunctionGraphObject: { functionGraphObject: { id: string } | null } | null;
-      }>(CREATE_OBJECT, { object: { id: crypto.randomUUID(), scopeId, data: graph } });
+        createFunctionGraphObject: {
+          functionGraphObject: { id: string } | null;
+        } | null;
+      }>(CREATE_OBJECT, {
+        object: { id: crypto.randomUUID(), scopeId, data: graph },
+      });
       const treeId = object.createFunctionGraphObject?.functionGraphObject?.id;
       if (!treeId) throw new Error('The server did not store the flow snapshot.');
       const parent = draft?.commitId ?? main?.commitId;
       const commit = await request<{
-        createFunctionGraphCommit: { functionGraphCommit: { id: string } | null } | null;
+        createFunctionGraphCommit: {
+          functionGraphCommit: { id: string } | null;
+        } | null;
       }>(CREATE_COMMIT, {
         commit: {
           scopeId,
@@ -212,18 +239,36 @@ export function createFlowsApi(host: PluginHost) {
       } else {
         const data = await request<{
           createFunctionGraphRef: { functionGraphRef: Ref | null } | null;
-        }>(CREATE_REF, { ref: { scopeId, storeId, name: draftName(flow), commitId: id } });
+        }>(CREATE_REF, {
+          ref: { scopeId, storeId, name: draftName(flow), commitId: id },
+        });
         if (!data.createFunctionGraphRef?.functionGraphRef)
           throw new Error('The server did not publish the draft.');
       }
     },
 
-    importExample(scopeId: string, graph: Graph) {
-      return importFlow(scopeId, `${graph.name}-${crypto.randomUUID().slice(0, 8)}`, graph);
+    async createStore(scopeId: string, name: string) {
+      const result = await request<{
+        createFunctionGraphStore: { functionGraphStore: Store | null } | null;
+      }>(CREATE_STORE, { scope: scopeId, name });
+      const store = result.createFunctionGraphStore?.functionGraphStore;
+      if (!store) throw new Error('The server did not create the flow store.');
+      return store;
+    },
+
+    async deleteStore(store: Store) {
+      const result = await request<{
+        deleteFunctionGraphStore: {
+          functionGraphStore: { id: string } | null;
+        } | null;
+      }>(DELETE_STORE, { id: store.id });
+      if (result.deleteFunctionGraphStore?.functionGraphStore?.id !== store.id) {
+        throw new Error('The server did not delete the flow store.');
+      }
     },
 
     async run(
-      store: Store,
+      store: Pick<Store, 'scopeId'>,
       flow: Flow | undefined,
       opened: OpenFlow,
       inputs: Record<string, unknown>,
@@ -238,7 +283,9 @@ export function createFlowsApi(host: PluginHost) {
               flow?.context,
               flow?.definitionsCommitId,
             );
-      const data = await request<{ startExecution: { result: string | null } | null }>(START, {
+      const data = await request<{
+        startExecution: { result: string | null } | null;
+      }>(START, {
         id,
         inputs,
       });

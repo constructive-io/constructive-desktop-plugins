@@ -1,38 +1,172 @@
 import { Button } from '@constructive-io/ui/button';
-import type { Graph, Node } from '@fbp/types';
+import { Input } from '@constructive-io/ui/input';
+import { Textarea } from '@constructive-io/ui/textarea';
+import { nativeSelectClass } from '@constructive-io/ui/workspace-kit';
+import type { Graph, Node, PropDefinition } from '@fbp/types';
+import { useState } from 'react';
 
-import { edgeKey } from './graph-model';
+import { authoredName, boundaryField, edgeKey } from './graph-model';
+
+function Property({
+  definition,
+  value,
+  document,
+  onChange,
+}: {
+  definition: PropDefinition;
+  value: unknown;
+  document: boolean;
+  onChange: (value: unknown) => void;
+}) {
+  const text =
+    value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  switch (definition.type?.toLowerCase()) {
+    case 'boolean':
+      return (
+        <input
+          type='checkbox'
+          checked={value === true}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+      );
+    case 'number':
+      return (
+        <Input
+          type='number'
+          step='any'
+          value={text}
+          onChange={(event) =>
+            onChange(
+              Number.isFinite(event.target.valueAsNumber) ? event.target.valueAsNumber : null,
+            )
+          }
+        />
+      );
+    case 'enum':
+    case 'select': {
+      const options = definition.options ?? [];
+      return (
+        <select
+          className={nativeSelectClass}
+          aria-label={definition.name}
+          value={text}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {!options.includes(text) && (
+            <option value={text} disabled>
+              {text || 'Choose a value'}
+            </option>
+          )}
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      );
+    }
+    default:
+      return document ? (
+        <Textarea
+          className='font-mono'
+          aria-label={definition.name}
+          rows={6}
+          spellCheck={false}
+          placeholder='query { … }'
+          value={text}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <Input value={text} onChange={(event) => onChange(event.target.value)} />
+      );
+  }
+}
+
+function NameEditor({ node, onRename }: { node: Node; onRename: (name: string) => void }) {
+  const [name, setName] = useState(authoredName(node));
+  const field = boundaryField(node);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onRename(name);
+      }}
+    >
+      <label className='block'>
+        {field === 'portName'
+          ? 'Boundary port name'
+          : field
+            ? 'Boundary property name'
+            : 'Node name'}
+        <Input value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <Button type='submit' size='sm' variant='outline'>
+        Rename
+      </Button>
+    </form>
+  );
+}
 
 export function FlowDetails({
   graph,
   node,
+  definitions,
+  disabled,
+  onRename,
+  onProperty,
+  onDeleteNode,
   onDeleteEdge,
 }: {
   graph: Graph;
   node: Node | undefined;
+  definitions: PropDefinition[];
+  disabled: boolean;
+  onRename: (name: string) => void;
+  onProperty: (definition: PropDefinition, value: unknown) => void;
+  onDeleteNode: () => void;
   onDeleteEdge: (key: string) => void;
 }) {
   const edges = node
     ? graph.edges.filter((edge) => edge.src.node === node.name || edge.dst.node === node.name)
     : [];
+  const properties = new Map<string, PropDefinition>();
+  for (const prop of node?.props ?? []) properties.set(prop.name, prop);
+  for (const prop of definitions) properties.set(prop.name, prop);
+  if (node) properties.delete(boundaryField(node) ?? '');
   return (
     <aside className='max-h-44 overflow-auto border-t border-border p-3 text-xs @2xl:max-h-none @2xl:w-52 @2xl:shrink-0 @2xl:border-l @2xl:border-t-0'>
       {node ? (
-        <>
-          <h2 className='break-words text-sm font-medium'>{node.name}</h2>
+        <fieldset disabled={disabled} className='min-w-0'>
+          <NameEditor
+            key={JSON.stringify([node.name, authoredName(node)])}
+            node={node}
+            onRename={onRename}
+          />
           <p className='break-words text-muted-foreground'>{node.type}</p>
+          <Button type='button' variant='outline' size='sm' onClick={onDeleteNode}>
+            Delete node
+          </Button>
           <h3 className='mt-3 font-medium'>Properties</h3>
-          {node.props?.length ? (
-            <dl className='mt-1 space-y-1'>
-              {node.props.map((prop) => (
-                <div key={prop.name}>
-                  <dt className='text-muted-foreground'>{prop.name}</dt>
-                  <dd className='whitespace-pre-wrap break-all font-mono'>
-                    {JSON.stringify(prop.value) ?? 'Not set'}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+          {properties.size ? (
+            <div className='mt-1 space-y-1'>
+              {[...properties.values()].map((prop) => {
+                const stored = node.props?.find((entry) => entry.name === prop.name);
+                return (
+                  <label key={prop.name} className='block'>
+                    {prop.name}
+                    <Property
+                      definition={prop}
+                      value={stored ? stored.value : prop.default}
+                      document={
+                        ['graphql:request', 'graphql/request'].includes(node.type) &&
+                        prop.name === 'document'
+                      }
+                      onChange={(value) => onProperty(prop, value)}
+                    />
+                  </label>
+                );
+              })}
+            </div>
           ) : (
             <p className='text-muted-foreground'>No properties</p>
           )}
@@ -60,7 +194,7 @@ export function FlowDetails({
           ) : (
             <p className='text-muted-foreground'>No connections</p>
           )}
-        </>
+        </fieldset>
       ) : (
         <p className='text-muted-foreground'>
           Select a node to see its properties and connections.

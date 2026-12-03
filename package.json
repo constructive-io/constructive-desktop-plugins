@@ -18,6 +18,7 @@
   "scripts": {
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
+    "e2e": "node --test e2e/flows.test.mjs",
     "deps": "pnpm up -r -i -L",
     "policy": "pnpm-policy generate",
     "policy:check": "pnpm-policy check"

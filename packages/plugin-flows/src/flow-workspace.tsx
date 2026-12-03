@@ -17,7 +17,17 @@ import {
   type Store,
 } from './flows-api';
 import { FlowsCanvas } from './flows-canvas';
-import { connect, disconnect, moveNode, nextName, nextNodePosition, samePort } from './graph-model';
+import {
+  connect,
+  disconnect,
+  moveNode,
+  nextName,
+  nextNodePosition,
+  removeNode,
+  renameNode,
+  samePort,
+  setNodeProperty,
+} from './graph-model';
 
 type Api = ReturnType<typeof createFlowsApi>;
 type Run = Awaited<ReturnType<Api['execution']>>;
@@ -34,18 +44,23 @@ function message(error: unknown) {
 export function FlowWorkspace({
   api,
   store,
+  scopeId,
   flow,
   initial,
   functions,
+  onSaved,
 }: {
   api: Api;
-  store: Store;
-  flow: Flow | undefined;
+  store?: Store;
+  scopeId: string;
+  flow?: Flow;
   initial: OpenFlow;
   functions: FunctionDefinition[];
+  onSaved: (store: Store, graph: Graph) => void;
 }) {
   const [opened, setOpened] = useState(initial);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!store);
+  const [target, setTarget] = useState(store);
   const [selected, setSelected] = useState<string | null>(null);
   const [source, setSource] = useState<EdgeEndpoint | null>(null);
   const [error, setError] = useState('');
@@ -56,6 +71,28 @@ export function FlowWorkspace({
   const [input, setInput] = useState('{}');
   const { graph } = opened;
   const lookup = new Map(functions.map((fn) => [typeOf(fn), fn]));
+  const selectedNode = graph.nodes.find((node) => node.name === selected);
+
+  function deleteSelection() {
+    if (!selectedNode || activity) return;
+    change(removeNode(graph, selectedNode));
+    setSelected(null);
+    if (source?.node === selectedNode.name) setSource(null);
+  }
+
+  function renameSelection(name: string) {
+    if (!selectedNode || activity) return;
+    setError('');
+    try {
+      const next = renameNode(graph, selectedNode, name);
+      const renamed = next.nodes[graph.nodes.indexOf(selectedNode)];
+      change(next);
+      setSelected(renamed.name);
+      if (source?.node === selectedNode.name) setSource({ ...source, node: renamed.name });
+    } catch (error) {
+      setError(message(error));
+    }
+  }
 
   useEffect(() => {
     if (!runId) return;
@@ -136,9 +173,15 @@ export function FlowWorkspace({
     setActivity('saving');
     setError('');
     try {
-      await api.save(store, flow, graph);
+      const name = graph.name.trim() || 'Untitled flow';
+      const destination = target ?? (await api.createStore(scopeId, name));
+      setTarget(destination);
+      const snapshot = { ...graph, name };
+      await api.save(destination, flow, snapshot);
+      setOpened({ graph: snapshot, canonical: false });
       setDirty(false);
       setNotice('Draft saved');
+      onSaved(destination, snapshot);
     } catch (error) {
       setError(message(error));
     } finally {
@@ -155,7 +198,14 @@ export function FlowWorkspace({
         throw new Error('Enter run inputs as a JSON object.');
       }
       setRun(null);
-      setRunId(await api.run(store, flow, opened, inputs as Record<string, unknown>));
+      setRunId(
+        await api.run(
+          { scopeId: target?.scopeId ?? scopeId },
+          flow,
+          opened,
+          inputs as Record<string, unknown>,
+        ),
+      );
     } catch (error) {
       setError(error instanceof SyntaxError ? 'Run inputs are not valid JSON.' : message(error));
     } finally {
@@ -164,8 +214,31 @@ export function FlowWorkspace({
   }
 
   return (
-    <div className='flex min-h-0 flex-1 flex-col'>
+    <div
+      className='flex min-h-0 flex-1 flex-col'
+      onKeyDown={(event) => {
+        if (
+          !selectedNode ||
+          activity ||
+          !['Delete', 'Backspace'].includes(event.key) ||
+          !(event.target instanceof Element) ||
+          event.target.closest('input, textarea, select, [contenteditable]')
+        )
+          return;
+        event.preventDefault();
+        deleteSelection();
+      }}
+    >
       <PluginToolbar>
+        <label className='flex min-w-0 items-center gap-2 text-xs'>
+          Flow name
+          <input
+            className='min-w-0 rounded border border-input bg-background px-2 py-1'
+            value={graph.name}
+            disabled={!!activity}
+            onChange={(event) => change({ ...graph, name: event.target.value })}
+          />
+        </label>
         <label className='flex min-w-0 items-center gap-2 text-xs'>
           Add node
           <select
@@ -188,16 +261,34 @@ export function FlowWorkspace({
           size='sm'
           variant='outline'
           onClick={() => void save()}
-          disabled={!dirty || !!activity}
+          disabled={!dirty || !!activity || (!target && !scopeId)}
         >
           {activity === 'saving' ? 'Saving…' : 'Save draft'}
         </Button>
         <Button
           size='sm'
           onClick={() => void start()}
-          disabled={!!activity || !!runId || !graph.nodes.length}
+          disabled={!!activity || !!runId || !graph.nodes.length || !target}
         >
           {activity === 'starting' ? 'Starting…' : 'Run on server'}
+        </Button>
+        <Button
+          size='sm'
+          variant='outline'
+          onClick={() => {
+            const url = URL.createObjectURL(
+              new Blob([JSON.stringify(graph, null, 2)], {
+                type: 'application/json',
+              }),
+            );
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${graph.name.trim() || 'flow'}.json`;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 0);
+          }}
+        >
+          Export JSON
         </Button>
         <span role='status' className='text-xs text-muted-foreground'>
           {dirty ? 'Unsaved draft' : notice}
@@ -256,7 +347,25 @@ export function FlowWorkspace({
             />
             <FlowDetails
               graph={graph}
-              node={graph.nodes.find((node) => node.name === selected)}
+              node={selectedNode}
+              definitions={
+                selectedNode
+                  ? (lookup.get(selectedNode.type)?.props ??
+                    graph.definitions?.find(
+                      (definition) =>
+                        `${definition.category}:${definition.name}` === selectedNode.type ||
+                        `${definition.category}/${definition.name}` === selectedNode.type,
+                    )?.props ??
+                    [])
+                  : []
+              }
+              disabled={!!activity}
+              onRename={renameSelection}
+              onProperty={(prop, value) => {
+                if (selectedNode && !activity)
+                  change(setNodeProperty(graph, selectedNode.name, prop, value));
+              }}
+              onDeleteNode={deleteSelection}
               onDeleteEdge={(key) => {
                 if (!activity) change(disconnect(graph, key));
               }}

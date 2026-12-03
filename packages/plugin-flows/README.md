@@ -7,3 +7,30 @@ the Desktop plugin SDK for authenticated Compute GraphQL requests.
 The package ships source for Desktop's renderer build. Desktop supplies the
 SDK, React, and Blocks peers; no second SDK or stylesheet is bundled. See the
 [workspace README](../../README.md) for local typechecking and tests.
+
+## Live authoring tests
+
+Use a disposable local Constructive stack and a signed-in Desktop development
+session. In a separate Desktop worktree, replace the Flows dependency in
+`apps/desktop/package.json` with a `link:` path to this checkout's
+`packages/plugin-flows`, relative to `apps/desktop`. Keep the existing
+`installed.ts` entry. Install both workspaces, then start Desktop from its root:
+
+```sh
+pnpm start -- --remote-debugging-port=9222 --use-mock-keychain
+```
+
+From the plugins workspace, run:
+
+```sh
+FLOWS_E2E_DESKTOP=/path/to/desktop-worktree pnpm e2e
+```
+
+The suite attaches to the Electron renderer using Desktop's Playwright install.
+It checks the UI and reads saved state via authenticated Compute GraphQL. It
+creates uniquely named test stores and attempts to delete them afterward.
+The signed-in account must be able to create, save and delete stores; the suite
+does not bypass Compute authorization. Set `FLOWS_E2E_CDP` if you used a
+different CDP port, `FLOWS_E2E_COMPUTE` if you used a different localhost
+Compute endpoint, and `FLOWS_E2E_SCOPE` if the authorized local scope cannot be
+inferred from an existing store. This suite is not run in PR CI.

@@ -11,7 +11,16 @@ import type { EdgeEndpoint, Graph } from '@fbp/types';
 import { type PointerEvent, useRef, useState } from 'react';
 
 import type { FunctionDefinition } from './flows-api';
-import { NODE_WIDTH, PORT_ROW, PORT_Y, edgeKey, ports, position, samePort } from './graph-model';
+import {
+  NODE_WIDTH,
+  PORT_ROW,
+  PORT_Y,
+  authoredName,
+  edgeKey,
+  ports,
+  position,
+  samePort,
+} from './graph-model';
 
 type CanvasProps = {
   graph: Graph;
@@ -42,7 +51,11 @@ export function FlowsCanvas({
   onMove,
   onPort,
 }: CanvasProps) {
-  const [moving, setMoving] = useState<{ name: string; x: number; y: number } | null>(null);
+  const [moving, setMoving] = useState<{
+    name: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const drag = useRef<{
     name: string;
     x: number;
@@ -160,7 +173,7 @@ export function FlowsCanvas({
                   setMoving(null);
                 }}
               >
-                {node.name}{' '}
+                {authoredName(node)}{' '}
                 {state && (
                   <span
                     className={cn('ml-1 text-xs', STATE_COLORS[state] ?? 'text-muted-foreground')}

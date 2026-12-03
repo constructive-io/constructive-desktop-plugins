@@ -1,4 +1,4 @@
-import type { Edge, EdgeEndpoint, Graph, Node, Port } from '@fbp/types';
+import type { Edge, EdgeEndpoint, Graph, Node, Port, PropDefinition } from '@fbp/types';
 
 export const NODE_WIDTH = 224;
 export const PORT_ROW = 26;
@@ -53,6 +53,111 @@ export function moveNode(graph: Graph, name: string, x: number, y: number): Grap
     nodes: graph.nodes.map((node) =>
       node.name === name ? { ...node, meta: { ...node.meta, x, y } } : node,
     ),
+  };
+}
+
+export function boundaryField(node: Node) {
+  if (node.type === 'graphProp') return 'propName';
+  if (node.type === 'graphInput' || node.type === 'graphOutput') return 'portName';
+}
+
+export function authoredName(node: Node): string {
+  const field = boundaryField(node);
+  const value = field && node.props?.find((prop) => prop.name === field)?.value;
+  return typeof value === 'string' && value ? value : node.name;
+}
+
+function boundaryList(node: Node): 'inputs' | 'outputs' | 'props' | undefined {
+  if (node.type === 'graphInput') return 'inputs';
+  if (node.type === 'graphOutput') return 'outputs';
+  if (node.type === 'graphProp') return 'props';
+}
+
+export function setNodeProperty(
+  graph: Graph,
+  name: string,
+  definition: PropDefinition,
+  value: unknown,
+): Graph {
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => {
+      if (node.name !== name) return node;
+      const props = node.props ?? [];
+      return {
+        ...node,
+        props: props.some((prop) => prop.name === definition.name)
+          ? props.map((prop) => (prop.name === definition.name ? { ...prop, value } : prop))
+          : [...props, { name: definition.name, type: definition.type, value }],
+      };
+    }),
+  };
+}
+
+export function renameNode(graph: Graph, node: Node, value: string): Graph {
+  const name = value.trim();
+  const previous = authoredName(node);
+  if (!name) throw new Error('Enter a name.');
+  if (name === previous) return graph;
+  const field = boundaryField(node);
+  const list = boundaryList(node);
+  if (field && list) {
+    if (
+      graph.nodes.some(
+        (other) => other !== node && other.type === node.type && authoredName(other) === name,
+      ) ||
+      graph[list]?.some((port) => port.name === name)
+    ) {
+      throw new Error(`The name "${name}" is already in use.`);
+    }
+    const next = setNodeProperty(graph, node.name, { name: field, type: 'string' }, name);
+    const ports = graph[list];
+    const typeField = list === 'props' ? 'propType' : 'portType';
+    const type = node.props?.find((prop) => prop.name === typeField)?.value;
+    return {
+      ...next,
+      [list]: ports?.some((port) => port.name === previous)
+        ? ports.map((port) => (port.name === previous ? { ...port, name } : port))
+        : [...(ports ?? []), { name, type: typeof type === 'string' ? type : 'json' }],
+    };
+  }
+  if (graph.nodes.some((other) => other.name === name)) {
+    throw new Error(`The name "${name}" is already in use.`);
+  }
+  const rewire = (end: EdgeEndpoint) => (end.node === node.name ? { ...end, node: name } : end);
+  return {
+    ...graph,
+    nodes: graph.nodes.map((other) => (other === node ? { ...other, name } : other)),
+    edges: graph.edges.map((edge) => ({
+      ...edge,
+      src: rewire(edge.src),
+      dst: rewire(edge.dst),
+    })),
+    ...(graph.groups && {
+      groups: graph.groups.map((group) => ({
+        ...group,
+        nodes: group.nodes.map((member) => (member === node.name ? name : member)),
+      })),
+    }),
+  };
+}
+
+export function removeNode(graph: Graph, node: Node): Graph {
+  const list = boundaryList(node);
+  return {
+    ...graph,
+    nodes: graph.nodes.filter((other) => other.name !== node.name),
+    edges: graph.edges.filter(({ src, dst }) => src.node !== node.name && dst.node !== node.name),
+    ...(graph.groups && {
+      groups: graph.groups.map((group) => ({
+        ...group,
+        nodes: group.nodes.filter((member) => member !== node.name),
+      })),
+    }),
+    ...(list &&
+      graph[list] && {
+        [list]: graph[list].filter((port) => port.name !== authoredName(node)),
+      }),
   };
 }
 
