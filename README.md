@@ -1,18 +1,21 @@
 # constructive-desktop-plugins
 
-Private pnpm workspace for Constructive Desktop plugins. Desktop selects and
+Public pnpm workspace for Constructive Desktop plugins. Desktop selects and
 bundles plugins at build time, pinning this repository to an exact Git commit.
 The first package is [Flows](packages/plugin-flows).
 
 ## Development
 
-Use Node.js 22+ and the pnpm version in `package.json`. Clone
-`constructive-desktop` beside this repository, switch it to a branch that
-contains `packages/plugin-sdk`, and install its dependencies. The SDK is a
-local development link here and a peer dependency in the installed plugin.
+Use Node.js 22+ and the pnpm version in `package.json`. You can install the
+workspace and run its tests without a Desktop checkout:
 
 ```sh
 pnpm install
-pnpm typecheck
 pnpm test
 ```
+
+The Desktop app is private. Full typechecking and running a plugin in Desktop
+currently require the Desktop SDK, which is linked locally for maintainers and
+provided by Desktop at build time. Publishing the SDK through agentic-kit is
+planned so public contributors can develop against it without the Desktop
+source.
