@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/lerna/schemas/lerna-schema.json",
+  "version": "independent",
+  "npmClient": "pnpm",
+  "npmClientArgs": [
+    "--frozen-lockfile"
+  ],
+  "packages": [
+    "packages/*"
+  ],
+  "registry": "https://registry.npmjs.org",
+  "command": {
+    "version": {
+      "syncWorkspaceLock": true
+    },
+    "create": {
+      "homepage": "https://github.com/constructive-io/constructive-desktop-plugins",
+      "license": "UNLICENSED",
+      "access": "restricted"
+    },
+    "publish": {
+      "allowBranch": "main",
+      "message": "chore(release): publish",
+      "conventionalCommits": true
+    }
+  }
+}

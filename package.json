@@ -1,0 +1,34 @@
+{
+  "name": "constructive-desktop-plugins",
+  "version": "0.0.1",
+  "author": "Constructive <engineering@constructive.io>",
+  "private": true,
+  "packageManager": "pnpm@10.18.3",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/constructive-io/constructive-desktop-plugins"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "deps": "pnpm up -r -i -L",
+    "policy": "pnpm-policy generate",
+    "policy:check": "pnpm-policy check"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.3",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "lerna": "^9.0.3",
+    "pnpm-policy": "^0.6.0",
+    "prettier": "^3.7.4",
+    "typescript": "^5.9.3"
+  }
+}
