@@ -111,6 +111,7 @@ export function FlowDetails({
   graph,
   node,
   definitions,
+  outputPreview,
   disabled,
   onRename,
   onProperty,
@@ -120,6 +121,7 @@ export function FlowDetails({
   graph: Graph;
   node: Node | undefined;
   definitions: PropDefinition[];
+  outputPreview?: { result?: { value?: unknown; error?: string }; refresh: () => void };
   disabled: boolean;
   onRename: (name: string) => void;
   onProperty: (definition: PropDefinition, value: unknown) => void;
@@ -132,6 +134,10 @@ export function FlowDetails({
   const properties = new Map<string, PropDefinition>();
   for (const prop of node?.props ?? []) properties.set(prop.name, prop);
   for (const prop of definitions) properties.set(prop.name, prop);
+  if (node?.type === 'graphInput' && !properties.has('value')) {
+    const valueType = node.props?.find(({ name }) => name === 'valueType')?.value;
+    properties.set('value', { name: 'value', type: typeof valueType === 'string' ? valueType : 'any' });
+  }
   if (node) properties.delete(boundaryField(node) ?? '');
   return (
     <aside className='max-h-44 overflow-auto border-t border-border p-3 text-xs @2xl:max-h-none @2xl:w-52 @2xl:shrink-0 @2xl:border-l @2xl:border-t-0'>
@@ -147,6 +153,19 @@ export function FlowDetails({
             Delete node
           </Button>
           <h3 className='mt-3 font-medium'>Properties</h3>
+          {outputPreview && (
+            <section aria-label='Evaluated output' className='my-2 space-y-1'>
+              <h4 className='font-medium'>Evaluated output</h4>
+              <pre className='max-h-24 overflow-auto whitespace-pre-wrap'>
+                {outputPreview.result
+                  ? outputPreview.result.error ?? (JSON.stringify(outputPreview.result.value, null, 2) ?? 'No output')
+                  : 'Not evaluated'}
+              </pre>
+              <Button type='button' size='sm' variant='outline' onClick={outputPreview.refresh}>
+                Refresh output
+              </Button>
+            </section>
+          )}
           {properties.size ? (
             <div className='mt-1 space-y-1'>
               {[...properties.values()].map((prop) => {

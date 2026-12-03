@@ -37,16 +37,17 @@ test('draft runs import the edited graph with its source pin and execute the cop
     flows: [source],
   } = await api.catalog();
   assert.equal(
-    await api.run(store, source, { graph, canonical: false }, { name: 'Ana' }),
+    await api.run(store, source, { graph, canonical: false }, { name: 'Ana' }, 'greeting'),
     'execution',
   );
   const input = calls[0].variables?.input as Record<string, unknown>;
   assert.equal(calls[0].operation, 'DesktopImportFlow');
   assert.equal(input.definitionsCommitId, pin);
+  assert.equal(input.description, 'Desktop execution source store: store');
   assert.deepEqual(input.graphJson, graph);
   assert.deepEqual(calls[1], {
     operation: 'DesktopStartFlow',
-    variables: { id: 'copy', inputs: { name: 'Ana' } },
+    variables: { id: 'copy', inputs: { name: 'Ana' }, output: 'greeting', port: 'value' },
   });
 });
 

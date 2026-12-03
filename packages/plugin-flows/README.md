@@ -41,3 +41,14 @@ subnet navigation. The model operations adapt the original editor's
 [`GraphContext.tsx`](https://github.com/constructive-io/constructive-db/blob/main/fbp/graph-editor/src/context/GraphContext.tsx)
 and [`graphTransform.ts`](https://github.com/constructive-io/constructive-db/blob/main/fbp/graph-editor/src/utils/graphTransform.ts);
 the plugin does not depend on that editor.
+
+For debugging, choose an output target, edit graph input values or their JSON
+overrides, and use **Preview locally** or **Run on server**. Local preview runs
+required-field validation first; platform-only nodes use a payload stand-in,
+so preview is not a substitute for a Compute run. The server run panel shows
+steps, child invocations and canvas execution state. **Execution history**
+reloads an earlier run's state without replacing the current graph.
+
+Run and execution inspection adapt the original
+[FlowsPanel.tsx](https://github.com/constructive-io/constructive-db/blob/main/ui/core/src/panels/FlowsPanel.tsx);
+all server operations go through the plugin host's Compute GraphQL endpoint.

@@ -11,7 +11,7 @@ import {
 import type { EdgeEndpoint, Graph } from '@fbp/types';
 import { type PointerEvent, useRef, useState } from 'react';
 
-import type { FunctionDefinition } from './flows-api';
+import type { FunctionDefinition, Step } from './flows-api';
 import { deriveInterface } from './canvas-model';
 import { NODE_MIME } from './node-palette';
 import {
@@ -31,7 +31,9 @@ type CanvasProps = {
   selected: Set<string>;
   selectedEdge: string | null;
   source: { end: EdgeEndpoint; output: boolean } | null;
-  states?: Map<string, string>;
+  steps?: Map<string, Step>;
+  animateFlow: boolean;
+  outputTarget?: string;
   onSelect: (nodes: Set<string>) => void;
   onSelectEdge: (key: string) => void;
   onMove: (nodes: Set<string>, dx: number, dy: number) => void;
@@ -63,7 +65,9 @@ export function FlowsCanvas({
   selected,
   selectedEdge,
   source,
-  states,
+  steps,
+  animateFlow,
+  outputTarget,
   onSelect,
   onSelectEdge,
   onMove,
@@ -306,9 +310,43 @@ export function FlowsCanvas({
             if (!start || !end) return null;
             const key = edgeKey(edge);
             const label = `${edge.src.node}.${edge.src.port} → ${edge.dst.node}.${edge.dst.port}`;
+            const src = steps?.get(edge.src.node);
+            const dst = steps?.get(edge.dst.node);
+            const boundary = ['graphInput', 'graphProp'].includes(byName.get(edge.src.node)?.node.type ?? '');
+            const state = src?.status === 'failed' || dst?.status === 'failed' ? 'failed'
+              : src?.status === 'running' ? 'running'
+              : src?.status === 'completed' || (boundary && dst) ? 'delivered'
+              : src || dst ? 'pending' : undefined;
             return (
               <g key={key}>
                 <CanvasWire start={start} end={end} />
+                {state && (
+                  <path
+                    data-edge-execution={state}
+                    d={wirePath(start, end)}
+                    fill='none'
+                    className={cn(
+                      state === 'failed' ? 'stroke-destructive'
+                        : state === 'running' ? 'stroke-amber-500'
+                        : state === 'delivered' ? 'stroke-green-500' : 'stroke-muted-foreground',
+                    )}
+                    strokeWidth={3}
+                  >
+                    <title>{state}{src?.durationMs != null ? ` · source: ${src.durationMs} ms` : ''}</title>
+                  </path>
+                )}
+                {animateFlow && state === 'running' && (
+                  <path
+                    aria-hidden='true'
+                    d={wirePath(start, end)}
+                    fill='none'
+                    strokeWidth={3}
+                    strokeDasharray='8 8'
+                    className='stroke-amber-100 motion-reduce:hidden'
+                  >
+                    <animate attributeName='stroke-dashoffset' from='16' to='0' dur='0.55s' repeatCount='indefinite' />
+                  </path>
+                )}
                 <path
                   data-flow-edge
                   role='button'
@@ -358,7 +396,8 @@ export function FlowsCanvas({
           />
         )}
         {layout.map(({ node, x, y, inputs, outputs }) => {
-          const state = states?.get(node.name);
+          const step = steps?.get(node.name);
+          const state = step?.status;
           return (
             <div
               key={node.name}
@@ -367,8 +406,10 @@ export function FlowsCanvas({
             >
               <NodeShell
                 data-canvas-node
+                data-output-target={node.name === outputTarget || undefined}
+                data-node-execution={state}
                 selected={selected.has(node.name)}
-                tone={state === 'running' ? 'target' : 'plain'}
+                tone={state === 'running' || node.name === outputTarget ? 'target' : 'plain'}
               >
                 <button
                   type='button'
@@ -423,7 +464,7 @@ export function FlowsCanvas({
                         STATE_COLORS[state] ?? 'text-muted-foreground',
                       )}
                     >
-                      · {state}
+                      · {state}{step?.durationMs != null ? ` · ${step.durationMs} ms` : ''}
                     </span>
                   )}
                 </button>

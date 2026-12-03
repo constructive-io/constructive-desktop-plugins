@@ -22,13 +22,17 @@ import {
 import { NodePalette, paletteFunctions, typeOf } from './node-palette';
 import {
   type createFlowsApi,
+  type Execution,
   type Flow,
   type FunctionDefinition,
   type OpenFlow,
   type Store,
 } from './flows-api';
 import { FlowsCanvas } from './flows-canvas';
+import { graphInputs, outputTarget, previewFlow, runInputs } from './run-model';
+import { RunDetails, RunHistory } from './run-details';
 import {
+  authoredName,
   connect,
   disconnect,
   nextName,
@@ -83,15 +87,25 @@ export function FlowWorkspace({
   > | null>(null);
   const [palette, setPalette] = useState<'open' | 'quick' | null>(null);
   const [error, setError] = useState('');
-  const [activity, setActivity] = useState<'saving' | 'starting' | null>(null);
+  const [activity, setActivity] = useState<'saving' | 'starting' | 'previewing' | null>(null);
   const [notice, setNotice] = useState('');
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<Run | null>(null);
-  const [input, setInput] = useState('{}');
+  const [overlay, setOverlay] = useState(true);
+  const [animate, setAnimate] = useState(true);
+  const [showHistory, setShowHistory] = useState(false);
+  const [history, setHistory] = useState<Execution[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [input, setInput] = useState<string>();
+  const [preferredOutput, setPreferredOutput] = useState<string>();
+  const [preview, setPreview] = useState<{ node: string; value?: unknown; error?: string }>();
   const workspace = useRef<HTMLDivElement>(null);
   const restoreCanvasFocus = useRef(false);
   const root = opened.graph;
   const graph = graphAtPath(root, path);
+  const output = outputTarget(root, preferredOutput);
+  const inputs = graphInputs(root);
   const lookup = useMemo(() => paletteFunctions(functions), [functions]);
   const selectedNode =
     selection.size === 1
@@ -159,7 +173,10 @@ export function FlowWorkspace({
         const next = await api.execution(id);
         if (cancelled) return;
         setRun(next);
-        if (RUN_FINISHED.has(next.status)) setRunId(null);
+        if (RUN_FINISHED.has(next.status)) {
+          setRunId(null);
+          setHistoryVersion((version) => version + 1);
+        }
         else timeout = setTimeout(() => void poll(id), 1200);
       } catch (error) {
         if (!cancelled) {
@@ -175,6 +192,34 @@ export function FlowWorkspace({
     };
   }, [api, runId]);
 
+  useEffect(() => {
+    if (!target || !showHistory) return;
+    let cancelled = false;
+    setHistoryLoading(true);
+    void api.history(target).then((entries) => {
+      if (!cancelled) setHistory(entries);
+    }).catch((error) => {
+      if (!cancelled) setError(`Failed to load execution history: ${message(error)}`);
+    }).finally(() => {
+      if (!cancelled) setHistoryLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [api, target, showHistory, historyVersion]);
+
+  async function loadExecution(entry: Execution) {
+    setError('');
+    setActivity('starting');
+    try {
+      const execution = await api.execution(entry.id);
+      setRun(execution);
+      setOverlay(true);
+    } catch (error) {
+      setError(`Failed to load execution: ${message(error)}`);
+    } finally {
+      setActivity(null);
+    }
+  }
+
   function change(next: Graph) {
     if (next === graph) return;
     setOpened({
@@ -182,6 +227,7 @@ export function FlowWorkspace({
       canonical: false,
     });
     setDirty(true);
+    setPreview(undefined);
     setNotice('');
   }
 
@@ -273,17 +319,16 @@ export function FlowWorkspace({
     setError('');
     setActivity('starting');
     try {
-      const inputs: unknown = JSON.parse(input);
-      if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) {
-        throw new Error('Enter run inputs as a JSON object.');
-      }
+      const payload = runInputs(root, input || '{}');
       setRun(null);
+      setOverlay(true);
       setRunId(
         await api.run(
-          { scopeId: target?.scopeId ?? scopeId },
+          target ?? { scopeId },
           flow,
           opened,
-          inputs as Record<string, unknown>,
+          payload,
+          output,
         ),
       );
     } catch (error) {
@@ -292,6 +337,22 @@ export function FlowWorkspace({
           ? 'Run inputs are not valid JSON.'
           : message(error),
       );
+    } finally {
+      setActivity(null);
+    }
+  }
+
+  async function evaluateOutput(node: string | undefined) {
+    setActivity('previewing');
+    setError('');
+    setPreview(undefined);
+    try {
+      const value = await previewFlow(root, functions, node, runInputs(root, input || '{}'));
+      if (node) setPreview({ node, value });
+    } catch (error) {
+      const detail = error instanceof SyntaxError ? 'Run inputs are not valid JSON.' : message(error);
+      if (node) setPreview({ node, error: detail });
+      else setError(detail);
     } finally {
       setActivity(null);
     }
@@ -426,11 +487,24 @@ export function FlowWorkspace({
         </Button>
         <Button
           size='sm'
+          variant='outline'
+          onClick={() => void evaluateOutput(output)}
+          disabled={!!activity || !root.nodes.length}
+        >
+          {activity === 'previewing' ? 'Evaluating…' : 'Preview locally'}
+        </Button>
+        <Button
+          size='sm'
           onClick={() => void start()}
-          disabled={!!activity || !!runId || !root.nodes.length || !target}
+          disabled={!!activity || !!runId || !root.nodes.length || (!target && !scopeId)}
         >
           {activity === 'starting' ? 'Starting…' : 'Run on server'}
         </Button>
+        {target && (
+          <Button size='sm' variant='outline' aria-pressed={showHistory} onClick={() => setShowHistory(!showHistory)}>
+            Execution history
+          </Button>
+        )}
         <Button
           size='sm'
           variant='outline'
@@ -477,17 +551,45 @@ export function FlowWorkspace({
           onClose={closePalette}
         />
       )}
-      {!!root.inputs?.length && (
+      {output && (
+        <label className='flex items-center gap-2 px-3 py-1 text-xs'>
+          Output target
+          <select
+            aria-label='Output target'
+            className={nativeSelectClass}
+            value={output}
+            disabled={!!activity}
+            onChange={(event) => setPreferredOutput(event.target.value)}
+          >
+            {root.nodes.filter(({ type }) => type === 'graphOutput').map((node) => (
+              <option key={node.name} value={node.name}>{authoredName(node)}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {(root.nodes.some(({ type }) => type === 'graphInput') || !!root.inputs?.length) && (
         <label className='flex items-center gap-2 px-3 py-2 text-xs'>
           Run inputs (JSON)
           <input
             className='min-w-0 flex-1 rounded border border-input bg-background px-2 py-1 font-mono'
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
+            value={input ?? JSON.stringify(inputs)}
+            disabled={!!activity}
+            onChange={(event) => {
+              setInput(event.target.value);
+              setPreview(undefined);
+            }}
           />
         </label>
       )}
       {error && <PluginErrorState message={error} />}
+      {preview && (
+        <section aria-label='Local preview result' className='border-b border-border px-3 py-2 text-xs'>
+          <h3 className='font-medium'>Local preview: {preview.node}</h3>
+          <pre role={preview.error ? 'alert' : undefined} className='max-h-24 overflow-auto whitespace-pre-wrap'>
+            {preview.error ?? (preview.value === undefined ? 'No output' : JSON.stringify(preview.value, null, 2))}
+          </pre>
+        </section>
+      )}
       {source && (
         <div className='flex items-center justify-between px-3 py-1 text-xs text-muted-foreground'>
           Choose a matching {source.output ? 'input' : 'output'} for{' '}
@@ -498,15 +600,19 @@ export function FlowWorkspace({
         </div>
       )}
       {(runId || run) && (
-        <div role='status' className='border-b border-border px-3 py-2 text-xs'>
-          Run: {run?.status ?? 'waiting for the server'}
-          {run?.errorMessage && ` — ${run.errorMessage}`}
-          {run?.status === 'completed' && run.outputPayload != null && (
-            <pre className='max-h-24 overflow-auto whitespace-pre-wrap'>
-              {JSON.stringify(run.outputPayload, null, 2)}
-            </pre>
-          )}
-        </div>
+        <RunDetails
+          key={runId ?? run?.id} run={run} overlay={overlay} animate={animate}
+          onOverlay={() => setOverlay(!overlay)}
+          onAnimate={() => setAnimate(!animate)}
+          onClear={() => { setRunId(null); setRun(null); }}
+        />
+      )}
+      {showHistory && target && (
+        <RunHistory
+          history={history} loading={historyLoading} busy={!!activity || !!runId}
+          selected={run?.id} onSelect={(entry) => void loadExecution(entry)}
+          onRefresh={() => setHistoryVersion((version) => version + 1)}
+        />
       )}
       {graph.nodes.length === 0 && (
         <PluginEmptyState title='This flow has no nodes'>
@@ -522,7 +628,9 @@ export function FlowWorkspace({
             selected={selection}
             selectedEdge={selectedEdge}
             source={source}
-            states={run?.nodes}
+            outputTarget={!path.length ? output : undefined}
+            steps={overlay && !path.length ? run?.nodes : undefined}
+            animateFlow={animate}
             onSelect={select}
             onSelectEdge={(key) => {
               setSelection(new Set());
@@ -564,6 +672,10 @@ export function FlowWorkspace({
                   : []
               }
               disabled={!!activity}
+              outputPreview={!path.length && selectedNode?.type === 'graphOutput' ? {
+                result: preview?.node === selectedNode.name ? preview : undefined,
+                refresh: () => void evaluateOutput(selectedNode.name),
+              } : undefined}
               onRename={renameSelection}
               onProperty={(prop, value) => {
                 if (selectedNode && !activity)

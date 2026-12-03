@@ -13,7 +13,9 @@ const cdp = process.env.FLOWS_E2E_CDP ?? 'http://127.0.0.1:9222';
 const expected =
   process.env.FLOWS_E2E_COMPUTE ?? 'http://compute.localhost/graphql';
 const name = `flows-e2e-${randomUUID()}`;
+const subnetName = `debugSubnet${name.replaceAll('-', '')}`;
 const created = new Set();
+const runSources = new Set();
 const options = { timeout: 20_000 };
 const deleteDenied = 'You do not have permission to do that.';
 const graph = {
@@ -153,6 +155,7 @@ before(async () => {
     .flatMap((context) => context.pages())
     .find((page) => /localhost|127\.0\.0\.1/.test(page.url()));
   assert.ok(page, 'Open the Desktop renderer before running E2E');
+  await page.bringToFront();
   page.setDefaultTimeout(7_000);
   const config = await page.evaluate(() =>
     window.constructive.account.getBackendConfig()
@@ -165,11 +168,12 @@ before(async () => {
   );
   scope = process.env.FLOWS_E2E_SCOPE ?? (await stores())[0]?.scopeId;
   assert.ok(scope, 'Set FLOWS_E2E_SCOPE to a valid local Compute scope UUID');
-  panel = page.getByRole('region', { name: 'Flows' });
+  panel = page.getByRole('region', { name: 'Flows', exact: true });
   if (!(await panel.isVisible())) {
     await page.getByRole('button', { name: 'Open a tool' }).click();
     await page.getByText('Flows', { exact: true }).click();
   }
+  await button('New flow').waitFor({ timeout: 20_000 });
 });
 
 after(async () => {
@@ -177,6 +181,32 @@ after(async () => {
     if (page && created.size) {
       const failures = [];
       const denied = [];
+      for (const storeId of runSources) {
+        try {
+          const data = await gql(
+            `query($tag:String!){
+              functionGraphs(where:{description:{equalTo:$tag}}){nodes{name}}
+              functionGraphExecutions(where:{graph:{description:{equalTo:$tag}}}){nodes{id}}
+            }`,
+            { tag: `Desktop execution source store: ${storeId}` },
+          );
+          for (const graph of data.functionGraphs.nodes) created.add(graph.name);
+          const ids = data.functionGraphExecutions.nodes.map(({ id }) => id);
+          if (ids.length) {
+            const { functionGraphExecutions } = await gql(
+              `query($ids:[UUID!]!){
+                functionGraphExecutions(where:{parentExecutionId:{in:$ids}}){nodes{graph{name}}}
+              }`,
+              { ids },
+            );
+            for (const { graph } of functionGraphExecutions.nodes) {
+              if (graph?.name.startsWith(`def_${subnetName}_`)) created.add(graph.name);
+            }
+          }
+        } catch (error) {
+          failures.push(`Find run copies for ${storeId}: ${error.message}`);
+        }
+      }
       for (const store of (await stores()).filter(({ name }) => created.has(name))) {
         try {
           const data = await gql(
@@ -604,3 +634,139 @@ test(
     await option.waitFor({ state: 'attached' });
   }
 );
+
+const debugFlow = {
+  name: `${name}-debug`,
+  context: 'function',
+  nodes: [
+    { name: 'leftInput', type: 'graphInput', props: [
+      { name: 'portName', type: 'string', value: 'left' },
+      { name: 'value', type: 'number', value: 2 },
+    ] },
+    { name: 'rightInput', type: 'graphInput', props: [
+      { name: 'portName', type: 'string', value: 'right' },
+      { name: 'value', type: 'number', value: 3 },
+    ] },
+    { name: 'sumStep', type: 'math:add', props: [] },
+    { name: 'firstOutput', type: 'graphOutput', props: [] },
+    { name: 'secondOutput', type: 'graphOutput', props: [] },
+  ],
+  edges: [
+    { src: { node: 'leftInput', port: 'value' }, dst: { node: 'sumStep', port: 'a' } },
+    { src: { node: 'rightInput', port: 'value' }, dst: { node: 'sumStep', port: 'b' } },
+    { src: { node: 'leftInput', port: 'value' }, dst: { node: 'firstOutput', port: 'value' } },
+    { src: { node: 'sumStep', port: 'sum' }, dst: { node: 'secondOutput', port: 'value' } },
+  ],
+};
+const highlighted = () => canvas().locator('[data-output-target]');
+const localResult = () => panel.getByRole('region', { name: 'Local preview result' });
+const runOutput = () => panel.getByRole('region', { name: 'Run output' });
+
+test('local preview defaults to the first output, highlights the chosen target, and validates required inputs', options, async () => {
+  await importGraph(debugFlow);
+  assert.equal(await field('Output target').inputValue(), 'firstOutput');
+  await highlighted().getByRole('button', { name: 'firstOutput', exact: true }).waitFor();
+  await button('Preview locally').click();
+  await localResult().getByText('2', { exact: true }).waitFor();
+  await field('Output target').selectOption('secondOutput');
+  await highlighted().getByRole('button', { name: 'secondOutput', exact: true }).waitFor();
+  await button('Preview locally').click();
+  await localResult().getByText('5', { exact: true }).waitFor();
+  await importGraph({ ...debugFlow, edges: debugFlow.edges.slice(1) });
+  await button('Preview locally').click();
+  await localResult().getByRole('alert').getByText(/Graph is not ready to run:[\s\S]+sumStep/).waitFor();
+});
+
+test('editing boundary values and JSON overrides refreshes the selected output in properties', options, async () => {
+  await importGraph(debugFlow);
+  await node('left').click();
+  await field('value').fill('7');
+  assert.deepEqual(JSON.parse(await field('Run inputs (JSON)').inputValue()), { left: 7, right: 3 });
+  await node('secondOutput').click();
+  const evaluated = panel.getByRole('region', { name: 'Evaluated output' });
+  await evaluated.getByText('Not evaluated').waitFor();
+  await button('Refresh output').click();
+  await evaluated.getByText('10', { exact: true }).waitFor();
+  await field('Run inputs (JSON)').fill('{"left":9}');
+  await button('Refresh output').click();
+  await evaluated.getByText('12', { exact: true }).waitFor();
+});
+
+test('server run uses the chosen output and editable inputs, renders the overlay and inspects a step', { timeout: 55_000 }, async () => {
+  await importGraph(debugFlow);
+  await save(debugFlow.name);
+  const store = await findStore(debugFlow.name);
+  runSources.add(store.id);
+  await button('Execution history').click();
+  await panel.getByText('No executions for this store.', { exact: true }).waitFor();
+  await panel.getByRole('button', { name: 'Execution history', exact: true }).click();
+  await field('Output target').selectOption('secondOutput');
+  await field('Run inputs (JSON)').fill('[]');
+  await button('Run on server').click();
+  await panel.getByText('Enter run inputs as a JSON object.', { exact: true }).waitFor();
+  await field('Run inputs (JSON)').fill('{"right":8}');
+  await button('Run on server').click();
+  await runOutput().getByText('Run: completed', { exact: true }).waitFor({ timeout: 35_000 });
+  const execution = (await gql(
+    `query($tag:String!){ functionGraphExecutions(where:{graph:{description:{equalTo:$tag}}}) {
+      nodes { id outputNode outputPayload inputPayload status }
+    } }`,
+    { tag: `Desktop execution source store: ${store.id}` },
+  )).functionGraphExecutions.nodes[0];
+  assert.equal(execution.outputNode, 'secondOutput');
+  assert.deepEqual(execution.inputPayload, { left: 2, right: 8 });
+  assert.equal(execution.status, 'completed');
+  assert.match(JSON.stringify(execution.outputPayload), /\b10\b/);
+  await canvas().locator('[data-node-execution=completed]').getByText(/completed · \d+ ms/).waitFor();
+  await canvas().locator('[data-edge-execution=delivered]').first().waitFor({ state: 'attached' });
+  await runOutput().getByRole('button', { name: 'sumStep · completed' }).click();
+  const step = panel.getByRole('region', { name: 'Step details: sumStep' });
+  for (const text of ['Task ID: math:add', 'Status: completed', 'Input payload', 'Result', 'Error: —']) {
+    await step.getByText(text, { exact: true }).waitFor();
+  }
+  await button('Animate data flow').click();
+  assert.equal(await button('Animate data flow').getAttribute('aria-pressed'), 'false');
+  await button('Execution overlay').click();
+  assert.equal(await canvas().locator('[data-edge-execution]').count(), 0);
+  await button('Execution overlay').click();
+  await canvas().locator('[data-edge-execution=delivered]').first().waitFor({ state: 'attached' });
+  if (process.env.FLOWS_E2E_SCREENSHOT) {
+    await step.scrollIntoViewIfNeeded();
+    await panel.screenshot({ path: process.env.FLOWS_E2E_SCREENSHOT });
+  }
+});
+
+test('execution history lists store runs, refreshes, and restores past run state after clear', options, async () => {
+  await button('Clear execution state').click();
+  assert.equal(await runOutput().count(), 0);
+  assert.equal(await canvas().locator('[data-node-execution]').count(), 0);
+  await panel.getByRole('button', { name: 'Execution history', exact: true }).click();
+  const history = panel.getByRole('region', { name: 'Execution history' });
+  const entry = history.getByRole('button', { name: /^completed · secondOutput/ });
+  await entry.waitFor();
+  await button('Refresh execution history').click();
+  await entry.click();
+  await runOutput().getByRole('button', { name: 'sumStep · completed' }).waitFor();
+  await canvas().locator('[data-edge-execution=delivered]').first().waitFor({ state: 'attached' });
+});
+
+test('inspect the child invocation behind a subnet step', { timeout: 55_000 }, async () => {
+  const storeName = `${name}-child`;
+  await importGraph({ ...debugFlow, name: storeName });
+  await node('sumStep').click();
+  await page.keyboard.press('Shift+c');
+  await node('subnet1').waitFor();
+  await rename('Node name', subnetName);
+  await save(storeName);
+  const store = await findStore(storeName);
+  runSources.add(store.id);
+  await field('Output target').selectOption('secondOutput');
+  await button('Run on server').click();
+  await runOutput().getByText('Run: completed', { exact: true }).waitFor({ timeout: 35_000 });
+  await runOutput().getByRole('button', { name: `${subnetName} · completed` }).click();
+  const step = panel.getByRole('region', { name: `Step details: ${subnetName}` });
+  await step.getByText(/^Child execution ID:/).waitFor();
+  await step.getByText('Child invocations', { exact: true }).waitFor();
+  await step.getByText('math:add · completed', { exact: true }).click();
+  await step.getByText('Task ID: math:add', { exact: true }).waitFor();
+});

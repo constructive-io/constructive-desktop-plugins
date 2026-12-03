@@ -2,6 +2,7 @@ import type { PluginHost } from '@constructive-desktop/plugin-sdk';
 import type { Graph, Port, PropDefinition } from '@fbp/types';
 
 import { readGraph } from './graph-model.ts';
+import { durationMs } from './run-model.ts';
 
 export type Store = { id: string; name: string; scopeId: string };
 export type Flow = {
@@ -26,11 +27,40 @@ type Commit = { id: string; treeId: string | null };
 type Ref = { id: string; commitId: string | null };
 export type OpenFlow = { graph: Graph; canonical: boolean };
 export type Execution = {
+  id: string;
+  startedAt: string;
+  completedAt: string | null;
   status: string;
   errorMessage: string | null;
+  outputNode: string | null;
+  inputPayload: unknown;
   outputPayload: unknown;
 };
-type NodeState = { nodeName: string; status: string };
+type NodeState = Pick<Execution, 'status' | 'errorMessage'> & {
+  nodeName: string;
+  waitingOn: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+};
+export type Invocation = {
+  id: string;
+  graphExecutionId: string | null;
+  parentInvocationId: string | null;
+  taskIdentifier: string;
+  status: string;
+  durationMs: number | null;
+  payload: unknown;
+  result: unknown;
+  error: string | null;
+};
+export type Step = {
+  status: string;
+  durationMs: number | null;
+  error: string | null;
+  invocation?: Invocation;
+  child?: Execution;
+  children: Invocation[];
+};
 
 const CATALOG = `query DesktopFlowsCatalog {
   functionGraphStores(orderBy: [NAME_ASC]) { nodes { id name scopeId } }
@@ -80,19 +110,43 @@ const UPDATE_REF = `mutation DesktopUpdateFlowRef($scope: UUID!, $id: UUID!, $co
 const IMPORT = `mutation DesktopImportFlow($input: ImportGraphJsonInput!) {
   importGraphJson(input: $input) { result }
 }`;
-const START = `mutation DesktopStartFlow($id: UUID!, $inputs: JSON!) {
-  startExecution(input: { graphId: $id, inputPayload: $inputs }) { result }
+const START = `mutation DesktopStartFlow($id: UUID!, $inputs: JSON!, $output: String, $port: String) {
+  startExecution(input: { graphId: $id, inputPayload: $inputs, outputNode: $output, outputPort: $port }) { result }
 }`;
+const EXECUTION_FIELDS = 'id startedAt completedAt status errorMessage outputNode inputPayload outputPayload';
+const INVOCATION_FIELDS = 'id graphExecutionId parentInvocationId taskIdentifier status durationMs payload result error';
 const EXECUTION = `query DesktopFlowExecution($id: UUID!) {
   functionGraphExecutions(where: { id: { equalTo: $id } }, first: 1) {
-    nodes { status errorMessage outputPayload }
+    nodes { ${EXECUTION_FIELDS} }
   }
-  functionGraphExecutionNodeStates(where: { executionId: { equalTo: $id } }) {
-    nodes { nodeName status }
+  children: functionGraphExecutions(where: { parentExecutionId: { equalTo: $id } }, orderBy: [STARTED_AT_ASC]) {
+    nodes { ${EXECUTION_FIELDS} parentNodeName }
+  }
+  functionGraphExecutionNodeStates(where: { executionId: { equalTo: $id } }, orderBy: [CREATED_AT_ASC]) {
+    nodes { nodeName status waitingOn startedAt completedAt errorMessage }
+  }
+  platformFunctionInvocations(where: { graphExecutionId: { equalTo: $id } }, orderBy: [CREATED_AT_ASC]) {
+    nodes { ${INVOCATION_FIELDS} }
+  }
+}`;
+const CHILD_INVOCATIONS = `query DesktopFlowChildInvocations($executions: [UUID!]!, $parents: [UUID!]!) {
+  platformFunctionInvocations(where: { or: [
+    { graphExecutionId: { in: $executions } }, { parentInvocationId: { in: $parents } }
+  ] }, orderBy: [CREATED_AT_ASC]) {
+    nodes { ${INVOCATION_FIELDS} }
+  }
+}`;
+const EXECUTION_HISTORY = `query DesktopFlowExecutionHistory($scope: UUID!, $store: UUID!, $tag: String!) {
+  functionGraphExecutions(first: 50, orderBy: [STARTED_AT_DESC], where: {
+    scopeId: { equalTo: $scope }, parentExecutionId: { isNull: true },
+    graph: { or: [{ storeId: { equalTo: $store } }, { description: { equalTo: $tag } }] }
+  }) {
+    nodes { ${EXECUTION_FIELDS} }
   }
 }`;
 
 const RUN_PREFIX = 'desktop-run-';
+const runTag = (id: string) => `Desktop execution source store: ${id}`;
 
 function rows<T>(connection: Connection<T>): T[] {
   return connection?.nodes.filter((row): row is T => row != null) ?? [];
@@ -146,6 +200,7 @@ export function createFlowsApi(host: PluginHost) {
     graph: Graph,
     context = graph.context ?? 'function',
     definitionsCommitId?: string | null,
+    description?: string,
   ) {
     const data = await request<{
       importGraphJson: { result: string | null } | null;
@@ -156,6 +211,7 @@ export function createFlowsApi(host: PluginHost) {
         context,
         graphJson: graph,
         ...(definitionsCommitId ? { definitionsCommitId } : {}),
+        ...(description ? { description } : {}),
       },
     });
     if (!data.importGraphJson?.result) throw new Error('The server did not import this flow.');
@@ -268,10 +324,11 @@ export function createFlowsApi(host: PluginHost) {
     },
 
     async run(
-      store: Pick<Store, 'scopeId'>,
+      store: Pick<Store, 'scopeId'> & Partial<Pick<Store, 'id'>>,
       flow: Flow | undefined,
       opened: OpenFlow,
       inputs: Record<string, unknown>,
+      output?: string,
     ) {
       const id =
         opened.canonical && flow
@@ -282,12 +339,14 @@ export function createFlowsApi(host: PluginHost) {
               opened.graph,
               flow?.context,
               flow?.definitionsCommitId,
+              store.id ? runTag(store.id) : undefined,
             );
       const data = await request<{
         startExecution: { result: string | null } | null;
       }>(START, {
         id,
         inputs,
+        ...(output ? { output, port: 'value' } : {}),
       });
       if (!data.startExecution?.result) throw new Error('The server did not start this run.');
       return data.startExecution.result;
@@ -297,15 +356,57 @@ export function createFlowsApi(host: PluginHost) {
       const data = await request<{
         functionGraphExecutions: Connection<Execution>;
         functionGraphExecutionNodeStates: Connection<NodeState>;
+        platformFunctionInvocations: Connection<Invocation>;
+        children: Connection<Execution & { parentNodeName: string | null }>;
       }>(EXECUTION, { id });
       const execution = rows(data.functionGraphExecutions)[0];
       if (!execution) throw new Error('The server did not return this run.');
-      return {
-        ...execution,
-        nodes: new Map(
-          rows(data.functionGraphExecutionNodeStates).map((node) => [node.nodeName, node.status]),
-        ),
-      };
+      const children = rows(data.children);
+      const invocations = rows(data.platformFunctionInvocations);
+      const nested = children.length || invocations.length
+        ? rows((await request<{ platformFunctionInvocations: Connection<Invocation> }>(
+            CHILD_INVOCATIONS, { executions: children.map(({ id }) => id), parents: invocations.map(({ id }) => id) },
+          )).platformFunctionInvocations)
+        : [];
+      const nodes = new Map<string, Step>();
+      for (const node of rows(data.functionGraphExecutionNodeStates)) {
+        nodes.set(node.nodeName, {
+          status: node.status === 'running' && node.waitingOn ? 'waiting' : node.status,
+          durationMs: durationMs(node.startedAt, node.completedAt),
+          error: node.errorMessage,
+          children: [],
+        });
+      }
+      for (const invocation of invocations) {
+        const name = (invocation.payload as { node_name?: unknown } | null)?.node_name;
+        if (typeof name !== 'string') continue;
+        const step = nodes.get(name);
+        nodes.set(name, {
+          status: step?.status ?? invocation.status,
+          durationMs: invocation.durationMs ?? step?.durationMs ?? null,
+          error: invocation.error ?? step?.error ?? null,
+          invocation,
+          children: nested.filter(({ parentInvocationId }) => parentInvocationId === invocation.id),
+        });
+      }
+      for (const child of children) {
+        if (!child.parentNodeName) continue;
+        nodes.set(child.parentNodeName, {
+          status: child.status,
+          durationMs: durationMs(child.startedAt, child.completedAt),
+          error: child.errorMessage,
+          child,
+          children: nested.filter(({ graphExecutionId }) => graphExecutionId === child.id),
+        });
+      }
+      return { ...execution, nodes };
+    },
+
+    async history(store: Store) {
+      const data = await request<{ functionGraphExecutions: Connection<Execution> }>(
+        EXECUTION_HISTORY, { scope: store.scopeId, store: store.id, tag: runTag(store.id) },
+      );
+      return rows(data.functionGraphExecutions);
     },
   };
 }
