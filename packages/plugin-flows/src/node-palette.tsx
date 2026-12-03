@@ -73,10 +73,17 @@ export function NodePalette({
   const [active, setActive] = useState(0);
   const groups = new Map<string, [string, FunctionDefinition][]>();
   const needle = query.trim().toLowerCase();
-  for (const [type, fn] of functions) {
+  const entries = [...functions];
+  const rank = ([type, fn]: [string, FunctionDefinition]) =>
+    type.toLowerCase().startsWith(needle) ? 4
+      : type.toLowerCase().includes(needle) ? 3
+      : fuzzy(needle, type.toLowerCase()) ? 2
+      : fuzzy(needle, (fn.description ?? '').toLowerCase()) ? 1 : 0;
+  if (quick && needle) entries.sort((a, b) => rank(b) - rank(a));
+  for (const [type, fn] of entries) {
     const label =
       `${type} ${fn.category} ${fn.description ?? ''}`.toLowerCase();
-    if (!(quick ? fuzzy(needle, label) : label.includes(needle))) continue;
+    if (!(quick ? !needle || rank([type, fn]) > 0 : label.includes(needle))) continue;
     const items = groups.get(fn.category) ?? [];
     items.push([type, fn]);
     groups.set(fn.category, items);

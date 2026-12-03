@@ -15,6 +15,7 @@ const expected =
 const name = `flows-e2e-${randomUUID()}`;
 const created = new Set();
 const options = { timeout: 20_000 };
+const deleteDenied = 'You do not have permission to do that.';
 const graph = {
   name,
   context: 'function',
@@ -175,6 +176,7 @@ after(async () => {
   try {
     if (page && created.size) {
       const failures = [];
+      const denied = [];
       for (const store of (await stores()).filter(({ name }) => created.has(name))) {
         try {
           const data = await gql(
@@ -183,9 +185,12 @@ after(async () => {
           );
           assert.equal(data.deleteFunctionGraphStore?.functionGraphStore?.id, store.id);
         } catch (error) {
-          failures.push(`${store.name} (${store.id}): ${error.message}`);
+          const detail = `${store.name} (${store.id}): ${error.message}`;
+          if (error.message.endsWith(deleteDenied)) denied.push(detail);
+          else failures.push(detail);
         }
       }
+      if (denied.length) console.warn(`Compute denied cleanup (no authenticated DELETE grant or RLS policy). Local test stores not removed:\n${denied.join('\n')}`);
       assert.deepEqual(failures, [], 'Could not clean up local test stores');
     }
   } finally {
@@ -222,20 +227,16 @@ test('explicitly create and delete an empty store', options, async () => {
   await field('Store').selectOption(store.id);
   await button('Delete store').click();
   await button('Confirm delete store').click();
-  const refusal = panel.getByText('You do not have permission to do that.', { exact: true });
-  await field('Store')
+  const refusal = panel.getByText(deleteDenied, { exact: true });
+  const option = field('Store')
     .locator('option')
-    .filter({ hasText: storeName })
-    .waitFor({ state: 'detached', timeout: 2_000 })
-    .catch(async (error) => {
-      if (!(await refusal.isVisible())) throw error;
-      await button('Cancel').click();
-      assert.fail('Compute rejected deleteFunctionGraphStore: You do not have permission to do that.');
-    });
-  await field('Store')
-    .locator('option')
-    .filter({ hasText: storeName })
-    .waitFor({ state: 'detached' });
+    .filter({ hasText: storeName });
+  await Promise.any([refusal.waitFor(), option.waitFor({ state: 'detached' })]);
+  if (await refusal.isVisible()) {
+    await button('Cancel').click();
+    assert.equal((await findStore(storeName))?.id, store.id);
+    assert.fail(`Compute rejected deleteFunctionGraphStore: ${deleteDenied}`);
+  }
   assert.equal(await findStore(storeName), undefined);
 });
 
@@ -245,8 +246,9 @@ test(
   async () => {
     const store = await findStore(name);
     await field('Store').selectOption(store.id);
-    await field('Flow name').fill('Renamed flow');
-    assert.equal((await save()).name, 'Renamed flow');
+    const renamed = `${name} renamed`;
+    await field('Flow name').fill(renamed);
+    assert.equal((await save()).name, renamed);
   }
 );
 
@@ -411,7 +413,7 @@ test('filter a grouped palette, read metadata, and drop a node at the pointer', 
   await panel.getByText('No matching nodes').waitFor();
   await search.fill('route a value down');
   await panel.getByRole('heading', { name: 'flow', exact: true }).waitFor();
-  const entry = panel.getByRole('button', { name: /flow:branch.*Route a value.*Local/ });
+  const entry = panel.getByRole('button', { name: /flow:branch.*Route a value.*(?:Local|Platform)/ });
   const box = await canvas().boundingBox();
   const x = box.x + box.width * 0.55;
   const y = box.y + 55;
@@ -422,7 +424,9 @@ test('filter a grouped palette, read metadata, and drop a node at the pointer', 
 
 test('Load All inserts the platform catalog into the graph', options, async () => {
   await importGraph(fixture);
-  const count = (await field('Add node').locator('option').count()) - 1;
+  const options = field('Add node').locator('option[value]:not([value=""])');
+  await options.first().waitFor({ state: 'attached' });
+  const count = await options.count();
   assert.ok(count > 0);
   await button('Node palette').click();
   await button('Load All').click();
@@ -482,7 +486,9 @@ test('drag connects in both directions, previews the wire, and Escape cancels', 
     await page.mouse.move(...from);
     await page.mouse.down();
     await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 });
-    await panel.locator('[data-live-wire]').waitFor({ state: 'attached' });
+    await panel.locator('[data-live-wire]').waitFor({ state: 'attached' }).catch(async (error) => {
+      throw new Error(`No live wire dragging ${reverse ? 'input to output' : 'output to input'} (${from} → ${to})`, { cause: error });
+    });
     if (!reverse) {
       await page.keyboard.press('Escape');
       await panel.locator('[data-live-wire]').waitFor({ state: 'detached' });

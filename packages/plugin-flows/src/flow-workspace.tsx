@@ -47,6 +47,10 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isTextEditor(target: EventTarget) {
+  return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable="true"]');
+}
+
 export function FlowWorkspace({
   api,
   store,
@@ -181,6 +185,13 @@ export function FlowWorkspace({
     setNotice('');
   }
 
+  function paste() {
+    if (!clipboard?.nodes.length) return;
+    const pasted = pasteSelection(graph, clipboard);
+    change(pasted.graph);
+    select(pasted.selected);
+  }
+
   function addNodes(types: string[], at?: { x: number; y: number }) {
     if (activity) return;
     const nodes = [...graph.nodes];
@@ -290,11 +301,23 @@ export function FlowWorkspace({
     <div
       ref={workspace}
       className='flex min-h-0 flex-1 flex-col'
+      onCopy={(event) => {
+        if (!activity && !isTextEditor(event.target) && selection.size) {
+          event.preventDefault();
+          setClipboard(copySelection(graph, selection));
+        }
+      }}
+      onPaste={(event) => {
+        if (!activity && !isTextEditor(event.target) && clipboard?.nodes.length) {
+          event.preventDefault();
+          paste();
+        }
+      }}
       onKeyDown={(event) => {
         if (
           activity ||
           !(event.target instanceof Element) ||
-          event.target.closest('input, textarea, select, [contenteditable]')
+          isTextEditor(event.target)
         )
           return;
         const key = event.key.toLowerCase();
@@ -319,14 +342,14 @@ export function FlowWorkspace({
         } else if (mod && key === 'c') {
           event.preventDefault();
           setClipboard(copySelection(graph, selection));
-        } else if (
-          (mod && key === 'v' && clipboard?.nodes.length) ||
-          (mod && key === 'd' && selection.size)
-        ) {
+        } else if (mod && key === 'v' && clipboard?.nodes.length) {
+          event.preventDefault();
+          paste();
+        } else if (mod && key === 'd' && selection.size) {
           event.preventDefault();
           const pasted = pasteSelection(
             graph,
-            key === 'd' ? copySelection(graph, selection) : clipboard,
+            copySelection(graph, selection),
           );
           change(pasted.graph);
           select(pasted.selected);
@@ -368,6 +391,7 @@ export function FlowWorkspace({
         <label className='flex min-w-0 items-center gap-2 text-xs'>
           Add node
           <select
+            aria-label='Add node'
             className={nativeSelectClass}
             value=''
             disabled={!functions.length || !!activity}
