@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Graph } from '@fbp/types';
+import type { Graph, Node } from '@fbp/types';
 
 import {
   connect,
@@ -130,4 +130,13 @@ test('new nodes start at the origin or to the right of placed and auto-laid-out 
   assert.ok(next.x > 800, 'the auto-laid-out third node ends at x=800');
   const later = nextNodePosition([...nodes, { name: 'new', type: 'const:string', meta: next }]);
   assert.ok(later.x > next.x + 224, 'consecutive additions leave room for the previous one');
+});
+
+test('a nested flow loads only when the canvas can read its nodes and wires', () => {
+  const child = { name: 'text', type: 'const:string', props: [{ name: 'value', type: 'string', value: 'hello' }] };
+  const subnet: Node = { name: 'subnet', type: 'subnet', nodes: [child], edges: [] };
+  const flow: Graph = { name: 'parent', nodes: [subnet], edges: [] };
+  assert.deepEqual(readGraph(flow), flow);
+  assert.equal(readGraph({ ...flow, nodes: [{ ...subnet, nodes: [{ ...child, props: {} }] }] }), null);
+  assert.equal(readGraph({ ...flow, nodes: [{ ...subnet, edges: [null] }] }), null);
 });

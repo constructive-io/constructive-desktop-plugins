@@ -12,22 +12,46 @@ function endpoint(value: unknown): value is EdgeEndpoint {
   return object(value) && typeof value.node === 'string' && typeof value.port === 'string';
 }
 
+function optionalList(value: unknown, valid: (entry: unknown) => boolean) {
+  return value === undefined || (Array.isArray(value) && value.every(valid));
+}
+
+function named(value: unknown): value is Record<string, unknown> {
+  return object(value) && typeof value.name === 'string';
+}
+
+function edge(value: unknown) {
+  return object(value) && endpoint(value.src) && endpoint(value.dst);
+}
+
+function group(value: unknown) {
+  return named(value) && Array.isArray(value.nodes) && value.nodes.every((node) => typeof node === 'string');
+}
+
+function node(value: unknown): boolean {
+  return named(value) && typeof value.type === 'string' && validContents(value);
+}
+
+function validContents(value: Record<string, unknown>) {
+  return (
+    optionalList(value.nodes, node) &&
+    optionalList(value.edges, edge) &&
+    optionalList(value.inputs, named) &&
+    optionalList(value.outputs, named) &&
+    optionalList(value.props, named) &&
+    optionalList(value.groups, group)
+  );
+}
+
 export function readGraph(value: unknown): Graph | null {
   if (
-    !object(value) ||
-    typeof value.name !== 'string' ||
+    !named(value) ||
     !Array.isArray(value.nodes) ||
-    !Array.isArray(value.edges)
+    !Array.isArray(value.edges) ||
+    !validContents(value)
   ) {
     return null;
   }
-  if (
-    !value.nodes.every(
-      (node) => object(node) && typeof node.name === 'string' && typeof node.type === 'string',
-    ) ||
-    !value.edges.every((edge) => object(edge) && endpoint(edge.src) && endpoint(edge.dst))
-  )
-    return null;
   return value as unknown as Graph;
 }
 
