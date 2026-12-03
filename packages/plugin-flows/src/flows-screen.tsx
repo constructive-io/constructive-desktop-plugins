@@ -28,6 +28,10 @@ function blank(name = ''): Graph {
   return { name, context: 'function', nodes: [], edges: [] };
 }
 
+function workspaceKey(store: Store | undefined, flowId: string | undefined, version: number) {
+  return JSON.stringify([store?.scopeId, store?.id, flowId, version]);
+}
+
 export default function FlowsScreen() {
   const host = usePluginHost();
   const api = useMemo(() => createFlowsApi(host), [host]);
@@ -36,9 +40,7 @@ export default function FlowsScreen() {
   const [openVersion, setOpenVersion] = useState(0);
   const [storeId, setStoreId] = useState('');
   const [flowId, setFlowId] = useState('');
-  const [opened, setOpened] = useState<Load<OpenFlow | null>>({
-    state: 'loading',
-  });
+  const [snapshot, setSnapshot] = useState<{ key: string; load: Load<OpenFlow | null> } | null>(null);
   const [exampleId, setExampleId] = useState('');
   const [scope, setScope] = useState('');
   const [busy, setBusy] = useState(false);
@@ -67,6 +69,9 @@ export default function FlowsScreen() {
       ? catalog.value.flows.filter((flow) => flow.storeId === store?.id)
       : [];
   const flow = flows.find((flow) => flow.id === flowId) ?? flows[0];
+  const key = workspaceKey(store, flow?.id, openVersion);
+  if (snapshot && snapshot.key !== key) setSnapshot(null);
+  const opened = snapshot?.key === key ? snapshot.load : { state: 'loading' as const };
 
   useEffect(() => {
     let ignore = false;
@@ -88,16 +93,16 @@ export default function FlowsScreen() {
     let ignore = false;
     api.open(store, flow).then(
       (value) => {
-        if (!ignore) setOpened({ state: 'ready', value });
+        if (!ignore) setSnapshot({ key, load: { state: 'ready', value } });
       },
       (error) => {
-        if (!ignore) setOpened({ state: 'error', message: message(error) });
+        if (!ignore) setSnapshot({ key, load: { state: 'error', message: message(error) } });
       },
     );
     return () => {
       ignore = true;
     };
-  }, [api, store, flow, openVersion, draft]);
+  }, [api, store, flow, key, draft]);
 
   function refresh() {
     setCatalogVersion((version) => version + 1);
@@ -130,7 +135,6 @@ export default function FlowsScreen() {
     setStoreId(id);
     setFlowId('');
     setDraft(null);
-    setOpened({ state: 'loading' });
     setOpenVersion((version) => version + 1);
     setConfirmDelete(false);
     setActionError('');
@@ -204,10 +208,7 @@ export default function FlowsScreen() {
             aria-label='Flow'
             value={draft ? '' : (flow?.id ?? '')}
             disabled={!!draft || !flows.length || busy}
-            onChange={(event) => {
-              setFlowId(event.target.value);
-              setOpened({ state: 'loading' });
-            }}
+            onChange={(event) => setFlowId(event.target.value)}
           >
             {(!flows.length || draft) && <option value=''>No published flows</option>}
             {flows.map((flow) => (
@@ -360,7 +361,10 @@ export default function FlowsScreen() {
             );
             setStoreId(destination.id);
             setFlowId('');
-            setOpened({ state: 'ready', value: saved });
+            setSnapshot({
+              key: workspaceKey(destination, undefined, openVersion),
+              load: { state: 'ready', value: saved },
+            });
             setDraft(null);
             refresh();
           }}
@@ -372,16 +376,13 @@ export default function FlowsScreen() {
       ) : opened.state === 'error' ? (
         <PluginErrorState
           message={opened.message}
-          onRetry={() => {
-            setOpened({ state: 'loading' });
-            setOpenVersion((version) => version + 1);
-          }}
+          onRetry={() => setOpenVersion((version) => version + 1)}
         />
       ) : opened.state === 'loading' ? (
         <PluginEmptyState title='Opening flow…' />
       ) : (
         <FlowWorkspace
-          key={`${store.id}:${flow?.id ?? ''}`}
+          key={key}
           api={api}
           store={store}
           scopeId={store.scopeId}
