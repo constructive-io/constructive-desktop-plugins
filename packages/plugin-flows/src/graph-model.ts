@@ -91,10 +91,10 @@ export function authoredName(node: Node): string {
   return typeof value === 'string' && value ? value : node.name;
 }
 
-function boundaryList(node: Node): 'inputs' | 'outputs' | 'props' | undefined {
-  if (node.type === 'graphInput') return 'inputs';
-  if (node.type === 'graphOutput') return 'outputs';
-  if (node.type === 'graphProp') return 'props';
+function boundaryList(type: string): 'inputs' | 'outputs' | 'props' | undefined {
+  if (type === 'graphInput') return 'inputs';
+  if (type === 'graphOutput') return 'outputs';
+  if (type === 'graphProp') return 'props';
 }
 
 export function setNodeProperty(
@@ -124,7 +124,7 @@ export function renameNode(graph: Graph, node: Node, value: string): Graph {
   if (!name) throw new Error('Enter a name.');
   if (name === previous) return graph;
   const field = boundaryField(node);
-  const list = boundaryList(node);
+  const list = boundaryList(node.type);
   if (field && list) {
     if (
       graph.nodes.some(
@@ -167,7 +167,7 @@ export function renameNode(graph: Graph, node: Node, value: string): Graph {
 }
 
 export function removeNode(graph: Graph, node: Node): Graph {
-  const list = boundaryList(node);
+  const list = boundaryList(node.type);
   return {
     ...graph,
     nodes: graph.nodes.filter((other) => other.name !== node.name),
@@ -188,6 +188,13 @@ export function removeNode(graph: Graph, node: Node): Graph {
 export function nextName(graph: Graph, type: string) {
   const base = type.split(':').at(-1) ?? type;
   const existing = new Set(graph.nodes.map((node) => node.name));
+  const list = boundaryList(type);
+  if (list) {
+    for (const node of graph.nodes) {
+      if (node.type === type) existing.add(authoredName(node));
+    }
+    for (const { name } of graph[list] ?? []) existing.add(name);
+  }
   let index = 1;
   while (existing.has(`${base}${index}`)) index++;
   return `${base}${index}`;

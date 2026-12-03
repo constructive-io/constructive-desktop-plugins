@@ -8,6 +8,7 @@ import {
   disconnect,
   edgeKey,
   moveNode,
+  nextName,
   nextNodePosition,
   ports,
   readGraph,
@@ -139,4 +140,19 @@ test('a nested flow loads only when the canvas can read its nodes and wires', ()
   assert.deepEqual(readGraph(flow), flow);
   assert.equal(readGraph({ ...flow, nodes: [{ ...subnet, nodes: [{ ...child, props: {} }] }] }), null);
   assert.equal(readGraph({ ...flow, nodes: [{ ...subnet, edges: [null] }] }), null);
+});
+
+test('adding a boundary does not reuse an authored name in a gap between node IDs', () => {
+  const graph: Graph = {
+    name: 'flow',
+    nodes: [
+      { name: 'graphInput1', type: 'graphInput' },
+      { name: 'graphInput3', type: 'graphInput' },
+    ],
+    edges: [],
+  };
+  assert.equal(nextName(graph, 'graphInput'), 'graphInput2');
+  const renamed = renameNode(graph, graph.nodes[0], 'graphInput2');
+  assert.equal(nextName(renamed, 'graphInput'), 'graphInput4');
+  assert.equal(nextName(renamed, 'graphOutput'), 'graphOutput1');
 });
