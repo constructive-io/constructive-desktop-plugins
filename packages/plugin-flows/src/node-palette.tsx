@@ -71,6 +71,7 @@ export function NodePalette({
 }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const [collapsed, setCollapsed] = useState(new Set<string>());
   const groups = new Map<string, [string, FunctionDefinition][]>();
   const needle = query.trim().toLowerCase();
   const entries = [...functions];
@@ -139,10 +140,24 @@ export function NodePalette({
         </Button>
       </div>
       {!matches.length && <p>No matching nodes</p>}
-      {[...groups].map(([group, items]) => (
+      {[...groups].map(([group, items]) => {
+        const expanded = quick || !!needle || !collapsed.has(group);
+        return (
         <div key={group}>
-          <h3 className='py-1 font-semibold'>{group}</h3>
-          {items.map(([type, fn]) => (
+          <h3 aria-label={group} className='py-1 font-semibold'>
+            {quick || needle ? `${group} (${items.length})` : (
+              <Button size='sm' variant='ghost' aria-expanded={expanded}
+                onClick={() => setCollapsed((previous) => {
+                  const next = new Set(previous);
+                  if (next.has(group)) next.delete(group);
+                  else next.add(group);
+                  return next;
+                })}>
+                {group} ({items.length})
+              </Button>
+            )}
+          </h3>
+          {expanded && items.map(([type, fn]) => (
             <Button
               key={type}
               size='sm'
@@ -174,10 +189,12 @@ export function NodePalette({
                     ? 'Local'
                     : 'Platform'}
               </Badge>
+              {fn.runtime && <Badge variant='outline'>{fn.runtime}</Badge>}
             </Button>
           ))}
         </div>
-      ))}
+        );
+      })}
     </section>
   );
 }

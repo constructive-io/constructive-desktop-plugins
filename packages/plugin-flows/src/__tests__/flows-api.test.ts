@@ -77,3 +77,20 @@ test('a rejected draft import never starts an execution', async () => {
     ['DesktopImportFlow'],
   );
 });
+
+test('a failed snapshot write without an identical readable object does not create a commit', async () => {
+  const unavailable = new Error('Compute rejected the object write');
+  const api = createFlowsApi({
+    project: null,
+    async graphql<T>(_service: string, document: string) {
+      if (document.startsWith('query DesktopFlowReferences'))
+        return { functionGraphRefs: { nodes: [] } } as T;
+      if (document.startsWith('mutation DesktopCreateFlowObject')) throw unavailable;
+      if (document.startsWith('query DesktopExistingFlowObject'))
+        return { functionGraphObjects: { nodes: [] } } as T;
+      assert.fail('An unreadable snapshot must not lead to another write');
+    },
+  });
+
+  await assert.rejects(api.save(store, undefined, graph), (error) => error === unavailable);
+});

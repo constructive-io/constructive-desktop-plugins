@@ -49,10 +49,28 @@ export default function FlowsScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const importInput = useRef<HTMLInputElement>(null);
   const draftVersion = useRef(0);
+  const databaseId =
+    host.project && 'databaseId' in host.project && typeof host.project.databaseId === 'string'
+      ? host.project.databaseId
+      : '';
+  const visibleStores = catalog.state === 'ready' ? catalog.value.stores : [];
+  const selectedByFlow =
+    catalog.state === 'ready' ? catalog.value.flows.find((flow) => flow.id === flowId) : undefined;
+  const candidate =
+    visibleStores.find((store) => store.id === (selectedByFlow?.storeId ?? storeId)) ?? visibleStores[0];
+  const scopeId = databaseId || candidate?.scopeId || scope.trim();
+  const activeScope = UUID.test(scopeId) ? scopeId : undefined;
+  const stores = visibleStores.filter((store) => store.scopeId === activeScope);
+  const store = stores.find((store) => store.id === candidate?.id) ?? stores[0];
+  const flows =
+    catalog.state === 'ready'
+      ? catalog.value.flows.filter((flow) => flow.storeId === store?.id)
+      : [];
+  const flow = flows.find((flow) => flow.id === flowId) ?? flows[0];
 
   useEffect(() => {
     let ignore = false;
-    api.catalog().then(
+    api.catalog(activeScope).then(
       (value) => {
         if (!ignore) setCatalog({ state: 'ready', value });
       },
@@ -63,23 +81,7 @@ export default function FlowsScreen() {
     return () => {
       ignore = true;
     };
-  }, [api, catalogVersion]);
-
-  const stores = catalog.state === 'ready' ? catalog.value.stores : [];
-  const selectedByFlow =
-    catalog.state === 'ready' ? catalog.value.flows.find((flow) => flow.id === flowId) : undefined;
-  const store =
-    stores.find((store) => store.id === (selectedByFlow?.storeId ?? storeId)) ?? stores[0];
-  const databaseId =
-    host.project && 'databaseId' in host.project && typeof host.project.databaseId === 'string'
-      ? host.project.databaseId
-      : '';
-  const scopeId = databaseId || store?.scopeId || scope.trim();
-  const flows =
-    catalog.state === 'ready'
-      ? catalog.value.flows.filter((flow) => flow.storeId === store?.id)
-      : [];
-  const flow = flows.find((flow) => flow.id === flowId) ?? flows[0];
+  }, [api, activeScope, catalogVersion]);
 
   useEffect(() => {
     if (!store || draft) return;
@@ -343,7 +345,7 @@ export default function FlowsScreen() {
           scopeId={UUID.test(scopeId) ? scopeId : ''}
           initial={{ graph: draft.graph, canonical: false }}
           functions={catalog.value.functions}
-          onSaved={(destination, graph) => {
+          onSaved={(destination, saved) => {
             setCatalog((current) =>
               current.state === 'ready' &&
               !current.value.stores.some((entry) => entry.id === destination.id)
@@ -358,7 +360,7 @@ export default function FlowsScreen() {
             );
             setStoreId(destination.id);
             setFlowId('');
-            setOpened({ state: 'ready', value: { graph, canonical: false } });
+            setOpened({ state: 'ready', value: saved });
             setDraft(null);
             refresh();
           }}

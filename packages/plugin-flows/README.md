@@ -52,3 +52,14 @@ reloads an earlier run's state without replacing the current graph.
 Run and execution inspection adapt the original
 [FlowsPanel.tsx](https://github.com/constructive-io/constructive-db/blob/main/ui/core/src/panels/FlowsPanel.tsx);
 all server operations go through the plugin host's Compute GraphQL endpoint.
+
+The store list follows the Desktop project's database ID when available and
+otherwise uses the current store's scope. With neither available, provide a
+Compute scope UUID when creating a store or saving a new flow. Use **Refresh
+flows** to reload the list.
+
+Turn on **Autosave** for an active store to save edits one second after you
+stop editing. **Commit timeline** opens saved snapshots. **Undo commit**
+(`Ctrl/⌘+Z`) and **Redo commit** (`Ctrl/⌘+Shift+Z` or `Ctrl/⌘+Y`) move through
+saved commits; they do not undo individual edits. Saving an older snapshot
+creates a new commit parented to that snapshot and moves the draft ref to it.

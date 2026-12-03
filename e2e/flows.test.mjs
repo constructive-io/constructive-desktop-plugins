@@ -85,7 +85,7 @@ async function stores() {
 async function findStore(storeName) {
   return (await stores()).find((store) => store.name === storeName);
 }
-async function snapshot(store) {
+async function draftCommit(store) {
   const data = await gql(
     `query($store:UUID!) {
     functionGraphRefs(where:{storeId:{equalTo:$store}}) { nodes { commitId } }
@@ -95,11 +95,14 @@ async function snapshot(store) {
   const commit = data.functionGraphRefs.nodes[0].commitId;
   const result = await gql(
     `query($commit:UUID!) {
-    functionGraphCommits(where:{id:{equalTo:$commit}}) { nodes { treeId } }
+    functionGraphCommits(where:{id:{equalTo:$commit}}) { nodes { id treeId parentIds } }
   }`,
     { commit }
   );
-  const id = result.functionGraphCommits.nodes[0].treeId;
+  return result.functionGraphCommits.nodes[0];
+}
+async function snapshot(store) {
+  const id = (await draftCommit(store)).treeId;
   return (
     await gql(
       `query($id:UUID!) {
@@ -310,6 +313,11 @@ test(
     await field('flag').check();
     await field('count').fill('3.5');
     await field('text').fill('edited');
+    await field('document').fill('query { __typename }');
+    await panel.locator('[data-graphql-highlight] span').getByText('query', { exact: true }).waitFor();
+    await field('document').press('Home');
+    await field('document').press('Tab');
+    assert.equal(await field('document').inputValue(), '  query { __typename }');
     await field('document').fill('query {\n  __typename\n}');
     await selectNode('mode');
     await field('mode').selectOption('b');
@@ -439,6 +447,12 @@ test('filter a grouped palette, read metadata, and drop a node at the pointer', 
   await importGraph(fixture);
   await button('Node palette').click();
   const search = field('Search nodes');
+  const group = panel.getByRole('button', { name: /^flow \(\d+\)$/ });
+  await group.click();
+  assert.equal(await group.getAttribute('aria-expanded'), 'false');
+  assert.equal(await panel.getByRole('button', { name: /^flow:branch/ }).count(), 0);
+  await group.click();
+  assert.equal(await group.getAttribute('aria-expanded'), 'true');
   await search.fill('does-not-exist');
   await panel.getByText('No matching nodes').waitFor();
   await search.fill('route a value down');
@@ -635,6 +649,96 @@ test(
   }
 );
 
+const historyStoreName = `${name}-commits`;
+const timeline = () => panel.getByRole('region', { name: 'Commit timeline', exact: true });
+
+test('autosave debounces edits to the active store and can be switched off', options, async () => {
+  await importGraph({ name: historyStoreName, nodes: [], edges: [] });
+  assert.equal(await button('Autosave').count(), 0, 'unsaved graph must not autosave to a store');
+  await save(historyStoreName);
+  const store = await findStore(historyStoreName);
+  const first = await draftCommit(store);
+  await field('Store').selectOption(store.id);
+  await field('Flow name').waitFor();
+  assert.equal(await field('Store').inputValue(), store.id);
+  assert.equal(await field('Flow name').inputValue(), historyStoreName);
+  await button('Autosave').click();
+  assert.equal(await button('Autosave').getAttribute('aria-pressed'), 'true');
+  await field('Flow name').fill('Autosave intermediate');
+  await field('Flow name').fill('Autosave final');
+  assert.equal((await draftCommit(store)).id, first.id, 'must not commit immediately');
+  try {
+    await panel.getByText('Draft saved', { exact: true }).waitFor();
+  } catch (error) {
+    throw new Error(`Autosave did not finish: ${JSON.stringify({
+      store: await field('Store').inputValue(),
+      autoSave: await button('Autosave').getAttribute('aria-pressed'),
+      name: await field('Flow name').inputValue(),
+      alerts: await panel.getByRole('alert').allTextContents(),
+    })}`, { cause: error });
+  }
+  const second = await draftCommit(store);
+  assert.deepEqual(second.parentIds, [first.id], 'intermediate edit must not create a commit');
+  assert.equal((await snapshot(store)).name, 'Autosave final');
+  await button('Autosave').click();
+  await field('Flow name').fill('Uncommitted edit');
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.equal((await draftCommit(store)).id, second.id);
+});
+
+test('timeline opens saved snapshots and buttons and keyboard undo and redo commits', options, async () => {
+  const store = await findStore(historyStoreName);
+  await field('Store').selectOption(store.id);
+  await button('Commit timeline').click();
+  const first = timeline().getByRole('button', { name: new RegExp(historyStoreName) });
+  const second = timeline().getByRole('button', { name: /Autosave final/ });
+  await first.click();
+  await first.and(timeline().locator('[aria-pressed=true]')).waitFor();
+  assert.equal(await field('Flow name').inputValue(), historyStoreName);
+  assert.equal(await first.getAttribute('aria-pressed'), 'true');
+  assert.equal(await button('Undo commit').isDisabled(), true);
+  await button('Redo commit').click();
+  await second.and(timeline().locator('[aria-pressed=true]')).waitFor();
+  assert.equal(await field('Flow name').inputValue(), 'Autosave final');
+  await button('Undo commit').click();
+  await first.and(timeline().locator('[aria-pressed=true]')).waitFor();
+  await canvas().press('Control+y');
+  await second.and(timeline().locator('[aria-pressed=true]')).waitFor();
+  await canvas().press('Control+z');
+  await first.and(timeline().locator('[aria-pressed=true]')).waitFor();
+  await canvas().press('Control+Shift+z');
+  await second.and(timeline().locator('[aria-pressed=true]')).waitFor();
+});
+
+test('saving from an older snapshot forks its history and reopens the new tip', options, async () => {
+  const store = await findStore(historyStoreName);
+  const oldTip = await draftCommit(store);
+  const first = timeline().locator(`button[title="${oldTip.parentIds[0]}"]`);
+  await first.click();
+  await timeline().getByText(/will start a new line of history/).waitFor();
+  await button('Save draft').click();
+  await panel.getByText('Draft saved', { exact: true }).waitFor();
+  const copied = await draftCommit(store);
+  assert.notEqual(copied.id, oldTip.id);
+  assert.deepEqual(copied.parentIds, oldTip.parentIds);
+  assert.equal((await snapshot(store)).name, historyStoreName);
+  await first.click();
+  await timeline().getByText(/will start a new line of history/).waitFor();
+  await field('Flow name').fill('Forked snapshot');
+  assert.equal((await save(historyStoreName)).name, 'Forked snapshot');
+  const fork = await draftCommit(store);
+  assert.deepEqual(fork.parentIds, oldTip.parentIds);
+  await timeline().getByRole('button', { name: /Forked snapshot/ }).waitFor();
+  assert.equal(await timeline().getByRole('button', { name: /Autosave final/ }).count(), 0);
+  assert.equal(await button('Redo commit').isDisabled(), true);
+  if (process.env.FLOWS_E2E_SAVED_SCREENSHOT) {
+    await panel.screenshot({ path: process.env.FLOWS_E2E_SAVED_SCREENSHOT });
+  }
+  await field('Store').selectOption((await findStore(name)).id);
+  await field('Store').selectOption(store.id);
+  assert.equal(await field('Flow name').inputValue(), 'Forked snapshot');
+});
+
 const debugFlow = {
   name: `${name}-debug`,
   context: 'function',
@@ -769,4 +873,61 @@ test('inspect the child invocation behind a subnet step', { timeout: 55_000 }, a
   await step.getByText('Child invocations', { exact: true }).waitFor();
   await step.getByText('math:add · completed', { exact: true }).click();
   await step.getByText('Task ID: math:add', { exact: true }).waitFor();
+});
+
+test('catalog uses the active store scope and prefers a bound Desktop project scope', options, async () => {
+  const otherScope = randomUUID();
+  const otherName = `${name}-other-scope`;
+  created.add(otherName);
+  const { createFunctionGraphStore } = await gql(
+    `mutation($scope:UUID!,$name:String!){
+      createFunctionGraphStore(input:{functionGraphStore:{scopeId:$scope,name:$name}}){
+        functionGraphStore { id }
+      }
+    }`,
+    { scope: otherScope, name: otherName },
+  );
+  assert.ok(createFunctionGraphStore.functionGraphStore.id);
+  const currentStore = await findStore(name);
+  await field('Store').selectOption(currentStore.id);
+  await button('Refresh flows').click();
+  await button('Commit timeline').waitFor();
+  assert.equal(await field('Store').locator('option').filter({ hasText: otherName }).count(), 0);
+
+  // Mount the actual Desktop host with a bound project while keeping its real Compute transport.
+  const fixture = await page.evaluateHandle(async (databaseId) => {
+    const modules = performance.getEntriesByType('resource').map(({ name }) => name);
+    const react = modules.find((url) => /\/react\.js\?/.test(url));
+    const dom = modules.find((url) => /\/react-dom_client\.js\?/.test(url));
+    const [{ default: React }, { default: { createRoot } }, { PluginPanel }] = await Promise.all([
+      import(react), import(dom), import('/src/plugins/plugin-panel.tsx'),
+    ]);
+    const element = document.createElement('div');
+    element.id = 'flows-e2e-bound-project';
+    element.className = 'fixed inset-0 z-50 flex flex-col bg-background';
+    document.body.append(element);
+    const root = createRoot(element);
+    root.render(React.createElement(PluginPanel, {
+      tab: 'plugin:flows',
+      project: { id: databaseId, name: 'Bound project', cwd: '.', databaseId },
+    }));
+    return { root, element };
+  }, otherScope);
+  try {
+    const scoped = page.locator('#flows-e2e-bound-project');
+    const picker = scoped.getByLabel('Store', { exact: true });
+    await picker.getByRole('option', { name: otherName, exact: true }).waitFor({ state: 'attached' });
+    assert.deepEqual(await picker.locator('option').allTextContents(), [otherName]);
+    const savedName = `${name}-bound-save`;
+    created.add(savedName);
+    await scoped.getByRole('button', { name: 'New flow', exact: true }).click();
+    await scoped.getByLabel('Flow name', { exact: true }).fill(savedName);
+    assert.equal(await scoped.getByLabel('Compute scope UUID').count(), 0);
+    await scoped.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await scoped.getByRole('option', { name: savedName, exact: true }).waitFor({ state: 'attached' });
+    assert.equal((await findStore(savedName)).scopeId, otherScope);
+  } finally {
+    await fixture.evaluate(({ root, element }) => { root.unmount(); element.remove(); });
+    await fixture.dispose();
+  }
 });

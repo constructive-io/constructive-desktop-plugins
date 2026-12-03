@@ -18,14 +18,21 @@ export type FunctionDefinition = {
   category: string;
   taskIdentifier: string | null;
   description: string | null;
+  runtime?: string;
   inputs: Port[];
   outputs: Port[];
   props: PropDefinition[];
 };
 type Connection<T> = { nodes: (T | null)[] } | null;
-type Commit = { id: string; treeId: string | null };
+export type Commit = {
+  id: string;
+  treeId: string | null;
+  date: string;
+  message: string | null;
+  parentIds: (string | null)[] | null;
+};
 type Ref = { id: string; commitId: string | null };
-export type OpenFlow = { graph: Graph; canonical: boolean };
+export type OpenFlow = { graph: Graph; canonical: boolean; commitId?: string };
 export type Execution = {
   id: string;
   startedAt: string;
@@ -62,11 +69,11 @@ export type Step = {
   children: Invocation[];
 };
 
-const CATALOG = `query DesktopFlowsCatalog {
-  functionGraphStores(orderBy: [NAME_ASC]) { nodes { id name scopeId } }
-  functionGraphs(orderBy: [NAME_ASC]) { nodes { id name storeId context definitionsCommitId } }
+const CATALOG = `query DesktopFlowsCatalog($scope: UUIDFilter) {
+  functionGraphStores(orderBy: [NAME_ASC], where: { scopeId: $scope }) { nodes { id name scopeId } }
+  functionGraphs(orderBy: [NAME_ASC], where: { scopeId: $scope }) { nodes { id name storeId context definitionsCommitId } }
   platformFunctionDefinitions(orderBy: [NAME_ASC]) {
-    nodes { id name category taskIdentifier description inputs outputs props }
+    nodes { id name category taskIdentifier description runtime inputs outputs props }
   }
 }`;
 const REFERENCES = `query DesktopFlowReferences($scope: UUID!, $store: UUID!, $names: [String!]!) {
@@ -79,10 +86,23 @@ const COMMIT = `query DesktopFlowCommit($scope: UUID!, $id: UUID!) {
     nodes { id treeId }
   }
 }`;
+const COMMITS = `query DesktopFlowCommits($scope: UUID!, $store: UUID!, $after: Cursor) {
+  functionGraphCommits(where: { scopeId: { equalTo: $scope }, storeId: { equalTo: $store } },
+    first: 100, after: $after, orderBy: [PRIMARY_KEY_ASC]) {
+    nodes { id treeId date message parentIds }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
 const OBJECT = `query DesktopFlowObject($scope: UUID!, $id: UUID!) {
   functionGraphObjects(where: { scopeId: { equalTo: $scope }, id: { equalTo: $id } }, first: 1) {
     nodes { data }
   }
+}`;
+const EXISTING_OBJECT = `query DesktopExistingFlowObject($scope: UUID!, $data: JSON!) {
+  functionGraphObjects(where: {
+    scopeId: { equalTo: $scope }, data: { equalTo: $data },
+    kids: { isNull: true }, ktree: { isNull: true }
+  }, first: 1) { nodes { id } }
 }`;
 const READ = `query DesktopReadFlow($id: UUID!) { readFunctionGraph(graphId: $id) }`;
 const CREATE_STORE = `mutation DesktopCreateFlowStore($scope: UUID!, $name: String!) {
@@ -185,6 +205,10 @@ export function createFlowsApi(host: PluginHost) {
     });
     const treeId = rows(data.functionGraphCommits)[0]?.treeId;
     if (!treeId) return null;
+    return readSnapshot(store, treeId);
+  }
+
+  async function readSnapshot(store: Store, treeId: string) {
     const object = await request<{
       functionGraphObjects: Connection<{ data: unknown }>;
     }>(OBJECT, {
@@ -192,6 +216,26 @@ export function createFlowsApi(host: PluginHost) {
       id: treeId,
     });
     return readGraph(rows(object.functionGraphObjects)[0]?.data);
+  }
+
+  async function writeSnapshot(scopeId: string, graph: Graph) {
+    try {
+      const object = await request<{
+        createFunctionGraphObject: { functionGraphObject: { id: string } | null } | null;
+      }>(CREATE_OBJECT, {
+        object: { id: crypto.randomUUID(), scopeId, data: graph },
+      });
+      const treeId = object.createFunctionGraphObject?.functionGraphObject?.id;
+      if (!treeId) throw new Error('The server did not store the flow snapshot.');
+      return treeId;
+    } catch (error) {
+      const existing = await request<{ functionGraphObjects: Connection<{ id: string }> }>(
+        EXISTING_OBJECT, { scope: scopeId, data: graph },
+      ).catch((): null => null);
+      const treeId = existing?.functionGraphObjects?.nodes[0]?.id;
+      if (treeId) return treeId;
+      throw error;
+    }
   }
 
   async function importFlow(
@@ -219,12 +263,12 @@ export function createFlowsApi(host: PluginHost) {
   }
 
   return {
-    async catalog() {
+    async catalog(scopeId?: string) {
       const data = await request<{
         functionGraphStores: Connection<Store>;
         functionGraphs: Connection<Flow>;
         platformFunctionDefinitions: Connection<FunctionDefinition>;
-      }>(CATALOG);
+      }>(CATALOG, scopeId ? { scope: { equalTo: scopeId } } : {});
       const flows = rows(data.functionGraphs).filter((flow) => !flow.name.startsWith(RUN_PREFIX));
       const runStoreIds = new Set(
         rows(data.functionGraphs)
@@ -243,11 +287,11 @@ export function createFlowsApi(host: PluginHost) {
       if (draft) {
         const graph = await snapshot(store, draft);
         if (!graph) throw new Error('The saved Desktop draft could not be read.');
-        return { graph, canonical: false };
+        return { graph, canonical: false, commitId: draft.commitId ?? undefined };
       }
       if (main) {
         const graph = await snapshot(store, main);
-        if (graph) return { graph, canonical: false };
+        if (graph) return { graph, canonical: false, commitId: main.commitId ?? undefined };
       }
       if (!flow) return null;
       const data = await request<{ readFunctionGraph: unknown }>(READ, {
@@ -258,19 +302,43 @@ export function createFlowsApi(host: PluginHost) {
       return { graph, canonical: true };
     },
 
-    async save(store: Store, flow: Flow | undefined, graph: Graph) {
+    async commits(store: Store, tip: string) {
+      const commits = new Map<string, Commit>();
+      let after: string | null = null;
+      do {
+        const data: {
+          functionGraphCommits: (NonNullable<Connection<Commit>> & {
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          }) | null;
+        } = await request(COMMITS, { scope: store.scopeId, store: store.id, after });
+        for (const commit of rows(data.functionGraphCommits)) commits.set(commit.id, commit);
+        const page = data.functionGraphCommits?.pageInfo;
+        after = page?.hasNextPage ? page.endCursor : null;
+      } while (after);
+      const history: Commit[] = [];
+      const visited = new Set<string>();
+      let id: string | null = tip;
+      while (id && !visited.has(id)) {
+        visited.add(id);
+        const commit = commits.get(id);
+        if (!commit) break;
+        history.push(commit);
+        id = commit.parentIds?.[0] ?? null;
+      }
+      return history.reverse();
+    },
+
+    async commitSnapshot(store: Store, commit: Commit) {
+      const graph = commit.treeId ? await readSnapshot(store, commit.treeId) : null;
+      if (!graph) throw new Error('The saved flow snapshot could not be read.');
+      return graph;
+    },
+
+    async save(store: Store, flow: Flow | undefined, graph: Graph, parentCommitId?: string) {
       const { scopeId, id: storeId } = store;
       const { draft, main } = await references(store, flow);
-      const object = await request<{
-        createFunctionGraphObject: {
-          functionGraphObject: { id: string } | null;
-        } | null;
-      }>(CREATE_OBJECT, {
-        object: { id: crypto.randomUUID(), scopeId, data: graph },
-      });
-      const treeId = object.createFunctionGraphObject?.functionGraphObject?.id;
-      if (!treeId) throw new Error('The server did not store the flow snapshot.');
-      const parent = draft?.commitId ?? main?.commitId;
+      const treeId = await writeSnapshot(scopeId, graph);
+      const parent = parentCommitId ?? draft?.commitId ?? main?.commitId;
       const commit = await request<{
         createFunctionGraphCommit: {
           functionGraphCommit: { id: string } | null;
@@ -301,6 +369,7 @@ export function createFlowsApi(host: PluginHost) {
         if (!data.createFunctionGraphRef?.functionGraphRef)
           throw new Error('The server did not publish the draft.');
       }
+      return id;
     },
 
     async createStore(scopeId: string, name: string) {

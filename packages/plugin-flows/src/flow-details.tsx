@@ -3,9 +3,56 @@ import { Input } from '@constructive-io/ui/input';
 import { Textarea } from '@constructive-io/ui/textarea';
 import { nativeSelectClass } from '@constructive-io/ui/workspace-kit';
 import type { Graph, Node, PropDefinition } from '@fbp/types';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { authoredName, boundaryField, edgeKey } from './graph-model';
+
+const GRAPHQL_TOKEN = /(#.*|"""[\s\S]*?(?:"""|$)|"(?:\\.|[^"\\\n])*"?|[$@][_A-Za-z]\w*|\b(?:query|mutation|subscription|fragment|on|true|false|null)\b)/g;
+
+function GraphqlDocument({ label, value, onChange }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const highlight = useRef<HTMLPreElement>(null);
+  const textStyle = 'whitespace-pre-wrap break-words px-3 py-2 font-mono text-sm leading-5';
+  return (
+    <div className='relative rounded-md border border-input bg-background focus-within:border-ring'>
+      <pre ref={highlight} aria-hidden='true' data-graphql-highlight
+        className={textStyle + ' pointer-events-none absolute inset-0 overflow-hidden'}>
+        {value.split(GRAPHQL_TOKEN).map((token, index) => index % 2 === 0 ? token : (
+          <span key={index} className={
+            token.startsWith('#') ? 'text-muted-foreground'
+              : token.startsWith('"') ? 'text-emerald-700 dark:text-emerald-400'
+              : 'text-blue-700 dark:text-blue-400'
+          }>{token}</span>
+        ))}
+        {'\n'}
+      </pre>
+      <Textarea
+        unstyled
+        className='relative block text-transparent caret-foreground [&>textarea]:block [&>textarea]:min-h-28 [&>textarea]:resize-y [&>textarea]:break-words [&>textarea]:px-3 [&>textarea]:py-2 [&>textarea]:font-mono [&>textarea]:text-sm [&>textarea]:leading-5'
+        aria-label={label}
+        rows={6}
+        spellCheck={false}
+        placeholder='query { … }'
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onScroll={({ currentTarget }) => {
+          if (highlight.current) highlight.current.scrollTop = currentTarget.scrollTop;
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab' || event.shiftKey) return;
+          event.preventDefault();
+          const field = event.currentTarget;
+          const start = field.selectionStart;
+          onChange(value.slice(0, start) + '  ' + value.slice(field.selectionEnd));
+          requestAnimationFrame(() => field.setSelectionRange(start + 2, start + 2));
+        }}
+      />
+    </div>
+  );
+}
 
 function Property({
   definition,
@@ -67,15 +114,7 @@ function Property({
     }
     default:
       return document ? (
-        <Textarea
-          className='font-mono'
-          aria-label={definition.name}
-          rows={6}
-          spellCheck={false}
-          placeholder='query { … }'
-          value={text}
-          onChange={(event) => onChange(event.target.value)}
-        />
+        <GraphqlDocument label={definition.name} value={text} onChange={onChange} />
       ) : (
         <Input value={text} onChange={(event) => onChange(event.target.value)} />
       );

@@ -6,7 +6,7 @@ import {
 import { Button } from '@constructive-io/ui/button';
 import { nativeSelectClass } from '@constructive-io/ui/workspace-kit';
 import type { EdgeEndpoint, Graph } from '@fbp/types';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import { FlowDetails } from './flow-details';
 import {
@@ -21,6 +21,7 @@ import {
 } from './canvas-model';
 import { NodePalette, paletteFunctions, typeOf } from './node-palette';
 import {
+  type Commit,
   type createFlowsApi,
   type Execution,
   type Flow,
@@ -70,11 +71,19 @@ export function FlowWorkspace({
   flow?: Flow;
   initial: OpenFlow;
   functions: FunctionDefinition[];
-  onSaved: (store: Store, graph: Graph) => void;
+  onSaved: (store: Store, saved: OpenFlow) => void;
 }) {
   const [opened, setOpened] = useState(initial);
   const [dirty, setDirty] = useState(!store);
   const [target, setTarget] = useState(store);
+  const [autoSave, setAutoSave] = useState(false);
+  const [tip, setTip] = useState(initial.commitId);
+  const [commitId, setCommitId] = useState(initial.commitId);
+  const [commits, setCommits] = useState<Commit[]>([]);
+  const [showCommits, setShowCommits] = useState(false);
+  const [loadingCommits, setLoadingCommits] = useState(false);
+  const [commitError, setCommitError] = useState('');
+  const lastAutoSave = useRef<Graph>(null);
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [source, setSource] = useState<{
@@ -87,7 +96,7 @@ export function FlowWorkspace({
   > | null>(null);
   const [palette, setPalette] = useState<'open' | 'quick' | null>(null);
   const [error, setError] = useState('');
-  const [activity, setActivity] = useState<'saving' | 'starting' | 'previewing' | null>(null);
+  const [activity, setActivity] = useState<'saving' | 'starting' | 'previewing' | 'traveling' | null>(null);
   const [notice, setNotice] = useState('');
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<Run | null>(null);
@@ -103,6 +112,10 @@ export function FlowWorkspace({
   const workspace = useRef<HTMLDivElement>(null);
   const restoreCanvasFocus = useRef(false);
   const root = opened.graph;
+  const commitIndex = commits.findIndex(({ id }) => id === commitId);
+  const undoCommit = commitIndex > 0 ? commits[commitIndex - 1] : undefined;
+  const redoCommit = commitIndex >= 0 ? commits[commitIndex + 1] : undefined;
+  const behindTip = commitId !== tip;
   const graph = graphAtPath(root, path);
   const output = outputTarget(root, preferredOutput);
   const inputs = graphInputs(root);
@@ -303,11 +316,62 @@ export function FlowWorkspace({
       const destination = target ?? (await api.createStore(scopeId, name));
       setTarget(destination);
       const snapshot = { ...root, name };
-      await api.save(destination, flow, snapshot);
+      const id = await api.save(destination, flow, snapshot, commitId);
       setOpened({ graph: snapshot, canonical: false });
+      setTip(id);
+      setCommitId(id);
       setDirty(false);
       setNotice('Draft saved');
-      onSaved(destination, snapshot);
+      onSaved(destination, { graph: snapshot, canonical: false, commitId: id });
+    } catch (error) {
+      setError(message(error));
+    } finally {
+      setActivity(null);
+    }
+  }
+
+  const autoSaveGraph = useEffectEvent(() => {
+    lastAutoSave.current = root;
+    void save();
+  });
+
+  useEffect(() => {
+    if (!autoSave || !target || !dirty || activity || lastAutoSave.current === root) return;
+    const timer = setTimeout(autoSaveGraph, 1000);
+    return () => clearTimeout(timer);
+  }, [autoSave, target, dirty, activity, root]);
+
+  useEffect(() => {
+    if (!target || !tip) return;
+    let ignore = false;
+    setLoadingCommits(true);
+    setCommitError('');
+    void api.commits(target, tip).then((history) => {
+      if (!ignore) setCommits(history);
+    }).catch((error) => {
+      if (!ignore) setCommitError(message(error));
+    }).finally(() => {
+      if (!ignore) setLoadingCommits(false);
+    });
+    return () => { ignore = true; };
+  }, [api, target, tip]);
+
+  async function visitCommit(commit: Commit) {
+    if (!target || activity || loadingCommits || commit.id === commitId) return;
+    setActivity('traveling');
+    setError('');
+    try {
+      const graph = await api.commitSnapshot(target, commit);
+      setOpened({ graph, canonical: false });
+      setCommitId(commit.id);
+      setDirty(false);
+      setPreview(undefined);
+      setPreferredOutput(undefined);
+      setInput(undefined);
+      setRunId(null);
+      setRun(null);
+      setNotice('');
+      navigate([]);
     } catch (error) {
       setError(message(error));
     } finally {
@@ -319,7 +383,7 @@ export function FlowWorkspace({
     setError('');
     setActivity('starting');
     try {
-      const payload = runInputs(root, input || '{}');
+      const payload = runInputs(root, input ?? '{}');
       setRun(null);
       setOverlay(true);
       setRunId(
@@ -347,7 +411,7 @@ export function FlowWorkspace({
     setError('');
     setPreview(undefined);
     try {
-      const value = await previewFlow(root, functions, node, runInputs(root, input || '{}'));
+      const value = await previewFlow(root, functions, node, runInputs(root, input ?? '{}'));
       if (node) setPreview({ node, value });
     } catch (error) {
       const detail = error instanceof SyntaxError ? 'Run inputs are not valid JSON.' : message(error);
@@ -394,7 +458,13 @@ export function FlowWorkspace({
           setPalette('quick');
           return;
         }
-        if (key === 'delete' || key === 'backspace') {
+        if (mod && (key === 'z' || key === 'y')) {
+          const commit = key === 'y' || event.shiftKey ? redoCommit : undoCommit;
+          if (commit && !loadingCommits) {
+            event.preventDefault();
+            void visitCommit(commit);
+          }
+        } else if (key === 'delete' || key === 'backspace') {
           event.preventDefault();
           deleteSelection();
         } else if (mod && key === 'a') {
@@ -481,10 +551,29 @@ export function FlowWorkspace({
           size='sm'
           variant='outline'
           onClick={() => void save()}
-          disabled={!dirty || !!activity || (!target && !scopeId)}
+          disabled={(!dirty && !behindTip) || !!activity || (!target && !scopeId)}
         >
           {activity === 'saving' ? 'Saving…' : 'Save draft'}
         </Button>
+        {target && (
+          <>
+            <Button size='sm' variant='outline' aria-pressed={autoSave}
+              onClick={() => { lastAutoSave.current = null; setAutoSave(!autoSave); }}>
+              Autosave
+            </Button>
+            <Button size='sm' variant='outline' disabled={!undoCommit || !!activity || loadingCommits}
+              onClick={() => { if (undoCommit) void visitCommit(undoCommit); }}>
+              Undo commit
+            </Button>
+            <Button size='sm' variant='outline' disabled={!redoCommit || !!activity || loadingCommits}
+              onClick={() => { if (redoCommit) void visitCommit(redoCommit); }}>
+              Redo commit
+            </Button>
+            <Button size='sm' variant='outline' aria-pressed={showCommits} onClick={() => setShowCommits(!showCommits)}>
+              Commit timeline
+            </Button>
+          </>
+        )}
         <Button
           size='sm'
           variant='outline'
@@ -527,6 +616,29 @@ export function FlowWorkspace({
           {dirty ? 'Unsaved draft' : notice}
         </span>
       </PluginToolbar>
+      {showCommits && (
+        <section aria-label='Commit timeline' className='max-h-44 shrink-0 overflow-auto border-b border-border px-3 py-2 text-xs'>
+          {loadingCommits ? <p role='status'>Loading commits…</p>
+            : commitError ? <p role='alert'>{commitError}</p>
+            : !commits.length && <p>No saved commits.</p>}
+          {behindTip && <p>Saving from this snapshot will start a new line of history.</p>}
+          <ul className='space-y-1'>
+            {[...commits].reverse().map((commit) => (
+              <li key={commit.id}>
+                <Button size='sm' variant='ghost' aria-pressed={commit.id === commitId}
+                  className='h-auto w-full flex-col items-start gap-0 whitespace-normal py-1 text-left [overflow-wrap:anywhere]'
+                  disabled={!!activity || loadingCommits} title={commit.id}
+                  onClick={() => void visitCommit(commit)}>
+                  <span>{commit.message ?? 'Unnamed commit'}</span>
+                  <span className='text-muted-foreground'>
+                    {new Date(commit.date).toLocaleString()} · {commit.id.slice(0, 7)}
+                  </span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {!!path.length && (
         <nav aria-label='Graph path' className='flex items-center gap-1 px-2'>
           {['Root', ...path].map((label, index) => (
