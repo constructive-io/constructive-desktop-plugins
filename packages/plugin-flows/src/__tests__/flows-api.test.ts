@@ -37,16 +37,17 @@ test('draft runs import the edited graph with its source pin and execute the cop
     flows: [source],
   } = await api.catalog();
   assert.equal(
-    await api.run(store, source, { graph, canonical: false }, { name: 'Ana' }),
+    await api.run(store, source, { graph, canonical: false }, { name: 'Ana' }, 'greeting'),
     'execution',
   );
   const input = calls[0].variables?.input as Record<string, unknown>;
   assert.equal(calls[0].operation, 'DesktopImportFlow');
   assert.equal(input.definitionsCommitId, pin);
+  assert.equal(input.description, 'Desktop execution source store: store');
   assert.deepEqual(input.graphJson, graph);
   assert.deepEqual(calls[1], {
     operation: 'DesktopStartFlow',
-    variables: { id: 'copy', inputs: { name: 'Ana' } },
+    variables: { id: 'copy', inputs: { name: 'Ana' }, output: 'greeting', port: 'value' },
   });
 });
 
@@ -75,4 +76,21 @@ test('a rejected draft import never starts an execution', async () => {
     calls.map(({ operation }) => operation),
     ['DesktopImportFlow'],
   );
+});
+
+test('a failed snapshot write without an identical readable object does not create a commit', async () => {
+  const unavailable = new Error('Compute rejected the object write');
+  const api = createFlowsApi({
+    project: null,
+    async graphql<T>(_service: string, document: string) {
+      if (document.startsWith('query DesktopFlowReferences'))
+        return { functionGraphRefs: { nodes: [] } } as T;
+      if (document.startsWith('mutation DesktopCreateFlowObject')) throw unavailable;
+      if (document.startsWith('query DesktopExistingFlowObject'))
+        return { functionGraphObjects: { nodes: [] } } as T;
+      assert.fail('An unreadable snapshot must not lead to another write');
+    },
+  });
+
+  await assert.rejects(api.save(store, undefined, graph), (error) => error === unavailable);
 });

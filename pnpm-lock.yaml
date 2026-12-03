@@ -35,6 +35,9 @@ importers:
       '@constructive-io/ui':
         specifier: ^0.16.1
         version: 0.16.1(51c8beece6b154762b37f0b6b8f62346)
+      '@fbp/evaluator':
+        specifier: 1.5.0
+        version: 1.5.0
       '@fbp/examples':
         specifier: ^0.4.0
         version: 0.4.0
@@ -159,6 +162,9 @@ packages:
 
   '@emnapi/wasi-threads@1.0.4':
     resolution: {integrity: sha512-PJR+bOmMOPH8AtcTGAyYNiuJ3/Fcoj2XN/gBEWzDIKh254XO+mM9XoXHk5GNEhodxeMznbg7BlRojVbKN+gC6g==}
+
+  '@fbp/evaluator@1.5.0':
+    resolution: {integrity: sha512-LL1KaNeJyfhPyfU2n7Kw0yaMro9k7pCQHDfnsmwhrmuX+/8dxAUTs3TBZeeviqKrNo7regTCIVoEmZ7IVu2ZqA==}
 
   '@fbp/examples@0.4.0':
     resolution: {integrity: sha512-NEaAWSouw2WSvXiYACcP0yFj/tpFcfKk5d8UVrWtY923KEOdNyEmylcvqwyW4TZawBSF7zAWYTiAxTIXwsrmCw==}
@@ -2893,6 +2899,10 @@ snapshots:
   '@emnapi/wasi-threads@1.0.4':
     dependencies:
       tslib: 2.8.1
+
+  '@fbp/evaluator@1.5.0':
+    dependencies:
+      '@fbp/types': 1.4.0
 
   '@fbp/examples@0.4.0':
     dependencies:
