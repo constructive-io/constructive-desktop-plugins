@@ -5,8 +5,14 @@ and run Compute graphs. The plugin uses Constructive Blocks for the editor and
 the Desktop plugin SDK for authenticated Compute GraphQL requests.
 
 The package ships source for Desktop's renderer build. Desktop supplies the
-SDK, React, and Blocks peers; no second SDK or stylesheet is bundled. See the
+plugin host SDK, React, and Blocks peers. Flows pins the published generated
+`@constructive-io/sdk` for Compute operations. See the
 [workspace README](../../README.md) for local typechecking and tests.
+
+`flows-api.ts` uses the generated Compute ORM and its selection types.
+`graphql-adapter.ts` routes generated documents and variables through the
+Desktop host, which owns authentication. Keep new selections and operations
+in the generated SDK API; never hand-write GraphQL or duplicate server types.
 
 ## Live authoring tests
 

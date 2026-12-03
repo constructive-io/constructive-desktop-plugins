@@ -16,15 +16,20 @@ function mockCompute(definitionsCommitId: string | null, importedId: string | nu
     project: null,
     async graphql<T>(service: string, document: string, variables?: Record<string, unknown>) {
       assert.equal(service, 'compute');
-      if (document.startsWith('query DesktopFlowsCatalog')) {
-        const selection = document.match(/functionGraphs[^\n]+nodes \{([^}]+)\}/)?.[1];
-        assert.match(selection ?? '', /\bdefinitionsCommitId\b/);
+      if (/\bfunctionGraphs\s*[{(]/.test(document)) {
+        assert.match(document, /\bdefinitionsCommitId\b/);
         return { functionGraphs: { nodes: [{ ...flow, definitionsCommitId }] } } as T;
       }
-      const operation = document.split(/\W+/)[1];
-      calls.push({ operation, variables });
-      if (operation === 'DesktopImportFlow')
+      if (/\bfunctionGraphStores\s*[{(]/.test(document))
+        return { functionGraphStores: { nodes: [] } } as T;
+      if (/\bplatformFunctionDefinitions\s*[{(]/.test(document))
+        return { platformFunctionDefinitions: { nodes: [] } } as T;
+      if (/\bimportGraphJson\s*\(/.test(document)) {
+        calls.push({ operation: 'importGraphJson', variables });
         return { importGraphJson: { result: importedId } } as T;
+      }
+      assert.match(document, /\bstartExecution\s*\(/);
+      calls.push({ operation: 'startExecution', variables });
       return { startExecution: { result: 'execution' } } as T;
     },
   });
@@ -41,13 +46,13 @@ test('draft runs import the edited graph with its source pin and execute the cop
     'execution',
   );
   const input = calls[0].variables?.input as Record<string, unknown>;
-  assert.equal(calls[0].operation, 'DesktopImportFlow');
+  assert.equal(calls[0].operation, 'importGraphJson');
   assert.equal(input.definitionsCommitId, pin);
   assert.equal(input.description, 'Desktop execution source store: store');
   assert.deepEqual(input.graphJson, graph);
   assert.deepEqual(calls[1], {
-    operation: 'DesktopStartFlow',
-    variables: { id: 'copy', inputs: { name: 'Ana' }, output: 'greeting', port: 'value' },
+    operation: 'startExecution',
+    variables: { input: { graphId: 'copy', inputPayload: { name: 'Ana' }, outputNode: 'greeting', outputPort: 'value' } },
   });
 });
 
@@ -58,11 +63,11 @@ test('canonical runs use the original graph; unpinned drafts omit the pin', asyn
   } = await api.catalog();
   await api.run(store, source, { graph, canonical: true }, {});
   assert.deepEqual(calls[0], {
-    operation: 'DesktopStartFlow',
-    variables: { id: 'source', inputs: {} },
+    operation: 'startExecution',
+    variables: { input: { graphId: 'source', inputPayload: {} } },
   });
   await api.run(store, source, { graph, canonical: false }, {});
-  assert.equal(calls[1].operation, 'DesktopImportFlow');
+  assert.equal(calls[1].operation, 'importGraphJson');
   assert.equal(Object.hasOwn(calls[1].variables?.input as object, 'definitionsCommitId'), false);
 });
 
@@ -74,7 +79,7 @@ test('a rejected draft import never starts an execution', async () => {
   await assert.rejects(api.run(store, source, { graph, canonical: false }, {}), /did not import/);
   assert.deepEqual(
     calls.map(({ operation }) => operation),
-    ['DesktopImportFlow'],
+    ['importGraphJson'],
   );
 });
 
@@ -82,11 +87,12 @@ test('a failed snapshot write without an identical readable object does not crea
   const unavailable = new Error('Compute rejected the object write');
   const api = createFlowsApi({
     project: null,
-    async graphql<T>(_service: string, document: string) {
-      if (document.startsWith('query DesktopFlowReferences'))
+    async graphql<T>(service: string, document: string) {
+      assert.equal(service, 'compute');
+      if (/\bfunctionGraphRefs\s*\(/.test(document))
         return { functionGraphRefs: { nodes: [] } } as T;
-      if (document.startsWith('mutation DesktopCreateFlowObject')) throw unavailable;
-      if (document.startsWith('query DesktopExistingFlowObject'))
+      if (/\bcreateFunctionGraphObject\s*\(/.test(document)) throw unavailable;
+      if (/\bfunctionGraphObjects\s*\(/.test(document))
         return { functionGraphObjects: { nodes: [] } } as T;
       assert.fail('An unreadable snapshot must not lead to another write');
     },

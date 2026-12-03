@@ -162,8 +162,8 @@ async function mountBoundFlows(databaseId, delayedOpens = []) {
       const host = {
         project,
         async graphql(service, query, variables) {
-          const request = query.startsWith('query DesktopFlowsCatalog') ? 'catalog'
-            : query.startsWith('query DesktopFlowReferences') ? variables.names[0] : undefined;
+          const request = /\bfunctionGraphStores\s*[{(]/.test(query) ? 'catalog'
+            : /\bfunctionGraphRefs\s*\(/.test(query) ? variables.where.name.in[0] : undefined;
           if (delayedOpens.includes(request)) {
             await new Promise((resolve) => pending.set(request, resolve));
           }

@@ -1,65 +1,57 @@
 import type { PluginHost } from '@constructive-desktop/plugin-sdk';
+import type {
+  FunctionGraph, FunctionGraphCommit, FunctionGraphExecution, FunctionGraphObjectInput,
+  FunctionGraphRef, FunctionGraphStore, PlatformFunctionDefinition, PlatformFunctionInvocation,
+} from '@constructive-io/sdk/compute/orm/input-types';
+import type { compute } from '@constructive-io/sdk';
 import type { Graph, Port, PropDefinition } from '@fbp/types';
 
+import { createComputeClient } from './graphql-adapter.ts';
 import { readGraph } from './graph-model.ts';
 import { durationMs } from './run-model.ts';
 
-export type Store = { id: string; name: string; scopeId: string };
-export type Flow = {
-  id: string;
-  name: string;
-  storeId: string;
-  context: string;
-  definitionsCommitId: string | null;
-};
-export type FunctionDefinition = {
-  id: string;
-  name: string;
-  category: string;
-  taskIdentifier: string | null;
-  description: string | null;
-  runtime?: string;
+const storeSelect = { id: true, name: true, scopeId: true } as const;
+const flowSelect = { id: true, name: true, storeId: true, context: true, definitionsCommitId: true } as const;
+const commitSelect = { id: true, treeId: true, date: true, message: true, parentIds: true } as const;
+const functionSelect = {
+  id: true, name: true, category: true, taskIdentifier: true, description: true,
+  runtime: true, inputs: true, outputs: true, props: true,
+} as const;
+const executionSelect = {
+  id: true, startedAt: true, completedAt: true, status: true, errorMessage: true,
+  outputNode: true, inputPayload: true, outputPayload: true,
+} as const;
+const invocationSelect = {
+  id: true, graphExecutionId: true, parentInvocationId: true, taskIdentifier: true,
+  status: true, durationMs: true, payload: true, result: true, error: true,
+} as const;
+
+export type Store = compute.InferSelectResult<FunctionGraphStore, typeof storeSelect>;
+export type Flow = compute.InferSelectResult<FunctionGraph, typeof flowSelect>;
+export type Commit = compute.InferSelectResult<FunctionGraphCommit, typeof commitSelect>;
+export type Execution = compute.InferSelectResult<FunctionGraphExecution, typeof executionSelect>;
+export type Invocation = compute.InferSelectResult<PlatformFunctionInvocation, typeof invocationSelect>;
+type CatalogFunction = compute.InferSelectResult<PlatformFunctionDefinition, typeof functionSelect>;
+
+type FunctionDefinitionView = Omit<CatalogFunction, 'runtime' | 'inputs' | 'outputs' | 'props'> & {
+  runtime?: CatalogFunction['runtime'];
   inputs: Port[];
   outputs: Port[];
   props: PropDefinition[];
 };
-type Connection<T> = { nodes: (T | null)[] } | null;
-export type Commit = {
-  id: string;
-  treeId: string | null;
-  date: string;
-  message: string | null;
-  parentIds: (string | null)[] | null;
-};
-type Ref = { id: string; commitId: string | null };
+
+function toFunctionDefinition(row: CatalogFunction): FunctionDefinitionView {
+  return {
+    ...row,
+    runtime: row.runtime ?? undefined,
+    inputs: row.inputs as unknown as Port[],
+    outputs: row.outputs as unknown as Port[],
+    props: row.props as unknown as PropDefinition[],
+  };
+}
+
+export type FunctionDefinition = ReturnType<typeof toFunctionDefinition>;
 export type OpenFlow = { graph: Graph; canonical: boolean; commitId?: string };
-export type Execution = {
-  id: string;
-  startedAt: string;
-  completedAt: string | null;
-  status: string;
-  errorMessage: string | null;
-  outputNode: string | null;
-  inputPayload: unknown;
-  outputPayload: unknown;
-};
-type NodeState = Pick<Execution, 'status' | 'errorMessage'> & {
-  nodeName: string;
-  waitingOn: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
-};
-export type Invocation = {
-  id: string;
-  graphExecutionId: string | null;
-  parentInvocationId: string | null;
-  taskIdentifier: string;
-  status: string;
-  durationMs: number | null;
-  payload: unknown;
-  result: unknown;
-  error: string | null;
-};
 export type Step = {
   status: string;
   durationMs: number | null;
@@ -69,107 +61,11 @@ export type Step = {
   children: Invocation[];
 };
 
-const CATALOG = `query DesktopFlowsCatalog($scope: UUIDFilter) {
-  functionGraphStores(orderBy: [NAME_ASC], where: { scopeId: $scope }) { nodes { id name scopeId } }
-  functionGraphs(orderBy: [NAME_ASC], where: { scopeId: $scope }) { nodes { id name storeId context definitionsCommitId } }
-  platformFunctionDefinitions(orderBy: [NAME_ASC]) {
-    nodes { id name category taskIdentifier description runtime inputs outputs props }
-  }
-}`;
-const REFERENCES = `query DesktopFlowReferences($scope: UUID!, $store: UUID!, $names: [String!]!) {
-  functionGraphRefs(where: {
-    scopeId: { equalTo: $scope }, storeId: { equalTo: $store }, name: { in: $names }
-  }) { nodes { id name commitId } }
-}`;
-const COMMIT = `query DesktopFlowCommit($scope: UUID!, $id: UUID!) {
-  functionGraphCommits(where: { scopeId: { equalTo: $scope }, id: { equalTo: $id } }, first: 1) {
-    nodes { id treeId }
-  }
-}`;
-const COMMITS = `query DesktopFlowCommits($scope: UUID!, $store: UUID!, $after: Cursor) {
-  functionGraphCommits(where: { scopeId: { equalTo: $scope }, storeId: { equalTo: $store } },
-    first: 100, after: $after, orderBy: [PRIMARY_KEY_ASC]) {
-    nodes { id treeId date message parentIds }
-    pageInfo { hasNextPage endCursor }
-  }
-}`;
-const OBJECT = `query DesktopFlowObject($scope: UUID!, $id: UUID!) {
-  functionGraphObjects(where: { scopeId: { equalTo: $scope }, id: { equalTo: $id } }, first: 1) {
-    nodes { data }
-  }
-}`;
-const EXISTING_OBJECT = `query DesktopExistingFlowObject($scope: UUID!, $data: JSON!) {
-  functionGraphObjects(where: {
-    scopeId: { equalTo: $scope }, data: { equalTo: $data },
-    kids: { isNull: true }, ktree: { isNull: true }
-  }, first: 1) { nodes { id } }
-}`;
-const READ = `query DesktopReadFlow($id: UUID!) { readFunctionGraph(graphId: $id) }`;
-const CREATE_STORE = `mutation DesktopCreateFlowStore($scope: UUID!, $name: String!) {
-  createFunctionGraphStore(input: { functionGraphStore: { scopeId: $scope, name: $name } }) {
-    functionGraphStore { id name scopeId }
-  }
-}`;
-const DELETE_STORE = `mutation DesktopDeleteFlowStore($id: UUID!) {
-  deleteFunctionGraphStore(input: { id: $id }) { functionGraphStore { id } }
-}`;
-const CREATE_OBJECT = `mutation DesktopCreateFlowObject($object: FunctionGraphObjectInput!) {
-  createFunctionGraphObject(input: { functionGraphObject: $object }) { functionGraphObject { id } }
-}`;
-const CREATE_COMMIT = `mutation DesktopCreateFlowCommit($commit: FunctionGraphCommitInput!) {
-  createFunctionGraphCommit(input: { functionGraphCommit: $commit }) { functionGraphCommit { id } }
-}`;
-const CREATE_REF = `mutation DesktopCreateFlowRef($ref: FunctionGraphRefInput!) {
-  createFunctionGraphRef(input: { functionGraphRef: $ref }) { functionGraphRef { id } }
-}`;
-const UPDATE_REF = `mutation DesktopUpdateFlowRef($scope: UUID!, $id: UUID!, $commit: UUID!) {
-  updateFunctionGraphRef(input: {
-    scopeId: $scope, id: $id, functionGraphRefPatch: { commitId: $commit }
-  }) { functionGraphRef { id } }
-}`;
-const IMPORT = `mutation DesktopImportFlow($input: ImportGraphJsonInput!) {
-  importGraphJson(input: $input) { result }
-}`;
-const START = `mutation DesktopStartFlow($id: UUID!, $inputs: JSON!, $output: String, $port: String) {
-  startExecution(input: { graphId: $id, inputPayload: $inputs, outputNode: $output, outputPort: $port }) { result }
-}`;
-const EXECUTION_FIELDS = 'id startedAt completedAt status errorMessage outputNode inputPayload outputPayload';
-const INVOCATION_FIELDS = 'id graphExecutionId parentInvocationId taskIdentifier status durationMs payload result error';
-const EXECUTION = `query DesktopFlowExecution($id: UUID!) {
-  functionGraphExecutions(where: { id: { equalTo: $id } }, first: 1) {
-    nodes { ${EXECUTION_FIELDS} }
-  }
-  children: functionGraphExecutions(where: { parentExecutionId: { equalTo: $id } }, orderBy: [STARTED_AT_ASC]) {
-    nodes { ${EXECUTION_FIELDS} parentNodeName }
-  }
-  functionGraphExecutionNodeStates(where: { executionId: { equalTo: $id } }, orderBy: [CREATED_AT_ASC]) {
-    nodes { nodeName status waitingOn startedAt completedAt errorMessage }
-  }
-  platformFunctionInvocations(where: { graphExecutionId: { equalTo: $id } }, orderBy: [CREATED_AT_ASC]) {
-    nodes { ${INVOCATION_FIELDS} }
-  }
-}`;
-const CHILD_INVOCATIONS = `query DesktopFlowChildInvocations($executions: [UUID!]!, $parents: [UUID!]!) {
-  platformFunctionInvocations(where: { or: [
-    { graphExecutionId: { in: $executions } }, { parentInvocationId: { in: $parents } }
-  ] }, orderBy: [CREATED_AT_ASC]) {
-    nodes { ${INVOCATION_FIELDS} }
-  }
-}`;
-const EXECUTION_HISTORY = `query DesktopFlowExecutionHistory($scope: UUID!, $store: UUID!, $tag: String!) {
-  functionGraphExecutions(first: 50, orderBy: [STARTED_AT_DESC], where: {
-    scopeId: { equalTo: $scope }, parentExecutionId: { isNull: true },
-    graph: { or: [{ storeId: { equalTo: $store } }, { description: { equalTo: $tag } }] }
-  }) {
-    nodes { ${EXECUTION_FIELDS} }
-  }
-}`;
-
 const RUN_PREFIX = 'desktop-run-';
 const runTag = (id: string) => `Desktop execution source store: ${id}`;
 
-function rows<T>(connection: Connection<T>): T[] {
-  return connection?.nodes.filter((row): row is T => row != null) ?? [];
+function rows<T>(connection: { nodes?: (T | null)[] | null } | null | undefined): T[] {
+  return connection?.nodes?.filter((row): row is T => row != null) ?? [];
 }
 
 function draftName(flow: Flow | undefined) {
@@ -177,19 +73,14 @@ function draftName(flow: Flow | undefined) {
 }
 
 export function createFlowsApi(host: PluginHost) {
-  function request<T>(document: string, variables?: Record<string, unknown>) {
-    return host.graphql<T>('compute', document, variables);
-  }
+  const db = createComputeClient(host);
 
   async function references(store: Store, flow: Flow | undefined) {
     const draft = draftName(flow);
-    const data = await request<{
-      functionGraphRefs: Connection<Ref & { name: string }>;
-    }>(REFERENCES, {
-      scope: store.scopeId,
-      store: store.id,
-      names: [draft, 'main'],
-    });
+    const data = await db.functionGraphRef.findMany({
+      select: { id: true, name: true, commitId: true },
+      where: { scopeId: { equalTo: store.scopeId }, storeId: { equalTo: store.id }, name: { in: [draft, 'main'] } },
+    }).unwrap();
     const refs = rows(data.functionGraphRefs);
     return {
       draft: refs.find((ref) => ref.name === draft),
@@ -197,41 +88,46 @@ export function createFlowsApi(host: PluginHost) {
     };
   }
 
-  async function snapshot(store: Store, ref: Ref) {
+  async function snapshot(store: Store, ref: Pick<FunctionGraphRef, 'commitId'>) {
     if (!ref.commitId) return null;
-    const data = await request<{ functionGraphCommits: Connection<Commit> }>(COMMIT, {
-      scope: store.scopeId,
-      id: ref.commitId,
-    });
+    const data = await db.functionGraphCommit.findMany({
+      select: { treeId: true },
+      where: { scopeId: { equalTo: store.scopeId }, id: { equalTo: ref.commitId } },
+      first: 1,
+    }).unwrap();
     const treeId = rows(data.functionGraphCommits)[0]?.treeId;
     if (!treeId) return null;
     return readSnapshot(store, treeId);
   }
 
   async function readSnapshot(store: Store, treeId: string) {
-    const object = await request<{
-      functionGraphObjects: Connection<{ data: unknown }>;
-    }>(OBJECT, {
-      scope: store.scopeId,
-      id: treeId,
-    });
+    const object = await db.functionGraphObject.findMany({
+      select: { data: true },
+      where: { scopeId: { equalTo: store.scopeId }, id: { equalTo: treeId } },
+      first: 1,
+    }).unwrap();
     return readGraph(rows(object.functionGraphObjects)[0]?.data);
   }
 
   async function writeSnapshot(scopeId: string, graph: Graph) {
+    const data: FunctionGraphObjectInput = { id: crypto.randomUUID(), scopeId, data: { ...graph } };
     try {
-      const object = await request<{
-        createFunctionGraphObject: { functionGraphObject: { id: string } | null } | null;
-      }>(CREATE_OBJECT, {
-        object: { id: crypto.randomUUID(), scopeId, data: graph },
-      });
+      const object = await db.functionGraphObject.create({
+        select: { id: true },
+        data,
+      }).unwrap();
       const treeId = object.createFunctionGraphObject?.functionGraphObject?.id;
       if (!treeId) throw new Error('The server did not store the flow snapshot.');
       return treeId;
     } catch (error) {
-      const existing = await request<{ functionGraphObjects: Connection<{ id: string }> }>(
-        EXISTING_OBJECT, { scope: scopeId, data: graph },
-      ).catch((): null => null);
+      const existing = await db.functionGraphObject.findMany({
+        select: { id: true },
+        where: {
+          scopeId: { equalTo: scopeId }, data: { equalTo: { ...graph } },
+          kids: { isNull: true }, ktree: { isNull: true },
+        },
+        first: 1,
+      }).unwrap().catch((): null => null);
       const treeId = existing?.functionGraphObjects?.nodes[0]?.id;
       if (treeId) return treeId;
       throw error;
@@ -246,39 +142,38 @@ export function createFlowsApi(host: PluginHost) {
     definitionsCommitId?: string | null,
     description?: string,
   ) {
-    const data = await request<{
-      importGraphJson: { result: string | null } | null;
-    }>(IMPORT, {
+    const data = await db.mutation.importGraphJson({
       input: {
         scopeId,
         name,
         context,
-        graphJson: graph,
+        graphJson: { ...graph },
         ...(definitionsCommitId ? { definitionsCommitId } : {}),
         ...(description ? { description } : {}),
       },
-    });
+    }, { select: { result: true } }).unwrap();
     if (!data.importGraphJson?.result) throw new Error('The server did not import this flow.');
     return data.importGraphJson.result;
   }
 
   return {
     async catalog(scopeId?: string) {
-      const data = await request<{
-        functionGraphStores: Connection<Store>;
-        functionGraphs: Connection<Flow>;
-        platformFunctionDefinitions: Connection<FunctionDefinition>;
-      }>(CATALOG, scopeId ? { scope: { equalTo: scopeId } } : {});
-      const flows = rows(data.functionGraphs).filter((flow) => !flow.name.startsWith(RUN_PREFIX));
+      const where = scopeId ? { scopeId: { equalTo: scopeId } } : undefined;
+      const [stores, graphs, definitions] = await Promise.all([
+        db.functionGraphStore.findMany({ select: storeSelect, where, orderBy: ['NAME_ASC'] }).unwrap(),
+        db.functionGraph.findMany({ select: flowSelect, where, orderBy: ['NAME_ASC'] }).unwrap(),
+        db.platformFunctionDefinition.findMany({ select: functionSelect, orderBy: ['NAME_ASC'] }).unwrap(),
+      ]);
+      const flows = rows(graphs.functionGraphs).filter((flow) => !flow.name.startsWith(RUN_PREFIX));
       const runStoreIds = new Set(
-        rows(data.functionGraphs)
+        rows(graphs.functionGraphs)
           .filter((flow) => flow.name.startsWith(RUN_PREFIX))
           .map((flow) => flow.storeId),
       );
       return {
-        stores: rows(data.functionGraphStores).filter((store) => !runStoreIds.has(store.id)),
+        stores: rows(stores.functionGraphStores).filter((store) => !runStoreIds.has(store.id)),
         flows,
-        functions: rows(data.platformFunctionDefinitions),
+        functions: rows(definitions.platformFunctionDefinitions).map(toFunctionDefinition),
       };
     },
 
@@ -294,9 +189,7 @@ export function createFlowsApi(host: PluginHost) {
         if (graph) return { graph, canonical: false, commitId: main.commitId ?? undefined };
       }
       if (!flow) return null;
-      const data = await request<{ readFunctionGraph: unknown }>(READ, {
-        id: flow.id,
-      });
+      const data = await db.query.readFunctionGraph({ graphId: flow.id }).unwrap();
       const graph = readGraph(data.readFunctionGraph);
       if (!graph) throw new Error('The server did not return a readable flow graph.');
       return { graph, canonical: true };
@@ -306,11 +199,13 @@ export function createFlowsApi(host: PluginHost) {
       const commits = new Map<string, Commit>();
       let after: string | null = null;
       do {
-        const data: {
-          functionGraphCommits: (NonNullable<Connection<Commit>> & {
-            pageInfo: { hasNextPage: boolean; endCursor: string | null };
-          }) | null;
-        } = await request(COMMITS, { scope: store.scopeId, store: store.id, after });
+        const data = await db.functionGraphCommit.findMany({
+          select: commitSelect,
+          where: { scopeId: { equalTo: store.scopeId }, storeId: { equalTo: store.id } },
+          first: 100,
+          after: after ?? undefined,
+          orderBy: ['PRIMARY_KEY_ASC'],
+        }).unwrap();
         for (const commit of rows(data.functionGraphCommits)) commits.set(commit.id, commit);
         const page = data.functionGraphCommits?.pageInfo;
         after = page?.hasNextPage ? page.endCursor : null;
@@ -339,33 +234,28 @@ export function createFlowsApi(host: PluginHost) {
       const { draft, main } = await references(store, flow);
       const treeId = await writeSnapshot(scopeId, graph);
       const parent = parentCommitId ?? draft?.commitId ?? main?.commitId;
-      const commit = await request<{
-        createFunctionGraphCommit: {
-          functionGraphCommit: { id: string } | null;
-        } | null;
-      }>(CREATE_COMMIT, {
-        commit: {
+      const commit = await db.functionGraphCommit.create({
+        select: { id: true },
+        data: {
           scopeId,
           storeId,
           treeId,
           message: `Save from Desktop: ${graph.name}`,
           parentIds: parent ? [parent] : [],
         },
-      });
+      }).unwrap();
       const id = commit.createFunctionGraphCommit?.functionGraphCommit?.id;
       if (!id) throw new Error('The server did not commit the flow snapshot.');
       if (draft) {
-        const data = await request<{
-          updateFunctionGraphRef: { functionGraphRef: Ref | null } | null;
-        }>(UPDATE_REF, { scope: scopeId, id: draft.id, commit: id });
+        const data = await db.functionGraphRef.update({
+          select: { id: true }, where: { scopeId, id: draft.id }, data: { commitId: id },
+        }).unwrap();
         if (!data.updateFunctionGraphRef?.functionGraphRef)
           throw new Error('The server did not update the draft.');
       } else {
-        const data = await request<{
-          createFunctionGraphRef: { functionGraphRef: Ref | null } | null;
-        }>(CREATE_REF, {
-          ref: { scopeId, storeId, name: draftName(flow), commitId: id },
-        });
+        const data = await db.functionGraphRef.create({
+          select: { id: true }, data: { scopeId, storeId, name: draftName(flow), commitId: id },
+        }).unwrap();
         if (!data.createFunctionGraphRef?.functionGraphRef)
           throw new Error('The server did not publish the draft.');
       }
@@ -373,20 +263,18 @@ export function createFlowsApi(host: PluginHost) {
     },
 
     async createStore(scopeId: string, name: string) {
-      const result = await request<{
-        createFunctionGraphStore: { functionGraphStore: Store | null } | null;
-      }>(CREATE_STORE, { scope: scopeId, name });
+      const result = await db.functionGraphStore.create({
+        select: storeSelect, data: { scopeId, name },
+      }).unwrap();
       const store = result.createFunctionGraphStore?.functionGraphStore;
       if (!store) throw new Error('The server did not create the flow store.');
       return store;
     },
 
     async deleteStore(store: Store) {
-      const result = await request<{
-        deleteFunctionGraphStore: {
-          functionGraphStore: { id: string } | null;
-        } | null;
-      }>(DELETE_STORE, { id: store.id });
+      const result = await db.functionGraphStore.delete({
+        select: { id: true }, where: { id: store.id },
+      }).unwrap();
       if (result.deleteFunctionGraphStore?.functionGraphStore?.id !== store.id) {
         throw new Error('The server did not delete the flow store.');
       }
@@ -410,35 +298,48 @@ export function createFlowsApi(host: PluginHost) {
               flow?.definitionsCommitId,
               store.id ? runTag(store.id) : undefined,
             );
-      const data = await request<{
-        startExecution: { result: string | null } | null;
-      }>(START, {
-        id,
-        inputs,
-        ...(output ? { output, port: 'value' } : {}),
-      });
+      const data = await db.mutation.startExecution({
+        input: { graphId: id, inputPayload: inputs, ...(output ? { outputNode: output, outputPort: 'value' } : {}) },
+      }, { select: { result: true } }).unwrap();
       if (!data.startExecution?.result) throw new Error('The server did not start this run.');
       return data.startExecution.result;
     },
 
     async execution(id: string) {
-      const data = await request<{
-        functionGraphExecutions: Connection<Execution>;
-        functionGraphExecutionNodeStates: Connection<NodeState>;
-        platformFunctionInvocations: Connection<Invocation>;
-        children: Connection<Execution & { parentNodeName: string | null }>;
-      }>(EXECUTION, { id });
-      const execution = rows(data.functionGraphExecutions)[0];
+      const [current, childRuns, nodeStates, calls] = await Promise.all([
+        db.functionGraphExecution.findMany({
+          select: executionSelect, where: { id: { equalTo: id } }, first: 1,
+        }).unwrap(),
+        db.functionGraphExecution.findMany({
+          select: { ...executionSelect, parentNodeName: true },
+          where: { parentExecutionId: { equalTo: id } },
+          orderBy: ['STARTED_AT_ASC'],
+        }).unwrap(),
+        db.functionGraphExecutionNodeState.findMany({
+          select: { nodeName: true, status: true, waitingOn: true, startedAt: true, completedAt: true, errorMessage: true },
+          where: { executionId: { equalTo: id } },
+          orderBy: ['CREATED_AT_ASC'],
+        }).unwrap(),
+        db.platformFunctionInvocation.findMany({
+          select: invocationSelect, where: { graphExecutionId: { equalTo: id } }, orderBy: ['CREATED_AT_ASC'],
+        }).unwrap(),
+      ]);
+      const execution = rows(current.functionGraphExecutions)[0];
       if (!execution) throw new Error('The server did not return this run.');
-      const children = rows(data.children);
-      const invocations = rows(data.platformFunctionInvocations);
+      const children = rows(childRuns.functionGraphExecutions);
+      const invocations = rows(calls.platformFunctionInvocations);
       const nested = children.length || invocations.length
-        ? rows((await request<{ platformFunctionInvocations: Connection<Invocation> }>(
-            CHILD_INVOCATIONS, { executions: children.map(({ id }) => id), parents: invocations.map(({ id }) => id) },
-          )).platformFunctionInvocations)
+        ? rows((await db.platformFunctionInvocation.findMany({
+            select: invocationSelect,
+            where: { or: [
+              { graphExecutionId: { in: children.map(({ id }) => id) } },
+              { parentInvocationId: { in: invocations.map(({ id }) => id) } },
+            ] },
+            orderBy: ['CREATED_AT_ASC'],
+          }).unwrap()).platformFunctionInvocations)
         : [];
       const nodes = new Map<string, Step>();
-      for (const node of rows(data.functionGraphExecutionNodeStates)) {
+      for (const node of rows(nodeStates.functionGraphExecutionNodeStates)) {
         nodes.set(node.nodeName, {
           status: node.status === 'running' && node.waitingOn ? 'waiting' : node.status,
           durationMs: durationMs(node.startedAt, node.completedAt),
@@ -447,7 +348,7 @@ export function createFlowsApi(host: PluginHost) {
         });
       }
       for (const invocation of invocations) {
-        const name = (invocation.payload as { node_name?: unknown } | null)?.node_name;
+        const name = invocation.payload?.node_name;
         if (typeof name !== 'string') continue;
         const step = nodes.get(name);
         nodes.set(name, {
@@ -472,9 +373,16 @@ export function createFlowsApi(host: PluginHost) {
     },
 
     async history(store: Store) {
-      const data = await request<{ functionGraphExecutions: Connection<Execution> }>(
-        EXECUTION_HISTORY, { scope: store.scopeId, store: store.id, tag: runTag(store.id) },
-      );
+      const data = await db.functionGraphExecution.findMany({
+        select: executionSelect,
+        where: {
+          scopeId: { equalTo: store.scopeId },
+          parentExecutionId: { isNull: true },
+          graph: { or: [{ storeId: { equalTo: store.id } }, { description: { equalTo: runTag(store.id) } }] },
+        },
+        first: 50,
+        orderBy: ['STARTED_AT_DESC'],
+      }).unwrap();
       return rows(data.functionGraphExecutions);
     },
   };

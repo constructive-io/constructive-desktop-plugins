@@ -14,7 +14,7 @@ allowBuilds:
   nx: false
   unrs-resolver: false
 
-# Exempt from the wait: 6 scope glob(s), 7 first-party package(s).
+# Exempt from the wait: 6 scope glob(s), 32 first-party package(s).
 # First-party membership comes from the inventory and the names claimed in pnpm-policy.yaml.
 minimumReleaseAgeExclude:
   - "@constructive-db/*"
@@ -23,10 +23,35 @@ minimumReleaseAgeExclude:
   - "@pgpm/*"
   - "@pgpmjs/*"
   - "@pgsql/*"
+  - 12factor-env
   - "@agentic-kit/metering"
+  - "@fbp/evaluator"
+  - "@fbp/types"
+  - gql-ast
+  - graphile-bucket-provisioner-plugin
+  - graphile-bulk-mutations
+  - graphile-connection-filter
+  - graphile-history
+  - graphile-i18n
+  - graphile-llm
+  - graphile-ltree
+  - graphile-meta
+  - graphile-pg-aggregates
+  - graphile-plugin-utils
+  - graphile-postgis
+  - graphile-presigned-url-plugin
+  - graphile-realtime-subscriptions
   - graphile-scoped-introspection
+  - graphile-search
+  - graphile-settings
   - graphile-storage-registry
-  - makage
+  - inflekt
+  - komoji
+  - mime-bytes
   - nested-obj
+  - pg-env
+  - pg-query-context
   - pnpm-policy
+  - schema-typescript
   - yamlize
+  - yanse

@@ -17,13 +17,15 @@
   },
   "scripts": {
     "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm -r run test",
+    "test": "pnpm run check:graphql && pnpm -r run test",
+    "check:graphql": "node scripts/check-graphql.mjs",
     "e2e": "node --test e2e/flows.test.mjs",
     "deps": "pnpm up -r -i -L",
     "policy": "pnpm-policy generate",
     "policy:check": "pnpm-policy check"
   },
   "devDependencies": {
+    "@constructive-io/pnpm-policy": "0.3.1",
     "@types/node": "^25.0.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
