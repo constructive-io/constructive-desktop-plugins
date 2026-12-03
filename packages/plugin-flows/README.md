@@ -34,3 +34,10 @@ does not bypass Compute authorization. Set `FLOWS_E2E_CDP` if you used a
 different CDP port, `FLOWS_E2E_COMPUTE` if you used a different localhost
 Compute endpoint, and `FLOWS_E2E_SCOPE` if the authorized local scope cannot be
 inferred from an existing store. This suite is not run in PR CI.
+
+The canvas tests cover palette search and drag-in, bulk insertion, boundary
+nodes, quick insert, typed ports, wiring, selection, duplication, layout, and
+subnet navigation. The model operations adapt the original editor's
+[`GraphContext.tsx`](https://github.com/constructive-io/constructive-db/blob/main/fbp/graph-editor/src/context/GraphContext.tsx)
+and [`graphTransform.ts`](https://github.com/constructive-io/constructive-db/blob/main/fbp/graph-editor/src/utils/graphTransform.ts);
+the plugin does not depend on that editor.

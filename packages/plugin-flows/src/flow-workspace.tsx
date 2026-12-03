@@ -6,9 +6,20 @@ import {
 import { Button } from '@constructive-io/ui/button';
 import { nativeSelectClass } from '@constructive-io/ui/workspace-kit';
 import type { EdgeEndpoint, Graph } from '@fbp/types';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { FlowDetails } from './flow-details';
+import {
+  collapseSelection,
+  copySelection,
+  deriveInterface,
+  graphAtPath,
+  layoutSelection,
+  moveSelection,
+  pasteSelection,
+  replaceAtPath,
+} from './canvas-model';
+import { NodePalette, paletteFunctions, typeOf } from './node-palette';
 import {
   type createFlowsApi,
   type Flow,
@@ -20,7 +31,6 @@ import { FlowsCanvas } from './flows-canvas';
 import {
   connect,
   disconnect,
-  moveNode,
   nextName,
   nextNodePosition,
   removeNode,
@@ -32,10 +42,6 @@ import {
 type Api = ReturnType<typeof createFlowsApi>;
 type Run = Awaited<ReturnType<Api['execution']>>;
 const RUN_FINISHED = new Set(['completed', 'failed', 'cancelled', 'timed_out']);
-
-function typeOf(fn: FunctionDefinition) {
-  return fn.taskIdentifier ?? `${fn.category}:${fn.name}`;
-}
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -61,23 +67,68 @@ export function FlowWorkspace({
   const [opened, setOpened] = useState(initial);
   const [dirty, setDirty] = useState(!store);
   const [target, setTarget] = useState(store);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [source, setSource] = useState<EdgeEndpoint | null>(null);
+  const [selection, setSelection] = useState<Set<string>>(new Set());
+  const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  const [source, setSource] = useState<{
+    end: EdgeEndpoint;
+    output: boolean;
+  } | null>(null);
+  const [path, setPath] = useState<string[]>([]);
+  const [clipboard, setClipboard] = useState<ReturnType<
+    typeof copySelection
+  > | null>(null);
+  const [palette, setPalette] = useState<'open' | 'quick' | null>(null);
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<'saving' | 'starting' | null>(null);
   const [notice, setNotice] = useState('');
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [input, setInput] = useState('{}');
-  const { graph } = opened;
-  const lookup = new Map(functions.map((fn) => [typeOf(fn), fn]));
-  const selectedNode = graph.nodes.find((node) => node.name === selected);
+  const workspace = useRef<HTMLDivElement>(null);
+  const restoreCanvasFocus = useRef(false);
+  const root = opened.graph;
+  const graph = graphAtPath(root, path);
+  const lookup = useMemo(() => paletteFunctions(functions), [functions]);
+  const selectedNode =
+    selection.size === 1
+      ? graph.nodes.find((node) => selection.has(node.name))
+      : undefined;
+
+  function select(nodes: Set<string>) {
+    setSelection(nodes);
+    setSelectedEdge(null);
+  }
+
+  function navigate(next: string[]) {
+    restoreCanvasFocus.current = true;
+    setPath(next);
+    select(new Set());
+    setSource(null);
+  }
+
+  useEffect(() => {
+    if (!restoreCanvasFocus.current) return;
+    restoreCanvasFocus.current = false;
+    workspace.current
+      ?.querySelector<HTMLElement>('[data-flow-canvas] [role=region]')
+      ?.focus();
+  }, [path, palette]);
+
+  function closePalette() {
+    if (palette === 'quick') restoreCanvasFocus.current = true;
+    setPalette(null);
+  }
 
   function deleteSelection() {
-    if (!selectedNode || activity) return;
-    change(removeNode(graph, selectedNode));
-    setSelected(null);
-    if (source?.node === selectedNode.name) setSource(null);
+    if (activity) return;
+    if (selectedEdge) change(disconnect(graph, selectedEdge));
+    else {
+      const nodes = graph.nodes.filter((node) => selection.has(node.name));
+      if (!nodes.length) return;
+      change(nodes.reduce(removeNode, graph));
+    }
+    select(new Set());
+    setSource(null);
   }
 
   function renameSelection(name: string) {
@@ -87,8 +138,9 @@ export function FlowWorkspace({
       const next = renameNode(graph, selectedNode, name);
       const renamed = next.nodes[graph.nodes.indexOf(selectedNode)];
       change(next);
-      setSelected(renamed.name);
-      if (source?.node === selectedNode.name) setSource({ ...source, node: renamed.name });
+      select(new Set([renamed.name]));
+      if (source?.end.node === selectedNode.name)
+        setSource({ ...source, end: { ...source.end, node: renamed.name } });
     } catch (error) {
       setError(message(error));
     }
@@ -121,48 +173,65 @@ export function FlowWorkspace({
 
   function change(next: Graph) {
     if (next === graph) return;
-    setOpened({ graph: next, canonical: false });
+    setOpened({
+      graph: replaceAtPath(root, path, deriveInterface(next, graph)),
+      canonical: false,
+    });
     setDirty(true);
     setNotice('');
   }
 
-  function addNode(type: string) {
-    const fn = lookup.get(type);
-    if (!fn) return;
-    const name = nextName(graph, type);
-    change({
-      ...graph,
-      nodes: [
-        ...graph.nodes,
-        {
-          name,
-          type,
-          meta: nextNodePosition(graph.nodes),
-          inputs: fn.inputs,
-          outputs: fn.outputs,
-          props: fn.props.map((prop) => ({
-            name: prop.name,
-            type: prop.type,
-            value: prop.default ?? null,
-          })),
-        },
-      ],
-    });
-    setSelected(name);
+  function addNodes(types: string[], at?: { x: number; y: number }) {
+    if (activity) return;
+    const nodes = [...graph.nodes];
+    const added = new Set<string>();
+    for (const type of types) {
+      const fn = lookup.get(type);
+      if (!fn) continue;
+      const name = nextName({ ...graph, nodes }, type);
+      added.add(name);
+      const field =
+        type === 'graphProp'
+          ? 'propName'
+          : ['graphInput', 'graphOutput'].includes(type)
+            ? 'portName'
+            : null;
+      nodes.push({
+        name,
+        type,
+        meta: at ?? nextNodePosition(nodes),
+        inputs: fn.inputs,
+        outputs: fn.outputs,
+        props: [
+          ...fn.props
+            .filter((prop) => prop.name !== field)
+            .map((prop) => ({
+              name: prop.name,
+              type: prop.type,
+              value: prop.default ?? null,
+            })),
+          ...(field ? [{ name: field, type: 'string', value: name }] : []),
+        ],
+      });
+    }
+    if (!added.size) return;
+    change({ ...graph, nodes });
+    select(added);
+    if (palette === 'quick') closePalette();
   }
 
   function portClick(end: EdgeEndpoint, output: boolean) {
     setError('');
-    if (output) {
-      setSource(source && samePort(source, end) ? null : end);
-      return;
-    }
-    if (!source) {
-      setError('Choose an output port first, then choose an input port.');
+    if (!source || source.output === output) {
+      setSource(source && samePort(source.end, end) ? null : { end, output });
       return;
     }
     try {
-      change(connect(graph, source, end));
+      change(
+        output
+          ? connect(graph, end, source.end)
+          : connect(graph, source.end, end),
+      );
       setSource(null);
     } catch (error) {
       setError(message(error));
@@ -173,10 +242,10 @@ export function FlowWorkspace({
     setActivity('saving');
     setError('');
     try {
-      const name = graph.name.trim() || 'Untitled flow';
+      const name = root.name.trim() || 'Untitled flow';
       const destination = target ?? (await api.createStore(scopeId, name));
       setTarget(destination);
-      const snapshot = { ...graph, name };
+      const snapshot = { ...root, name };
       await api.save(destination, flow, snapshot);
       setOpened({ graph: snapshot, canonical: false });
       setDirty(false);
@@ -207,7 +276,11 @@ export function FlowWorkspace({
         ),
       );
     } catch (error) {
-      setError(error instanceof SyntaxError ? 'Run inputs are not valid JSON.' : message(error));
+      setError(
+        error instanceof SyntaxError
+          ? 'Run inputs are not valid JSON.'
+          : message(error),
+      );
     } finally {
       setActivity(null);
     }
@@ -215,18 +288,65 @@ export function FlowWorkspace({
 
   return (
     <div
+      ref={workspace}
       className='flex min-h-0 flex-1 flex-col'
       onKeyDown={(event) => {
         if (
-          !selectedNode ||
           activity ||
-          !['Delete', 'Backspace'].includes(event.key) ||
           !(event.target instanceof Element) ||
           event.target.closest('input, textarea, select, [contenteditable]')
         )
           return;
-        event.preventDefault();
-        deleteSelection();
+        const key = event.key.toLowerCase();
+        const mod = event.ctrlKey || event.metaKey;
+        const inCanvas = event.target.closest('[data-flow-canvas]');
+        if (key === 'escape') {
+          setSource(null);
+          closePalette();
+          return;
+        }
+        if (key === 'tab' && inCanvas && !event.shiftKey && !palette) {
+          event.preventDefault();
+          setPalette('quick');
+          return;
+        }
+        if (key === 'delete' || key === 'backspace') {
+          event.preventDefault();
+          deleteSelection();
+        } else if (mod && key === 'a') {
+          event.preventDefault();
+          select(new Set(graph.nodes.map(({ name }) => name)));
+        } else if (mod && key === 'c') {
+          event.preventDefault();
+          setClipboard(copySelection(graph, selection));
+        } else if (
+          (mod && key === 'v' && clipboard?.nodes.length) ||
+          (mod && key === 'd' && selection.size)
+        ) {
+          event.preventDefault();
+          const pasted = pasteSelection(
+            graph,
+            key === 'd' ? copySelection(graph, selection) : clipboard,
+          );
+          change(pasted.graph);
+          select(pasted.selected);
+        } else if (key === 'l' && !mod) {
+          event.preventDefault();
+          change(layoutSelection(graph, selection));
+        } else if (key === 'c' && event.shiftKey && !mod) {
+          event.preventDefault();
+          const result = collapseSelection(graph, selection);
+          if (result) {
+            change(result.graph);
+            select(new Set([result.name]));
+          }
+        } else if (key === 'enter' && inCanvas && selectedNode?.nodes) {
+          event.preventDefault();
+          navigate([...path, selectedNode.name]);
+        } else if (key === 'u' && path.length && !mod) {
+          event.preventDefault();
+          navigate(path.slice(0, -1));
+        }
       }}
     >
       <PluginToolbar>
@@ -234,9 +354,15 @@ export function FlowWorkspace({
           Flow name
           <input
             className='min-w-0 rounded border border-input bg-background px-2 py-1'
-            value={graph.name}
+            value={root.name}
             disabled={!!activity}
-            onChange={(event) => change({ ...graph, name: event.target.value })}
+            onChange={(event) => {
+              setOpened({
+                graph: { ...root, name: event.target.value },
+                canonical: false,
+              });
+              setDirty(true);
+            }}
           />
         </label>
         <label className='flex min-w-0 items-center gap-2 text-xs'>
@@ -245,10 +371,12 @@ export function FlowWorkspace({
             className={nativeSelectClass}
             value=''
             disabled={!functions.length || !!activity}
-            onChange={(event) => addNode(event.target.value)}
+            onChange={(event) => addNodes([event.target.value])}
           >
             <option value=''>
-              {functions.length ? 'Choose a function' : 'No functions available'}
+              {functions.length
+                ? 'Choose a function'
+                : 'No functions available'}
             </option>
             {functions.map((fn) => (
               <option key={fn.id} value={typeOf(fn)}>
@@ -260,6 +388,13 @@ export function FlowWorkspace({
         <Button
           size='sm'
           variant='outline'
+          onClick={() => setPalette(palette ? null : 'open')}
+        >
+          Node palette
+        </Button>
+        <Button
+          size='sm'
+          variant='outline'
           onClick={() => void save()}
           disabled={!dirty || !!activity || (!target && !scopeId)}
         >
@@ -268,7 +403,7 @@ export function FlowWorkspace({
         <Button
           size='sm'
           onClick={() => void start()}
-          disabled={!!activity || !!runId || !graph.nodes.length || !target}
+          disabled={!!activity || !!runId || !root.nodes.length || !target}
         >
           {activity === 'starting' ? 'Starting…' : 'Run on server'}
         </Button>
@@ -277,13 +412,13 @@ export function FlowWorkspace({
           variant='outline'
           onClick={() => {
             const url = URL.createObjectURL(
-              new Blob([JSON.stringify(graph, null, 2)], {
+              new Blob([JSON.stringify(root, null, 2)], {
                 type: 'application/json',
               }),
             );
             const link = document.createElement('a');
             link.href = url;
-            link.download = `${graph.name.trim() || 'flow'}.json`;
+            link.download = `${root.name.trim() || 'flow'}.json`;
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 0);
           }}
@@ -294,7 +429,31 @@ export function FlowWorkspace({
           {dirty ? 'Unsaved draft' : notice}
         </span>
       </PluginToolbar>
-      {!!graph.inputs?.length && (
+      {!!path.length && (
+        <nav aria-label='Graph path' className='flex items-center gap-1 px-2'>
+          {['Root', ...path].map((label, index) => (
+            <Button
+              key={index}
+              variant='ghost'
+              size='sm'
+              onClick={() => navigate(path.slice(0, index))}
+            >
+              {label}
+            </Button>
+          ))}
+        </nav>
+      )}
+      {palette && (
+        <NodePalette
+          key={palette}
+          functions={lookup}
+          quick={palette === 'quick'}
+          onAdd={(type) => addNodes([type])}
+          onLoadAll={() => addNodes(functions.map(typeOf))}
+          onClose={closePalette}
+        />
+      )}
+      {!!root.inputs?.length && (
         <label className='flex items-center gap-2 px-3 py-2 text-xs'>
           Run inputs (JSON)
           <input
@@ -307,7 +466,8 @@ export function FlowWorkspace({
       {error && <PluginErrorState message={error} />}
       {source && (
         <div className='flex items-center justify-between px-3 py-1 text-xs text-muted-foreground'>
-          Choose an input to connect to {source.node}.{source.port}.
+          Choose a matching {source.output ? 'input' : 'output'} for{' '}
+          {source.end.node}.{source.end.port}.
           <Button variant='ghost' size='sm' onClick={() => setSource(null)}>
             Cancel
           </Button>
@@ -324,27 +484,45 @@ export function FlowWorkspace({
           )}
         </div>
       )}
-      {graph.nodes.length === 0 ? (
+      {graph.nodes.length === 0 && (
         <PluginEmptyState title='This flow has no nodes'>
           Choose a function to add the first node.
         </PluginEmptyState>
-      ) : (
-        <div className='@container flex min-h-0 flex-1 overflow-auto'>
-          <div className='flex min-h-0 min-w-0 flex-1 flex-col @2xl:flex-row'>
-            <FlowsCanvas
-              graph={graph}
-              functions={lookup}
-              selected={selected}
-              source={source}
-              states={run?.nodes}
-              onSelect={setSelected}
-              onMove={(name, x, y) => {
-                if (!activity) change(moveNode(graph, name, x, y));
-              }}
-              onPort={(end, output) => {
-                if (!activity) portClick(end, output);
-              }}
-            />
+      )}
+      <div className='@container flex min-h-0 flex-1 overflow-auto'>
+        <div className='flex min-h-0 min-w-0 flex-1 flex-col @2xl:flex-row'>
+          <FlowsCanvas
+            key={JSON.stringify(path)}
+            graph={graph}
+            functions={lookup}
+            selected={selection}
+            selectedEdge={selectedEdge}
+            source={source}
+            states={run?.nodes}
+            onSelect={select}
+            onSelectEdge={(key) => {
+              setSelection(new Set());
+              setSelectedEdge(key);
+            }}
+            onMove={(names, dx, dy) => {
+              if (!activity) change(moveSelection(graph, names, dx, dy));
+            }}
+            onAdd={(type, at) => addNodes([type], at)}
+            onConnect={(from, to) => {
+              if (activity) return;
+              try {
+                change(connect(graph, from, to));
+                setError('');
+              } catch (error) {
+                setError(message(error));
+              }
+              setSource(null);
+            }}
+            onPort={(end, output) => {
+              if (!activity) portClick(end, output);
+            }}
+          />
+          {!!graph.nodes.length && (
             <FlowDetails
               graph={graph}
               node={selectedNode}
@@ -353,8 +531,10 @@ export function FlowWorkspace({
                   ? (lookup.get(selectedNode.type)?.props ??
                     graph.definitions?.find(
                       (definition) =>
-                        `${definition.category}:${definition.name}` === selectedNode.type ||
-                        `${definition.category}/${definition.name}` === selectedNode.type,
+                        `${definition.category}:${definition.name}` ===
+                          selectedNode.type ||
+                        `${definition.category}/${definition.name}` ===
+                          selectedNode.type,
                     )?.props ??
                     [])
                   : []
@@ -363,16 +543,29 @@ export function FlowWorkspace({
               onRename={renameSelection}
               onProperty={(prop, value) => {
                 if (selectedNode && !activity)
-                  change(setNodeProperty(graph, selectedNode.name, prop, value));
+                  change(
+                    setNodeProperty(graph, selectedNode.name, prop, value),
+                  );
               }}
               onDeleteNode={deleteSelection}
               onDeleteEdge={(key) => {
                 if (!activity) change(disconnect(graph, key));
               }}
             />
-          </div>
+          )}
         </div>
-      )}
+      </div>
+      <footer
+        aria-label='Graph status'
+        className='border-t border-border p-2 text-xs text-muted-foreground'
+      >
+        {graph.nodes.length} nodes · {graph.edges.length} edges ·{' '}
+        {selection.size} selected
+        <span className='ml-2'>
+          Tab insert · L layout selection · Shift+C subnet · Enter/U navigate ·
+          Shift+drag select · Ctrl/⌘+A/C/V/D · Delete selection
+        </span>
+      </footer>
     </div>
   );
 }
