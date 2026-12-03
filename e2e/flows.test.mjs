@@ -138,6 +138,28 @@ async function selectNode(name) {
   await node(name).click();
 }
 
+async function mountBoundFlows(databaseId) {
+  // Mount the actual Desktop host with a bound project while keeping its real Compute transport.
+  return page.evaluateHandle(async (databaseId) => {
+    const modules = performance.getEntriesByType('resource').map(({ name }) => name);
+    const react = modules.find((url) => /\/react\.js\?/.test(url));
+    const dom = modules.find((url) => /\/react-dom_client\.js\?/.test(url));
+    const [{ default: React }, { default: { createRoot } }, { PluginPanel }] = await Promise.all([
+      import(react), import(dom), import('/src/plugins/plugin-panel.tsx'),
+    ]);
+    const element = document.createElement('div');
+    element.id = 'flows-e2e-bound-project';
+    element.className = 'fixed inset-0 z-50 flex flex-col bg-background';
+    document.body.append(element);
+    const root = createRoot(element);
+    root.render(React.createElement(PluginPanel, {
+      tab: 'plugin:flows',
+      project: { id: databaseId, name: 'Bound project', cwd: '.', databaseId },
+    }));
+    return { root, element };
+  }, databaseId);
+}
+
 before(async () => {
   const desktopRequire = createRequire(resolve(desktop, 'package.json'));
   const linked = await realpath(
@@ -649,6 +671,68 @@ test(
   }
 );
 
+test('refresh opens the new default flow before allowing it to be saved', options, async () => {
+  const scopeId = randomUUID();
+  async function publish(prefix) {
+    const graphName = `${prefix}-${name}`;
+    created.add(graphName);
+    const { importGraphJson } = await gql(
+      'mutation($input:ImportGraphJsonInput!){importGraphJson(input:$input){result}}',
+      { input: {
+        scopeId, name: graphName,
+        graphJson: { name: graphName, nodes: [{ name: prefix, type: 'const:string' }], edges: [] },
+      } },
+    );
+    assert.ok(importGraphJson.result);
+    return { id: importGraphJson.result, graphName };
+  }
+  const previous = await publish('zPrevious');
+  const fixture = await mountBoundFlows(scopeId);
+  const scoped = page.locator('#flows-e2e-bound-project');
+  const selectedFlow = scoped.getByLabel('Flow', { exact: true });
+  const flowName = scoped.getByLabel('Flow name', { exact: true });
+  const scopedButton = (name) => scoped.getByRole('button', { name, exact: true });
+  try {
+    await scoped.getByRole('button', { name: 'zPrevious', exact: true }).waitFor();
+    assert.equal(await selectedFlow.inputValue(), previous.id);
+    assert.equal(await flowName.inputValue(), previous.graphName);
+
+    const next = await publish('aNext');
+    await scopedButton('Refresh flows').click();
+    await selectedFlow.getByRole('option', { name: next.graphName, exact: true }).waitFor({ state: 'attached' });
+    assert.equal(await selectedFlow.inputValue(), next.id);
+    const wrongGraph = scoped.getByRole('button', { name: 'zPrevious', exact: true });
+    await wrongGraph.waitFor({ state: 'hidden', timeout: 4000 });
+    await scoped.getByRole('button', { name: 'aNext', exact: true }).waitFor();
+    assert.equal(await flowName.inputValue(), next.graphName);
+    await flowName.fill('Edited after refresh');
+    await scopedButton('Save draft').click();
+    await scoped.getByText('Draft saved', { exact: true }).waitFor();
+    const { functionGraphRefs } = await gql(
+      `query($scope:UUID!,$name:String!){functionGraphRefs(where:{
+        scopeId:{equalTo:$scope},name:{equalTo:$name}
+      }){nodes{storeId commitId}}}`,
+      { scope: scopeId, name: `desktop-draft:${next.id}` },
+    );
+    const ref = functionGraphRefs.nodes[0];
+    assert.ok(ref?.commitId, 'Saved a draft for the newly selected flow');
+    const { functionGraphCommits } = await gql(
+      'query($id:UUID!){functionGraphCommits(where:{id:{equalTo:$id}}){nodes{treeId}}}',
+      { id: ref.commitId },
+    );
+    const { functionGraphObjects } = await gql(
+      'query($id:UUID!){functionGraphObjects(where:{id:{equalTo:$id}}){nodes{data}}}',
+      { id: functionGraphCommits.nodes[0].treeId },
+    );
+    const saved = functionGraphObjects.nodes[0].data;
+    assert.equal(saved.name, 'Edited after refresh');
+    assert.deepEqual(saved.nodes.map(({ name }) => name), ['aNext']);
+  } finally {
+    await fixture.evaluate(({ root, element }) => { root.unmount(); element.remove(); });
+    await fixture.dispose();
+  }
+});
+
 const historyStoreName = `${name}-commits`;
 const timeline = () => panel.getByRole('region', { name: 'Commit timeline', exact: true });
 
@@ -894,25 +978,7 @@ test('catalog uses the active store scope and prefers a bound Desktop project sc
   await button('Commit timeline').waitFor();
   assert.equal(await field('Store').locator('option').filter({ hasText: otherName }).count(), 0);
 
-  // Mount the actual Desktop host with a bound project while keeping its real Compute transport.
-  const fixture = await page.evaluateHandle(async (databaseId) => {
-    const modules = performance.getEntriesByType('resource').map(({ name }) => name);
-    const react = modules.find((url) => /\/react\.js\?/.test(url));
-    const dom = modules.find((url) => /\/react-dom_client\.js\?/.test(url));
-    const [{ default: React }, { default: { createRoot } }, { PluginPanel }] = await Promise.all([
-      import(react), import(dom), import('/src/plugins/plugin-panel.tsx'),
-    ]);
-    const element = document.createElement('div');
-    element.id = 'flows-e2e-bound-project';
-    element.className = 'fixed inset-0 z-50 flex flex-col bg-background';
-    document.body.append(element);
-    const root = createRoot(element);
-    root.render(React.createElement(PluginPanel, {
-      tab: 'plugin:flows',
-      project: { id: databaseId, name: 'Bound project', cwd: '.', databaseId },
-    }));
-    return { root, element };
-  }, otherScope);
+  const fixture = await mountBoundFlows(otherScope);
   try {
     const scoped = page.locator('#flows-e2e-bound-project');
     const picker = scoped.getByLabel('Store', { exact: true });
