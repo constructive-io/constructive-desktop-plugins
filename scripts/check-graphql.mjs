@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL('../packages/', import.meta.url));
 const violations = [];
 const approvedAdapters = new Set(['plugin-flows/src/graphql-adapter.ts']);
 const operation =
-  /^\s*(?:#[^\n]*\n\s*)*(?:(?:query|mutation|subscription)\b\s*(?:[_A-Za-z]\w*\b\s*)?(?:\(\s*\$|[{@])|fragment\s+[_A-Za-z]\w*\s+on\s+[_A-Za-z]|\{\s*[_A-Za-z]\w*\b\s*(?:[{(}@]|[_A-Za-z]))/;
+  /^\s*(?:(?:query|mutation|subscription)\b\s*(?:[_A-Za-z]\w*\b\s*)?(?:\(\s*\$|[{@])|fragment\s+[_A-Za-z]\w*\s+on\s+[_A-Za-z]|\{\s*[_A-Za-z]\w*\b\s*(?:[{(}@]|[_A-Za-z]))/;
 
 function memberName(expression) {
   if (ts.isIdentifier(expression)) return expression.text;
@@ -27,7 +27,7 @@ function check(file) {
     if (
       (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) ||
         (ts.isStringLiteral(node) && !ts.isJsxAttribute(node.parent))) &&
-      operation.test(node.text)
+      operation.test(node.text.replace(/#[^\n]*/g, ''))
     ) report(node, 'Use the generated Constructive SDK instead of a handwritten GraphQL document.');
     if (ts.isTaggedTemplateExpression(node) && ['gql', 'graphql'].includes(memberName(node.tag)))
       report(node, 'Use the generated Constructive SDK instead of a GraphQL tag.');
