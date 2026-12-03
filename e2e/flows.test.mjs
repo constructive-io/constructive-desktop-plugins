@@ -138,9 +138,9 @@ async function selectNode(name) {
   await node(name).click();
 }
 
-async function mountBoundFlows(databaseId) {
-  // Mount the actual Desktop host with a bound project while keeping its real Compute transport.
-  return page.evaluateHandle(async (databaseId) => {
+async function mountBoundFlows(databaseId, delayedOpens = []) {
+  const sdk = `/@fs${resolve(desktop, 'packages/plugin-sdk/src/index.ts')}`;
+  return page.evaluateHandle(async ({ databaseId, delayedOpens, sdk }) => {
     const modules = performance.getEntriesByType('resource').map(({ name }) => name);
     const react = modules.find((url) => /\/react\.js\?/.test(url));
     const dom = modules.find((url) => /\/react-dom_client\.js\?/.test(url));
@@ -152,12 +152,30 @@ async function mountBoundFlows(databaseId) {
     element.className = 'fixed inset-0 z-50 flex flex-col bg-background';
     document.body.append(element);
     const root = createRoot(element);
-    root.render(React.createElement(PluginPanel, {
-      tab: 'plugin:flows',
-      project: { id: databaseId, name: 'Bound project', cwd: '.', databaseId },
-    }));
-    return { root, element };
-  }, databaseId);
+    const project = { id: databaseId, name: 'Bound project', cwd: '.', databaseId };
+    const pending = new Map();
+    if (delayedOpens.length) {
+      const [{ PluginHostProvider }, { getPlugin }] = await Promise.all([
+        import(sdk), import('/src/plugins/registry.ts'),
+      ]);
+      const { Screen } = getPlugin('plugin:flows');
+      const host = {
+        project,
+        async graphql(service, query, variables) {
+          const request = query.startsWith('query DesktopFlowsCatalog') ? 'catalog'
+            : query.startsWith('query DesktopFlowReferences') ? variables.names[0] : undefined;
+          if (delayedOpens.includes(request)) {
+            await new Promise((resolve) => pending.set(request, resolve));
+          }
+          return window.constructive.plugins.graphql(service, query, variables);
+        },
+      };
+      root.render(React.createElement(PluginHostProvider, { host }, React.createElement(Screen, { host })));
+    } else {
+      root.render(React.createElement(PluginPanel, { tab: 'plugin:flows', project }));
+    }
+    return { root, element, pending, delayedOpens };
+  }, { databaseId, delayedOpens, sdk });
 }
 
 before(async () => {
@@ -671,22 +689,23 @@ test(
   }
 );
 
+async function publish(scopeId, prefix) {
+  const graphName = `${prefix}-${name}`;
+  created.add(graphName);
+  const { importGraphJson } = await gql(
+    'mutation($input:ImportGraphJsonInput!){importGraphJson(input:$input){result}}',
+    { input: {
+      scopeId, name: graphName,
+      graphJson: { name: graphName, nodes: [{ name: prefix, type: 'const:string' }], edges: [] },
+    } },
+  );
+  assert.ok(importGraphJson.result);
+  return { id: importGraphJson.result, graphName };
+}
+
 test('refresh opens the new default flow before allowing it to be saved', options, async () => {
   const scopeId = randomUUID();
-  async function publish(prefix) {
-    const graphName = `${prefix}-${name}`;
-    created.add(graphName);
-    const { importGraphJson } = await gql(
-      'mutation($input:ImportGraphJsonInput!){importGraphJson(input:$input){result}}',
-      { input: {
-        scopeId, name: graphName,
-        graphJson: { name: graphName, nodes: [{ name: prefix, type: 'const:string' }], edges: [] },
-      } },
-    );
-    assert.ok(importGraphJson.result);
-    return { id: importGraphJson.result, graphName };
-  }
-  const previous = await publish('zPrevious');
+  const previous = await publish(scopeId, 'zPrevious');
   const fixture = await mountBoundFlows(scopeId);
   const scoped = page.locator('#flows-e2e-bound-project');
   const selectedFlow = scoped.getByLabel('Flow', { exact: true });
@@ -697,7 +716,7 @@ test('refresh opens the new default flow before allowing it to be saved', option
     assert.equal(await selectedFlow.inputValue(), previous.id);
     assert.equal(await flowName.inputValue(), previous.graphName);
 
-    const next = await publish('aNext');
+    const next = await publish(scopeId, 'aNext');
     await scopedButton('Refresh flows').click();
     await selectedFlow.getByRole('option', { name: next.graphName, exact: true }).waitFor({ state: 'attached' });
     assert.equal(await selectedFlow.inputValue(), next.id);
@@ -729,6 +748,58 @@ test('refresh opens the new default flow before allowing it to be saved', option
     assert.deepEqual(saved.nodes.map(({ name }) => name), ['aNext']);
   } finally {
     await fixture.evaluate(({ root, element }) => { root.unmount(); element.remove(); });
+    await fixture.dispose();
+  }
+});
+
+test('returning before another flow opens waits for the latest saved draft', options, async () => {
+  const scopeId = randomUUID();
+  const first = await publish(scopeId, 'aFirst');
+  const second = await publish(scopeId, 'zSecond');
+  const { id: storeId } = await findStore(first.graphName);
+  const { updateFunctionGraph } = await gql(
+    `mutation($id:UUID!,$storeId:UUID!){
+      updateFunctionGraph(input:{id:$id,functionGraphPatch:{storeId:$storeId}}){
+        functionGraph{storeId}
+      }
+    }`,
+    { id: second.id, storeId },
+  );
+  assert.equal(updateFunctionGraph.functionGraph.storeId, storeId);
+  const secondDraft = `desktop-draft:${second.id}`;
+  const firstDraft = `desktop-draft:${first.id}`;
+  const fixture = await mountBoundFlows(scopeId, [secondDraft]);
+  const scoped = page.locator('#flows-e2e-bound-project');
+  const selectedFlow = scoped.getByLabel('Flow', { exact: true });
+  const flowName = scoped.getByLabel('Flow name', { exact: true });
+  const saveDraft = scoped.getByRole('button', { name: 'Save draft', exact: true });
+  try {
+    await flowName.waitFor();
+    assert.equal(await selectedFlow.inputValue(), first.id);
+    await fixture.evaluate(({ delayedOpens }) => delayedOpens.push('catalog'));
+    await flowName.fill('Latest saved draft');
+    await saveDraft.click();
+    await scoped.getByText('Draft saved', { exact: true }).waitFor();
+
+    await selectedFlow.selectOption(second.id);
+    await scoped.getByText('Opening flow…', { exact: true }).waitFor();
+    assert.ok(await fixture.evaluate(({ pending }, draft) => pending.has(draft), secondDraft));
+    await fixture.evaluate(({ delayedOpens }, draft) => delayedOpens.push(draft), firstDraft);
+    await selectedFlow.selectOption(first.id);
+    assert.equal(await saveDraft.isVisible(), false, 'No stale draft may be saved while reopening');
+    await fixture.evaluate(({ pending, delayedOpens }, draft) => {
+      delayedOpens.splice(delayedOpens.indexOf(draft), 1);
+      pending.get(draft)();
+      pending.delete(draft);
+    }, firstDraft);
+    await flowName.waitFor();
+    assert.equal(await flowName.inputValue(), 'Latest saved draft');
+  } finally {
+    await fixture.evaluate(({ root, element, pending }) => {
+      root.unmount();
+      element.remove();
+      for (const release of pending.values()) release();
+    });
     await fixture.dispose();
   }
 });

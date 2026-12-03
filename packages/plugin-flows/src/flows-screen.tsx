@@ -70,6 +70,7 @@ export default function FlowsScreen() {
       : [];
   const flow = flows.find((flow) => flow.id === flowId) ?? flows[0];
   const key = workspaceKey(store, flow?.id, openVersion);
+  if (snapshot && snapshot.key !== key) setSnapshot(null);
   const opened = snapshot?.key === key ? snapshot.load : { state: 'loading' as const };
 
   useEffect(() => {
