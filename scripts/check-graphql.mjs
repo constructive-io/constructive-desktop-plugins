@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -16,7 +16,7 @@ function memberName(expression) {
 }
 
 function check(file) {
-  const path = relative(root, file);
+  const path = relative(root, file).split(sep).join('/');
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const report = (node, message) => {
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
