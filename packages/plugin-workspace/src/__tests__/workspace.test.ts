@@ -356,6 +356,10 @@ test('set changes one prop of a split or a pane', () => {
   assert.equal(store.runLine('set sizes "1, 3" --target /split1').ok, true);
   assert.equal(store.runLine('set renderer termnal --target /b').ok, false);
   assert.equal(store.runLine('set sizes 1 --target /split1').ok, false);
+  assert.equal(
+    store.runLine('set sizes Infinity,1 --target /split1').ok,
+    false
+  );
   assert.equal(store.runLine('set color red --target /b').ok, false);
 });
 

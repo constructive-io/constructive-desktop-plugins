@@ -465,7 +465,10 @@ export function resizeSplit(
   const scopePath = parentScope(split);
   if (node.type !== SPLIT) fail('not_a_split', `${split} is not a split.`);
   const count = childrenOf(scopeAt(state.graph, scopePath), node.name).length;
-  if (sizes.length !== count || sizes.some((size) => !(size > 0)))
+  if (
+    sizes.length !== count ||
+    sizes.some((size) => !(size > 0 && Number.isFinite(size)))
+  )
     fail('invalid_args', `${split} needs ${count} sizes above zero.`);
   const graph = updateScope(state.graph, scopePath, (s) => ({
     edges: s.edges,
