@@ -1,135 +1,154 @@
-import { Button } from '@constructive-io/ui/button';
+import { cn } from '@constructive-io/ui';
+import { Spinner } from '@constructive-io/ui/spinner';
+import { Switch } from '@constructive-io/ui/switch';
+import type { Graph } from '@fbp/types';
+import { Check, ChevronRight, Circle, Square, X } from 'lucide-react';
 import { useState } from 'react';
 
-import type { createFlowsApi, Execution, Invocation, Step } from './flows-api';
-import { durationMs } from './run-model';
+import { Swap } from './floating';
+import { type createFlowsApi, errorMessage, type Step } from './flows-api';
+import { authoredName } from './graph-model';
 
 export type FlowRun = Awaited<ReturnType<ReturnType<typeof createFlowsApi>['execution']>>;
 
+export function duration(ms: number | null | undefined) {
+  if (ms == null) return '';
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+export function RunIcon({ status, className }: { status: string; className?: string }) {
+  const kind =
+    status === 'running' ? 'running'
+      : status === 'completed' ? 'completed'
+      : status === 'cancelled' ? 'stopped'
+      : ['failed', 'timed_out'].includes(status) ? 'failed' : 'waiting';
+  return (
+    <Swap id={kind} className={cn('size-3.5 shrink-0', className)}>
+      {kind === 'running' ? <Spinner decorative className='size-3.5 text-primary' />
+        : kind === 'completed' ? <Check aria-hidden='true' className='size-3.5 text-success' strokeWidth={2.5} />
+        : kind === 'stopped' ? <Square aria-hidden='true' className='size-2.5 fill-current text-muted-foreground' />
+        : kind === 'failed' ? <X aria-hidden='true' className='size-3.5 text-destructive' strokeWidth={2.5} />
+        : <Circle aria-hidden='true' className='size-2 text-muted-foreground' />}
+    </Swap>
+  );
+}
+
 function Payload({ label, value }: { label: string; value: unknown }) {
+  if (value == null) return null;
   return (
     <div>
-      <h4 className='font-medium'>{label}</h4>
-      <pre className='max-h-28 overflow-auto whitespace-pre-wrap break-words'>
-        {value == null ? '—' : JSON.stringify(value, null, 2)}
+      <h4 className='mb-1 text-muted-foreground'>{label}</h4>
+      <pre className='max-h-32 overflow-auto rounded-md bg-muted px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]'>
+        {typeof value === 'string' ? value : JSON.stringify(value, null, 2)}
       </pre>
     </div>
   );
 }
 
-function InvocationDetails({ invocation }: { invocation: Invocation }) {
+function StepPayloads({ step }: { step: Step }) {
   return (
     <>
-      <p>Task ID: {invocation.taskIdentifier}</p>
-      <p>Invocation ID: {invocation.id}</p>
-      <p>Status: {invocation.status}</p>
-      <p>Duration: {invocation.durationMs == null ? '—' : `${invocation.durationMs} ms`}</p>
-      <Payload label='Input payload' value={invocation.payload} />
-      <Payload label='Result' value={invocation.result} />
-      <p>Error: {invocation.error ?? '—'}</p>
+      <Payload label='Error' value={step.error} />
+      <Payload label='Input' value={step.input} />
+      <Payload label='Result' value={step.output} />
     </>
   );
 }
 
 function StepDetails({ name, step }: { name: string; step: Step }) {
   return (
-    <section aria-label={`Step details: ${name}`} className='space-y-1 border-t border-border pt-2'>
-      <h3 className='font-medium'>{name}</h3>
-      <p>Step status: {step.status}</p>
-      <p>Step duration: {step.durationMs == null ? '—' : `${step.durationMs} ms`}</p>
-      {step.error && <p className='text-destructive'>{step.error}</p>}
-      {step.invocation ? <InvocationDetails invocation={step.invocation} /> : !step.child && <p>No invocation details recorded.</p>}
-      {step.child && (
-        <>
-          <p>Child execution ID: {step.child.id}</p>
-          <Payload label='Input payload' value={step.child.inputPayload} />
-          <Payload label='Result' value={step.child.outputPayload} />
-        </>
-      )}
-      {step.children.length > 0 && (
-        <div>
-          <h4 className='font-medium'>Child invocations</h4>
-          {step.children.map((child) => (
-            <details key={child.id}>
-              <summary>{child.taskIdentifier} · {child.status}</summary>
-              <InvocationDetails invocation={child} />
-            </details>
-          ))}
-        </div>
+    <section aria-label={`Step details: ${name}`} className='space-y-2 py-1 pr-2 pl-7.5'>
+      <StepPayloads step={step} />
+      {[...step.steps].map(([name, child]) => (
+        <details key={name}>
+          <summary className='cursor-pointer'>{name}</summary>
+          <div className='space-y-2 pt-1'>
+            <StepPayloads step={child} />
+          </div>
+        </details>
+      ))}
+      {step.error == null && step.input == null && step.output == null && !step.steps.size && (
+        <p className='text-muted-foreground'>No details</p>
       )}
     </section>
   );
 }
 
 export function RunDetails({
-  run, overlay, animate, onOverlay, onAnimate, onClear,
+  run,
+  graph,
+  overlay,
+  animate,
+  onOverlay,
+  onAnimate,
 }: {
   run: FlowRun | null;
+  graph: Graph;
   overlay: boolean;
   animate: boolean;
-  onOverlay: () => void;
-  onAnimate: () => void;
-  onClear: () => void;
+  onOverlay: (overlay: boolean) => void;
+  onAnimate: (animate: boolean) => void;
 }) {
   const [step, setStep] = useState<string>();
-  const detail = step === undefined ? undefined : run?.nodes.get(step);
   return (
-    <section aria-label='Run output' className='max-h-56 shrink-0 space-y-1 overflow-auto border-b border-border px-3 py-2 text-xs'>
-      <p role='status'>Run: {run?.status ?? 'waiting for the server'}</p>
-      <div className='flex flex-wrap gap-1'>
-        <Button size='sm' variant='outline' aria-pressed={overlay} onClick={onOverlay}>Execution overlay</Button>
-        <Button size='sm' variant='outline' aria-pressed={animate} disabled={!overlay} onClick={onAnimate}>Animate data flow</Button>
-        <Button size='sm' variant='ghost' onClick={onClear}>Clear execution state</Button>
-      </div>
-      {run?.errorMessage && <p role='alert' className='text-destructive'>{run.errorMessage}</p>}
-      {run?.outputPayload != null && <Payload label='Run result' value={run.outputPayload} />}
-      {run && (
-        <>
-          <p>Execution ID: {run.id}</p>
-          <div aria-label='Run steps' className='flex flex-wrap gap-1'>
-            {[...run.nodes].map(([name, entry]) => (
-              <Button key={name} size='sm' variant='outline' aria-pressed={step === name} onClick={() => setStep(name)}>
-                {name} · {entry.status}
-              </Button>
-            ))}
-          </div>
-        </>
+    <div className='space-y-3'>
+      {run?.errorMessage && (
+        <p className='text-destructive [overflow-wrap:anywhere]'>{errorMessage(run.errorMessage)}</p>
       )}
-      {step && detail && <StepDetails name={step} step={detail} />}
-    </section>
-  );
-}
-
-export function RunHistory({
-  history, loading, busy, onRefresh, onSelect, selected,
-}: {
-  history: Execution[];
-  loading: boolean;
-  busy: boolean;
-  selected?: string;
-  onRefresh: () => void;
-  onSelect: (run: Execution) => void;
-}) {
-  return (
-    <section aria-label='Execution history' className='max-h-44 shrink-0 overflow-auto border-b border-border px-3 py-2 text-xs'>
-      <Button size='sm' variant='outline' disabled={loading} onClick={onRefresh}>Refresh execution history</Button>
-      {loading ? <p role='status'>Loading executions…</p> : !history.length && <p>No executions for this store.</p>}
-      <ul className='space-y-1'>
-        {history.map((run) => {
-          const duration = durationMs(run.startedAt, run.completedAt);
+      <Payload label='Result' value={run?.outputPayload} />
+      <div aria-label='Run steps' className='-mx-2'>
+        {[...(run?.nodes ?? [])].map(([name, entry]) => {
+          const open = step === name;
+          const node = graph.nodes.find((node) => node.name === name);
+          const label = node ? authoredName(node) : name;
           return (
-            <li key={run.id}>
-              <Button
-                size='sm' variant='ghost' disabled={busy} aria-pressed={selected === run.id}
-                onClick={() => onSelect(run)} title={run.errorMessage ?? run.id}
+            <div key={name}>
+              <button
+                type='button'
+                className='flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left outline-none hover:bg-overlay-hover focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset'
+                aria-expanded={open}
+                aria-label={`${label}, ${entry.status}`}
+                onClick={() => setStep(open ? undefined : name)}
               >
-                {run.status} · {run.outputNode ?? 'All outputs'} · {new Date(run.startedAt).toLocaleString()}
-                {duration != null && ` · ${duration} ms`}
-              </Button>
-            </li>
+                <RunIcon status={entry.status} />
+                <span className='min-w-0 flex-1 truncate'>{label}</span>
+                <span className='text-muted-foreground tabular-nums'>{entry.status !== 'running' && duration(entry.durationMs)}</span>
+                <ChevronRight
+                  aria-hidden='true'
+                  className={cn(
+                    'size-3 text-muted-foreground transition-transform duration-250 ease-out motion-reduce:transition-none',
+                    open && 'rotate-90',
+                  )}
+                />
+              </button>
+              <div
+                className={cn(
+                  'grid transition-[grid-template-rows] duration-250 ease-out motion-reduce:transition-none',
+                  open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+                )}
+                onTransitionEnd={(event) => {
+                  if (open && event.target === event.currentTarget)
+                    event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                }}
+              >
+                <div className='min-h-0 overflow-hidden' inert={!open}>
+                  <StepDetails name={label} step={entry} />
+                </div>
+              </div>
+            </div>
           );
         })}
-      </ul>
-    </section>
+      </div>
+      <div className='text-muted-foreground'>
+        <label className='flex h-8 items-center justify-between'>
+          Show on the canvas
+          <Switch checked={overlay} onCheckedChange={onOverlay} />
+        </label>
+        <label className='flex h-8 items-center justify-between'>
+          Animate the wires
+          <Switch checked={animate} onCheckedChange={onAnimate} />
+        </label>
+      </div>
+    </div>
   );
 }

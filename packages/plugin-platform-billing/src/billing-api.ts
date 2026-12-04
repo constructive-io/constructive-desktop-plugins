@@ -1,0 +1,117 @@
+import type { PluginHost } from '@constructive-desktop/plugin-sdk';
+import type {
+  BillingCustomerOverviewRecord, BillingRevenueSummaryRecord, PlatformComputeUsageSummary,
+  PlatformInferenceUsageSummary, PlatformStorageUsageSummary, PlatformTransferUsageSummary,
+} from '@constructive-io/sdk/usage/orm/input-types';
+import type { usage } from '@constructive-io/sdk';
+
+import { windowStart } from './billing-model.ts';
+import { createUsageClient } from './graphql-adapter.ts';
+
+const revenueSelect = {
+  planId: true, lifecycle: true, currency: true, customers: true, paying: true, mrrMinor: true,
+} as const;
+const customerSelect = {
+  entityId: true, planId: true, lifecycle: true, live: true, customerSince: true,
+  planStartedAt: true, reviewReason: true, scheduledState: true, scheduledEffectiveAt: true,
+} as const;
+const computeSelect = { databaseId: true, totalCalls: true, failed: true, totalDurationMs: true } as const;
+const inferenceSelect = { databaseId: true, requestCount: true, totalTokens: true } as const;
+const storageSelect = { databaseId: true, date: true, bytesUploaded: true, bytesDownloaded: true, peakBytes: true } as const;
+const transferSelect = { databaseId: true, totalRequests: true, totalBytes: true } as const;
+
+export type Revenue = usage.InferSelectResult<BillingRevenueSummaryRecord, typeof revenueSelect>;
+export type Customer = usage.InferSelectResult<BillingCustomerOverviewRecord, typeof customerSelect>;
+type Compute = usage.InferSelectResult<PlatformComputeUsageSummary, typeof computeSelect>;
+type Inference = usage.InferSelectResult<PlatformInferenceUsageSummary, typeof inferenceSelect>;
+type Storage = usage.InferSelectResult<PlatformStorageUsageSummary, typeof storageSelect>;
+type Transfer = usage.InferSelectResult<PlatformTransferUsageSummary, typeof transferSelect>;
+
+export const PAGE_SIZE = 500;
+export const MAX_PAGES = 20;
+
+type Page<T> = {
+  nodes?: (T | null)[] | null;
+  pageInfo?: { hasNextPage?: boolean | null; endCursor?: string | null } | null;
+};
+
+/**
+ * Reads a connection to its end. `complete` is false when the page budget ran
+ * out first, so the screen can say its totals are partial instead of showing
+ * them as whole.
+ */
+export async function readAll<T>(
+  page: (after: string | undefined) => Promise<Page<T> | null | undefined>,
+  maxPages = MAX_PAGES,
+): Promise<{ rows: T[]; complete: boolean }> {
+  const rows: T[] = [];
+  let after: string | undefined;
+  for (let read = 0; read < maxPages; read += 1) {
+    const connection = await page(after);
+    for (const row of connection?.nodes ?? []) if (row != null) rows.push(row);
+    const next = connection?.pageInfo?.hasNextPage ? connection.pageInfo.endCursor : null;
+    if (!next) return { rows, complete: true };
+    after = next;
+  }
+  return { rows, complete: false };
+}
+
+export function createBillingApi(host: PluginHost) {
+  const db = createUsageClient(host);
+
+  return {
+    /** Customers, paying customers and MRR per plan, computed by the database. */
+    async revenue() {
+      return readAll<Revenue>(async (after) => {
+        const { billingRevenueSummary } = await db.billingRevenueSummaryRecord
+          .findMany({ select: revenueSelect, first: PAGE_SIZE, after })
+          .unwrap();
+        return billingRevenueSummary;
+      });
+    },
+
+    async customers() {
+      return readAll<Customer>(async (after) => {
+        const { billingCustomerOverview } = await db.billingCustomerOverviewRecord
+          .findMany({ select: customerSelect, first: PAGE_SIZE, after })
+          .unwrap();
+        return billingCustomerOverview;
+      });
+    },
+
+    /** Platform usage rollups for the last `days` days, across every database the caller may see. */
+    async usage(days: number) {
+      const where = { date: { greaterThanOrEqualTo: windowStart(days) } };
+      const [compute, inference, storage, transfer] = await Promise.all([
+        readAll<Compute>(async (after) => {
+          const { platformComputeUsageSummaries } = await db.platformComputeUsageSummary
+            .findMany({ select: computeSelect, where, first: PAGE_SIZE, after })
+            .unwrap();
+          return platformComputeUsageSummaries;
+        }),
+        readAll<Inference>(async (after) => {
+          const { platformInferenceUsageSummaries } = await db.platformInferenceUsageSummary
+            .findMany({ select: inferenceSelect, where, first: PAGE_SIZE, after })
+            .unwrap();
+          return platformInferenceUsageSummaries;
+        }),
+        readAll<Storage>(async (after) => {
+          const { platformStorageUsageSummaries } = await db.platformStorageUsageSummary
+            .findMany({ select: storageSelect, where, first: PAGE_SIZE, after })
+            .unwrap();
+          return platformStorageUsageSummaries;
+        }),
+        readAll<Transfer>(async (after) => {
+          const { platformTransferUsageSummaries } = await db.platformTransferUsageSummary
+            .findMany({ select: transferSelect, where, first: PAGE_SIZE, after })
+            .unwrap();
+          return platformTransferUsageSummaries;
+        }),
+      ]);
+      return {
+        rows: { compute: compute.rows, inference: inference.rows, storage: storage.rows, transfer: transfer.rows },
+        complete: compute.complete && inference.complete && storage.complete && transfer.complete,
+      };
+    },
+  };
+}
