@@ -1,0 +1,481 @@
+import {
+  ArrowUp,
+  Boxes,
+  Columns2,
+  Eye,
+  Redo2,
+  Rows2,
+  Save,
+  TerminalSquare,
+  Undo2,
+  X,
+} from 'lucide-react';
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+
+import type { Command } from './commands.ts';
+import { LAYOUTS } from './layouts.ts';
+import { allPanes, type LayoutNode, layoutOf, nodeAt } from './model.ts';
+import { PaneBody, PANES } from './panes/panes.tsx';
+import { complete } from './parse.ts';
+import {
+  createWorkspaceStore,
+  type Result,
+  type WorkspacePersistence,
+  type WorkspaceStore,
+} from './store.ts';
+
+const PREFIX = 'workspace-panes:';
+
+function browserPersistence(): WorkspacePersistence {
+  return {
+    save: (name, json) => localStorage.setItem(PREFIX + name, json),
+    load: (name) => localStorage.getItem(PREFIX + name),
+    list: () =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith(PREFIX))
+        .map((key) => key.slice(PREFIX.length))
+        .sort(),
+  };
+}
+
+const BUTTON =
+  'inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-40';
+const ICON_BUTTON =
+  'rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground';
+
+function Slot({ host }: { host: HTMLElement }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const slot = ref.current;
+    slot.appendChild(host);
+    return () => {
+      if (host.parentNode === slot) slot.removeChild(host);
+    };
+  }, [host]);
+  return <div ref={ref} className="flex min-h-0 min-w-0 flex-1 flex-col" />;
+}
+
+type Drag = { address: string; sizes: number[] } | null;
+
+export default function WorkspaceScreen({
+  persistence,
+}: {
+  persistence?: WorkspacePersistence;
+  host?: unknown;
+}) {
+  const [store] = useState<WorkspaceStore>(() => {
+    const created = createWorkspaceStore({
+      persistence: persistence ?? browserPersistence(),
+    });
+    created.runLine('layout ide');
+    return created;
+  });
+  const [, refresh] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => store.subscribe(refresh), [store]);
+
+  const state = store.getSnapshot();
+  const [status, setStatus] = useState<{ command?: Command; result?: Result }>(
+    {}
+  );
+  const [line, setLine] = useState('');
+  const [saveName, setSaveName] = useState('my-workspace');
+  const [drag, setDrag] = useState<Drag>(null);
+  const bar = useRef<HTMLInputElement>(null);
+
+  // One DOM host per pane, kept for as long as the pane exists. The layout
+  // moves hosts between slots, so a pane keeps its state when it moves.
+  const hosts = useRef(new Map<string, HTMLElement>());
+  const panes = allPanes(state.graph);
+  function hostOf(address: string) {
+    let host = hosts.current.get(address);
+    if (!host) {
+      host = document.createElement('div');
+      host.className = 'flex min-h-0 min-w-0 flex-1 flex-col';
+      hosts.current.set(address, host);
+    }
+    return host;
+  }
+  useEffect(() => {
+    const live = new Set(panes.map((pane) => pane.address));
+    for (const address of hosts.current.keys())
+      if (!live.has(address)) hosts.current.delete(address);
+  });
+
+  function send(command: Command, source = 'click') {
+    const result = store.dispatch(command, { source });
+    setStatus({ command, result });
+    return result;
+  }
+
+  function runLine(text: string) {
+    const result = store.runLine(text, { source: 'bar' });
+    const last = store.log().at(-1);
+    setStatus({
+      command: result.ok || last?.source === 'bar' ? last?.command : undefined,
+      result,
+    });
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    if (target.closest('input, textarea, select, [contenteditable]')) return;
+    const mod = event.metaKey || event.ctrlKey;
+    const key = event.key.toLowerCase();
+    let command: Command | null = null;
+    if (mod && key === 'z')
+      command = { name: event.shiftKey ? 'history.redo' : 'history.undo' };
+    else if (mod || event.altKey) return;
+    else if (key === 'u') command = { name: 'nav.up' };
+    else if (key === 'enter') command = { name: 'nav.enter' };
+    else if (key === ']')
+      command = { name: 'pane.focus', args: { target: 'next' } };
+    else if (key === '[')
+      command = { name: 'pane.focus', args: { target: 'prev' } };
+    else if (key === ':') bar.current?.focus();
+    else return;
+    event.preventDefault();
+    if (command) send(command, 'key');
+  }
+
+  function startResize(
+    event: PointerEvent<HTMLDivElement>,
+    node: LayoutNode & { type: 'split' },
+    at: number
+  ) {
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const before = handle.previousElementSibling as HTMLElement;
+    const after = handle.nextElementSibling as HTMLElement;
+    const row = node.direction === 'row';
+    const start = row ? event.clientX : event.clientY;
+    const a = row ? before.offsetWidth : before.offsetHeight;
+    const b = row ? after.offsetWidth : after.offsetHeight;
+    const weight = node.sizes[at] + node.sizes[at + 1];
+    let sizes = node.sizes;
+    const move = (moved: globalThis.PointerEvent) => {
+      const delta = (row ? moved.clientX : moved.clientY) - start;
+      const first = Math.min(a + b - 60, Math.max(60, a + delta));
+      sizes = node.sizes.map((size, index) =>
+        index === at
+          ? +((weight * first) / (a + b)).toFixed(4)
+          : index === at + 1
+            ? +((weight * (a + b - first)) / (a + b)).toFixed(4)
+            : size
+      );
+      setDrag({ address: node.address, sizes });
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+      setDrag(null);
+      // One command for the whole drag, so undo takes it back in one step.
+      if (sizes !== node.sizes)
+        send(
+          { name: 'pane.resize', args: { split: node.address, sizes } },
+          'drag'
+        );
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+  }
+
+  function frame(node: LayoutNode, size: number): ReactNode {
+    const style = { flex: `${size} 1 0%` };
+    if (node.type === 'split') {
+      const sizes = drag?.address === node.address ? drag.sizes : node.sizes;
+      const row = node.direction === 'row';
+      return (
+        <div
+          key={node.address}
+          style={style}
+          className={`flex min-h-0 min-w-0 ${row ? '' : 'flex-col'}`}
+        >
+          {node.children.flatMap((child, index) => [
+            index > 0 && (
+              <div
+                key={`${child.address}:handle`}
+                role="separator"
+                aria-label={`Resize ${node.name}`}
+                className={`shrink-0 bg-border hover:bg-primary ${row ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize'}`}
+                onPointerDown={(event) => startResize(event, node, index - 1)}
+              />
+            ),
+            frame(child, sizes[index]),
+          ])}
+        </div>
+      );
+    }
+    const focused = state.view.focus === node.address;
+    const focusIt = () =>
+      !focused && send({ name: 'pane.focus', args: { target: node.address } });
+    const border = focused ? 'border-primary' : 'border-transparent';
+    if (node.type === 'group')
+      return (
+        <div
+          key={node.address}
+          style={style}
+          data-pane={node.address}
+          className={`flex min-h-0 min-w-0 flex-col items-center justify-center gap-2 border-2 bg-muted/40 ${border}`}
+          onMouseDownCapture={focusIt}
+          onDoubleClick={() =>
+            send({ name: 'nav.enter', args: { target: node.address } })
+          }
+        >
+          <Boxes className="size-6 text-muted-foreground" />
+          <p className="text-sm font-medium">{node.name}</p>
+          <p className="text-xs text-muted-foreground">
+            Group of {node.panes} panes. Press Enter to go in, U to come back.
+          </p>
+        </div>
+      );
+    const definition = PANES[node.kind];
+    const Icon = definition?.icon ?? Boxes;
+    const terminal = node.context.renderer === 'terminal';
+    const at = { target: node.address };
+    return (
+      <section
+        key={node.address}
+        style={style}
+        data-pane={node.address}
+        aria-label={`${node.name} pane`}
+        className={`flex min-h-0 min-w-0 flex-col border-2 bg-background ${border}`}
+        onMouseDownCapture={focusIt}
+      >
+        <header className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/50 px-2 py-1 text-xs">
+          <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate font-medium">{node.name}</span>
+          {node.context.cwd && (
+            <span
+              className="truncate rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground"
+              title="This pane's folder"
+            >
+              {node.context.cwd}
+            </span>
+          )}
+          <span className="flex-1" />
+          {node.kind !== 'terminal' && (
+            <button
+              type="button"
+              className={ICON_BUTTON}
+              title={terminal ? 'Show as a visual view' : 'Show as a terminal'}
+              onClick={() =>
+                send({
+                  name: 'pane.setRenderer',
+                  args: { ...at, renderer: terminal ? 'visual' : 'terminal' },
+                })
+              }
+            >
+              {terminal ? (
+                <Eye className="size-3.5" />
+              ) : (
+                <TerminalSquare className="size-3.5" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            title="Split right"
+            onClick={() =>
+              send({ name: 'pane.split', args: { ...at, direction: 'row' } })
+            }
+          >
+            <Columns2 className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            title="Split down"
+            onClick={() =>
+              send({ name: 'pane.split', args: { ...at, direction: 'column' } })
+            }
+          >
+            <Rows2 className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            title="Close"
+            onClick={() => send({ name: 'pane.close', args: at })}
+          >
+            <X className="size-3.5" />
+          </button>
+        </header>
+        <Slot host={hostOf(node.address)} />
+      </section>
+    );
+  }
+
+  const layout = layoutOf(state.graph, state.view.scope);
+  const hints = line ? complete(line, state, store.registry).slice(0, 10) : [];
+  const focusedGroup =
+    state.view.focus &&
+    nodeAt(state.graph, state.view.focus)?.type === 'layout/group';
+  const result = status.result;
+
+  return (
+    <div
+      className="flex h-full min-h-0 w-full flex-col bg-background text-foreground outline-none"
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={state.view.scope === '/'}
+          onClick={() => send({ name: 'nav.up' })}
+        >
+          <ArrowUp className="size-3.5" /> Up
+        </button>
+        <span
+          className="font-mono text-xs text-muted-foreground"
+          title="The group on screen"
+        >
+          {state.view.scope}
+        </span>
+        <span className="mx-1 h-4 w-px bg-border" />
+        <span className="text-xs text-muted-foreground">Layouts</span>
+        {Object.entries(LAYOUTS).map(([name, { summary }]) => (
+          <button
+            key={name}
+            type="button"
+            className={BUTTON}
+            title={summary}
+            onClick={() => send({ name: 'workspace.layout', args: { name } })}
+          >
+            {name}
+          </button>
+        ))}
+        <span className="flex-1" />
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={!store.canUndo()}
+          onClick={() => send({ name: 'history.undo' })}
+        >
+          <Undo2 className="size-3.5" /> Undo
+        </button>
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={!store.canRedo()}
+          onClick={() => send({ name: 'history.redo' })}
+        >
+          <Redo2 className="size-3.5" /> Redo
+        </button>
+        <input
+          aria-label="Name to save the workspace under"
+          className="w-28 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
+          value={saveName}
+          onChange={(event) => setSaveName(event.target.value)}
+          onKeyDown={(event) => event.stopPropagation()}
+        />
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={!saveName.trim()}
+          onClick={() =>
+            send({ name: 'workspace.save', args: { name: saveName.trim() } })
+          }
+        >
+          <Save className="size-3.5" /> Save
+        </button>
+        <select
+          aria-label="Load a saved workspace"
+          className="rounded border border-input bg-background px-1 py-1 text-xs"
+          value=""
+          onChange={(event) =>
+            event.target.value &&
+            send({ name: 'workspace.load', args: { name: event.target.value } })
+          }
+        >
+          <option value="">Load…</option>
+          {store.saved().map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex min-h-0 flex-1 p-1">
+        {layout ? (
+          frame(layout, 1)
+        ) : (
+          <p className="m-auto text-sm text-muted-foreground">
+            This group is empty. Type "insert right terminal".
+          </p>
+        )}
+      </div>
+
+      <div className="shrink-0 border-t border-border px-2 py-1.5 font-mono text-xs">
+        {hints.length > 0 && (
+          <p className="mb-1 flex flex-wrap gap-x-3 text-primary">
+            {hints.map((hint) => (
+              <span key={hint.value}>{hint.value}</span>
+            ))}
+          </p>
+        )}
+        <label className="flex items-center gap-2">
+          <span className="text-primary">
+            {state.view.focus ?? state.view.scope} &gt;
+          </span>
+          <input
+            ref={bar}
+            aria-label="Workspace command line"
+            className="min-w-0 flex-1 bg-transparent outline-none"
+            placeholder='split column terminal --cwd /workspace/apps/api    (Tab completes, try "help")'
+            spellCheck={false}
+            value={line}
+            onChange={(event) => setLine(event.target.value)}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === 'Enter' && line.trim()) {
+                runLine(line);
+                setLine('');
+              } else if (event.key === 'Tab') {
+                event.preventDefault();
+                if (hints.length === 1)
+                  setLine(`${line.replace(/\S*$/, '')}${hints[0].value} `);
+              } else if (event.key === 'Escape') event.currentTarget.blur();
+            }}
+          />
+          {focusedGroup && (
+            <span className="text-muted-foreground">
+              Enter: go into the group
+            </span>
+          )}
+        </label>
+        {result && (
+          <pre
+            className={`mt-1 max-h-32 overflow-auto whitespace-pre-wrap ${result.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
+          >
+            {result.ok === false
+              ? result.error.message
+              : (result.output ??
+                (status.command ? JSON.stringify(status.command) : ''))}
+          </pre>
+        )}
+      </div>
+
+      {panes.map((pane) =>
+        createPortal(
+          <PaneBody store={store} pane={pane} />,
+          hostOf(pane.address),
+          pane.address
+        )
+      )}
+    </div>
+  );
+}

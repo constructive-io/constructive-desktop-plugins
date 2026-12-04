@@ -1,0 +1,36 @@
+{
+  "name": "@constructive-desktop/plugin-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "files": [
+    "src",
+    "!src/**/__tests__",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
+    "dev": "vite dev --config dev/vite.config.ts"
+  },
+  "dependencies": {
+    "@fbp/types": "^1.4.0"
+  },
+  "devDependencies": {
+    "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk",
+    "@tailwindcss/vite": "^4.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "lucide-react": "^1.16.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "tailwindcss": "^4.1.0",
+    "vite": "^7.0.0"
+  },
+  "peerDependencies": {
+    "@constructive-desktop/plugin-sdk": "0.0.0",
+    "lucide-react": "^1.16.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6"
+  }
+}

@@ -1,0 +1,623 @@
+import type { Edge, Graph, Node } from '@fbp/types';
+
+// The workspace is an FBP graph. Panes, splits and groups are nodes; a child is
+// wired to its container through an edge, and the order of a container's
+// incoming edges is the order of its children on screen.
+
+export type Json =
+  null | boolean | number | string | Json[] | { [key: string]: Json };
+export type ResourceRef = { kind: string; id: string };
+export type PaneContext = {
+  resource?: ResourceRef | null;
+  renderer?: string;
+  cwd?: string;
+  terminalMode?: 'command' | 'shell';
+  title?: string;
+};
+export type Direction = 'row' | 'column';
+export type Side = 'left' | 'right' | 'up' | 'down';
+export type View = { scope: string; focus: string | null };
+export type WorkspaceState = { graph: Graph; view: View };
+
+export type LayoutNode =
+  | {
+      type: 'pane';
+      address: string;
+      name: string;
+      kind: string;
+      context: PaneContext;
+    }
+  | { type: 'group'; address: string; name: string; panes: number }
+  | {
+      type: 'split';
+      address: string;
+      name: string;
+      direction: Direction;
+      sizes: number[];
+      children: LayoutNode[];
+    };
+
+export const ROOT = 'root';
+export const SPLIT = 'layout/split';
+export const GROUP = 'layout/group';
+const PANE = 'pane/';
+
+type Scope = { nodes: Node[]; edges: Edge[] };
+
+export class WorkspaceError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function fail(code: string, message: string): never {
+  throw new WorkspaceError(code, message);
+}
+
+const rootNode = (): Node => ({ name: ROOT, type: 'graphOutput' });
+
+export function emptyState(): WorkspaceState {
+  return {
+    graph: { name: 'workspace', nodes: [rootNode()], edges: [] },
+    view: { scope: '/', focus: null },
+  };
+}
+
+export const isPane = (node: Node) => node.type.startsWith(PANE);
+export const paneKind = (node: Node) => node.type.slice(PANE.length);
+
+export function segments(path: string): string[] {
+  return path.split('/').filter(Boolean);
+}
+
+export function join(scope: string, name: string): string {
+  return scope === '/' ? `/${name}` : `${scope}/${name}`;
+}
+
+export function parentScope(address: string): string {
+  const parts = segments(address);
+  return parts.length <= 1 ? '/' : `/${parts.slice(0, -1).join('/')}`;
+}
+
+export function leaf(address: string): string {
+  return segments(address).at(-1) ?? '';
+}
+
+function prop<T>(node: Node, name: string, fallback: T): T {
+  const found = node.props?.find((p) => p.name === name);
+  return found?.value === undefined ? fallback : (found.value as T);
+}
+
+function withProp(node: Node, name: string, value: Json): Node {
+  const props = (node.props ?? []).filter((p) => p.name !== name);
+  return { ...node, props: [...props, { name, type: 'json', value }] };
+}
+
+export function contextOf(node: Node): PaneContext {
+  return prop<PaneContext>(node, 'context', {});
+}
+
+function scopeAt(graph: Graph, scope: string): Scope {
+  let current: Scope = graph;
+  for (const name of segments(scope)) {
+    const node = current.nodes.find((n) => n.name === name);
+    if (!node || node.type !== GROUP)
+      fail('not_found', `No group at ${scope}.`);
+    current = { nodes: node.nodes ?? [], edges: node.edges ?? [] };
+  }
+  return current;
+}
+
+function updateScope(
+  graph: Graph,
+  scope: string,
+  change: (scope: Scope) => Scope
+): Graph {
+  function step(current: Scope, path: string[]): Scope {
+    const [name, ...rest] = path;
+    if (name === undefined) return change(current);
+    return {
+      edges: current.edges,
+      nodes: current.nodes.map((node) => {
+        if (node.name !== name) return node;
+        const next = step(
+          { nodes: node.nodes ?? [], edges: node.edges ?? [] },
+          rest
+        );
+        return { ...node, nodes: next.nodes, edges: next.edges };
+      }),
+    };
+  }
+  const next = step(graph, segments(scope));
+  return { ...graph, nodes: next.nodes, edges: next.edges };
+}
+
+export function nodeAt(graph: Graph, address: string): Node | undefined {
+  try {
+    return scopeAt(graph, parentScope(address)).nodes.find(
+      (n) => n.name === leaf(address)
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+function requireNode(graph: Graph, address: string | null | undefined): Node {
+  if (!address) fail('no_target', 'No pane is focused. Name a target.');
+  const node = nodeAt(graph, address);
+  if (!node || node.name === ROOT) fail('not_found', `Nothing at ${address}.`);
+  return node;
+}
+
+const childrenOf = (scope: Scope, container: string) =>
+  scope.edges.filter((e) => e.dst.node === container).map((e) => e.src.node);
+
+const parentOf = (scope: Scope, name: string) =>
+  scope.edges.find((e) => e.src.node === name)?.dst.node;
+
+const edge = (child: string, container: string): Edge => ({
+  src: { node: child, port: 'element' },
+  dst: { node: container, port: container === ROOT ? 'value' : 'children' },
+});
+
+function nextName(scope: Scope, base: string): string {
+  const taken = new Set(scope.nodes.map((n) => n.name));
+  if (!taken.has(base) && !/\d$/.test(base) && base !== ROOT) return base;
+  const stem = base.replace(/\d+$/, '');
+  for (let i = 1; ; i += 1) if (!taken.has(`${stem}${i}`)) return `${stem}${i}`;
+}
+
+function sizesOf(scope: Scope, split: Node): number[] {
+  const count = childrenOf(scope, split.name).length;
+  const sizes = prop<number[]>(split, 'sizes', []);
+  return sizes.length === count
+    ? sizes
+    : Array.from({ length: count }, () => 1);
+}
+
+// Puts `incoming` where `anchor` sits in its container, before or after it.
+function placeBeside(
+  scope: Scope,
+  anchor: string,
+  incoming: string,
+  before: boolean,
+  share: number
+): Scope {
+  const container = parentOf(scope, anchor);
+  const edges: Edge[] = [];
+  for (const e of scope.edges) {
+    const isAnchor = e.src.node === anchor && e.dst.node === container;
+    if (isAnchor && before) edges.push(edge(incoming, container));
+    edges.push(e);
+    if (isAnchor && !before) edges.push(edge(incoming, container));
+  }
+  const nodes = scope.nodes.map((node) => {
+    if (node.name !== container || node.type !== SPLIT) return node;
+    const sizes = sizesOf(scope, node);
+    const at = childrenOf(scope, container).indexOf(anchor);
+    const kept = sizes[at] * (1 - share);
+    const added = sizes[at] * share;
+    const next = [...sizes];
+    next.splice(at, 1, ...(before ? [added, kept] : [kept, added]));
+    return withProp(node, 'sizes', next);
+  });
+  return { nodes, edges };
+}
+
+function insertBeside(
+  scope: Scope,
+  anchor: string,
+  side: Side,
+  node: Node
+): Scope {
+  const direction: Direction =
+    side === 'left' || side === 'right' ? 'row' : 'column';
+  const before = side === 'left' || side === 'up';
+  const container = scope.nodes.find((n) => n.name === parentOf(scope, anchor));
+  const withNode: Scope = { nodes: [...scope.nodes, node], edges: scope.edges };
+  if (
+    container?.type === SPLIT &&
+    prop(container, 'direction', 'row') === direction
+  ) {
+    return placeBeside(withNode, anchor, node.name, before, 0.5);
+  }
+  // Wrap the anchor in a new split that takes its place.
+  const split: Node = {
+    name: nextName(withNode, 'split1'),
+    type: SPLIT,
+    props: [
+      { name: 'direction', type: 'string', value: direction },
+      { name: 'sizes', type: 'json', value: [1, 1] },
+    ],
+  };
+  const edges = withNode.edges.map((e) =>
+    e.src.node === anchor ? { ...e, src: { ...e.src, node: split.name } } : e
+  );
+  const pair = before ? [node.name, anchor] : [anchor, node.name];
+  return {
+    nodes: [...withNode.nodes, split],
+    edges: [...edges, ...pair.map((child) => edge(child, split.name))],
+  };
+}
+
+// Removes `name` from its container. A split left with one child gives its
+// place to that child.
+function detach(scope: Scope, name: string): Scope {
+  const container = scope.nodes.find((n) => n.name === parentOf(scope, name));
+  const at = container ? childrenOf(scope, container.name).indexOf(name) : -1;
+  let next: Scope = {
+    nodes: scope.nodes.map((node) =>
+      node === container && node.type === SPLIT
+        ? withProp(
+            node,
+            'sizes',
+            sizesOf(scope, node).filter((_, i) => i !== at)
+          )
+        : node
+    ),
+    edges: scope.edges.filter((e) => e.src.node !== name),
+  };
+  if (container?.type !== SPLIT) return next;
+  const rest = childrenOf(next, container.name);
+  if (rest.length > 1) return next;
+  next = {
+    nodes: next.nodes.filter((n) => n.name !== container.name),
+    edges: next.edges
+      .filter((e) => e.dst.node !== container.name)
+      .map((e) =>
+        e.src.node === container.name && rest[0]
+          ? { ...e, src: { ...e.src, node: rest[0] } }
+          : e
+      )
+      .filter((e) => e.src.node !== container.name),
+  };
+  return next;
+}
+
+function subtree(scope: Scope, name: string): string[] {
+  return [
+    name,
+    ...childrenOf(scope, name).flatMap((child) => subtree(scope, child)),
+  ];
+}
+
+function firstPane(scope: Scope, name: string | undefined): string | null {
+  if (!name) return null;
+  const node = scope.nodes.find((n) => n.name === name);
+  if (!node) return null;
+  if (node.type !== SPLIT) return name;
+  return firstPane(scope, childrenOf(scope, name)[0]);
+}
+
+export function firstFocus(graph: Graph, scope: string): string | null {
+  const current = scopeAt(graph, scope);
+  const name = firstPane(current, childrenOf(current, ROOT)[0]);
+  return name ? join(scope, name) : null;
+}
+
+export type NewPane = { kind: string; context?: PaneContext; name?: string };
+
+function paneNode(scope: Scope, pane: NewPane): Node {
+  return {
+    name: nextName(scope, pane.name ?? pane.kind),
+    type: `${PANE}${pane.kind}`,
+    props: [
+      { name: 'context', type: 'json', value: (pane.context ?? {}) as Json },
+    ],
+  };
+}
+
+export function insertPane(
+  state: WorkspaceState,
+  anchor: string | null | undefined,
+  side: Side,
+  pane: NewPane
+): WorkspaceState {
+  const target = anchor ?? state.view.focus;
+  const scopePath = target ? parentScope(target) : state.view.scope;
+  const scope = scopeAt(state.graph, scopePath);
+  const node = paneNode(scope, pane);
+  let graph: Graph;
+  if (!childrenOf(scope, ROOT).length) {
+    graph = updateScope(state.graph, scopePath, (s) => ({
+      nodes: [...s.nodes, node],
+      edges: [...s.edges, edge(node.name, ROOT)],
+    }));
+  } else {
+    const name = requireNode(state.graph, target).name;
+    graph = updateScope(state.graph, scopePath, (s) =>
+      insertBeside(s, name, side, node)
+    );
+  }
+  return { graph, view: { ...state.view, focus: join(scopePath, node.name) } };
+}
+
+export function closeNode(
+  state: WorkspaceState,
+  target?: string | null
+): WorkspaceState {
+  const address = target ?? state.view.focus;
+  const node = requireNode(state.graph, address);
+  const scopePath = parentScope(address);
+  const scope = scopeAt(state.graph, scopePath);
+  const gone = new Set(subtree(scope, node.name));
+  const left = scope.nodes.filter(
+    (n) => !gone.has(n.name) && n.type !== SPLIT && n.name !== ROOT
+  );
+  if (!left.length && scopePath === '/')
+    fail('last_pane', 'The last pane cannot be closed.');
+  const graph = updateScope(state.graph, scopePath, (s) => {
+    const next = detach(s, node.name);
+    return {
+      nodes: next.nodes.filter((n) => !gone.has(n.name)),
+      edges: next.edges.filter(
+        (e) => !gone.has(e.src.node) && !gone.has(e.dst.node)
+      ),
+    };
+  });
+  const focusGone =
+    state.view.focus === address ||
+    state.view.focus?.startsWith(`${address}/`) === true;
+  const scopeGone =
+    state.view.scope === address || state.view.scope.startsWith(`${address}/`);
+  const viewScope = scopeGone ? scopePath : state.view.scope;
+  return {
+    graph,
+    view: {
+      scope: viewScope,
+      focus:
+        focusGone || scopeGone
+          ? firstFocus(graph, viewScope)
+          : state.view.focus,
+    },
+  };
+}
+
+export function movePane(
+  state: WorkspaceState,
+  target: string | null | undefined,
+  anchor: string,
+  side: Side
+): WorkspaceState {
+  const address = target ?? state.view.focus;
+  const node = requireNode(state.graph, address);
+  const other = requireNode(state.graph, anchor);
+  const scopePath = parentScope(address);
+  if (parentScope(anchor) !== scopePath)
+    fail('other_scope', 'Move works inside one group. Enter the group first.');
+  if (node.name === other.name)
+    fail('same_pane', 'A pane cannot move beside itself.');
+  const scope = scopeAt(state.graph, scopePath);
+  if (subtree(scope, node.name).includes(other.name))
+    fail('inside_itself', 'A split cannot move inside itself.');
+  const graph = updateScope(state.graph, scopePath, (s) => {
+    const detached = detach(s, node.name);
+    const without = {
+      nodes: detached.nodes.filter((n) => n !== node),
+      edges: detached.edges,
+    };
+    return insertBeside(without, other.name, side, node);
+  });
+  return { graph, view: { ...state.view, focus: address } };
+}
+
+export function resizeSplit(
+  state: WorkspaceState,
+  split: string,
+  sizes: number[]
+): WorkspaceState {
+  const node = requireNode(state.graph, split);
+  const scopePath = parentScope(split);
+  if (node.type !== SPLIT) fail('not_a_split', `${split} is not a split.`);
+  const count = childrenOf(scopeAt(state.graph, scopePath), node.name).length;
+  if (sizes.length !== count || sizes.some((size) => !(size > 0)))
+    fail('invalid_args', `${split} needs ${count} sizes above zero.`);
+  const graph = updateScope(state.graph, scopePath, (s) => ({
+    edges: s.edges,
+    nodes: s.nodes.map((n) =>
+      n.name === node.name ? withProp(n, 'sizes', sizes) : n
+    ),
+  }));
+  return { ...state, graph };
+}
+
+export function setContext(
+  state: WorkspaceState,
+  target: string | null | undefined,
+  patch: PaneContext
+): WorkspaceState {
+  const address = target ?? state.view.focus;
+  const node = requireNode(state.graph, address);
+  if (!isPane(node)) fail('not_a_pane', `${address} is not a pane.`);
+  const context = { ...contextOf(node), ...patch } as Json;
+  const graph = updateScope(state.graph, parentScope(address), (s) => ({
+    edges: s.edges,
+    nodes: s.nodes.map((n) =>
+      n.name === node.name ? withProp(n, 'context', context) : n
+    ),
+  }));
+  return { ...state, graph };
+}
+
+// Moves a pane or a split, with everything under it, into a new group.
+export function groupNode(
+  state: WorkspaceState,
+  target: string | null | undefined,
+  name?: string
+): WorkspaceState {
+  const address = target ?? state.view.focus;
+  const node = requireNode(state.graph, address);
+  const scopePath = parentScope(address);
+  const scope = scopeAt(state.graph, scopePath);
+  const inside = new Set(subtree(scope, node.name));
+  const group: Node = {
+    name: nextName(scope, name ?? 'group'),
+    type: GROUP,
+    nodes: [rootNode(), ...scope.nodes.filter((n) => inside.has(n.name))],
+    edges: [
+      ...scope.edges.filter(
+        (e) => inside.has(e.src.node) && inside.has(e.dst.node)
+      ),
+      edge(node.name, ROOT),
+    ],
+  };
+  const graph = updateScope(state.graph, scopePath, (s) => ({
+    nodes: [...s.nodes.filter((n) => !inside.has(n.name)), group],
+    edges: s.edges
+      .filter((e) => !(inside.has(e.src.node) && inside.has(e.dst.node)))
+      .map((e) =>
+        e.src.node === node.name
+          ? { ...e, src: { ...e.src, node: group.name } }
+          : e
+      ),
+  }));
+  return { graph, view: { ...state.view, focus: join(scopePath, group.name) } };
+}
+
+export function enter(
+  state: WorkspaceState,
+  target?: string | null
+): WorkspaceState {
+  const address = target ?? state.view.focus;
+  const node = requireNode(state.graph, address);
+  if (node.type !== GROUP)
+    fail(
+      'not_a_group',
+      `${address} is not a group. Only a group can be entered.`
+    );
+  return {
+    ...state,
+    view: { scope: address, focus: firstFocus(state.graph, address) },
+  };
+}
+
+export function up(state: WorkspaceState): WorkspaceState {
+  if (state.view.scope === '/')
+    fail('at_root', 'Already at the top of the workspace.');
+  return {
+    ...state,
+    view: { scope: parentScope(state.view.scope), focus: state.view.scope },
+  };
+}
+
+export function focus(state: WorkspaceState, target: string): WorkspaceState {
+  const order = focusOrder(state.graph, state.view.scope);
+  if (target === 'next' || target === 'prev') {
+    if (!order.length) fail('no_target', 'There is nothing to focus.');
+    const at = order.indexOf(state.view.focus ?? '');
+    const step = target === 'next' ? 1 : -1;
+    return {
+      ...state,
+      view: {
+        ...state.view,
+        focus: order[(at + step + order.length) % order.length],
+      },
+    };
+  }
+  requireNode(state.graph, target);
+  return { ...state, view: { scope: parentScope(target), focus: target } };
+}
+
+export function layoutOf(graph: Graph, scopePath: string): LayoutNode | null {
+  const scope = scopeAt(graph, scopePath);
+  function build(name: string): LayoutNode {
+    const node = scope.nodes.find((n) => n.name === name);
+    const address = join(scopePath, name);
+    if (node.type === SPLIT)
+      return {
+        type: 'split',
+        address,
+        name,
+        direction: prop<Direction>(node, 'direction', 'row'),
+        sizes: sizesOf(scope, node),
+        children: childrenOf(scope, name).map(build),
+      };
+    if (node.type === GROUP)
+      return { type: 'group', address, name, panes: countPanes(node) };
+    return {
+      type: 'pane',
+      address,
+      name,
+      kind: paneKind(node),
+      context: contextOf(node),
+    };
+  }
+  const top = childrenOf(scope, ROOT)[0];
+  return top ? build(top) : null;
+}
+
+function countPanes(node: Node): number {
+  return (node.nodes ?? []).reduce(
+    (sum, child) =>
+      sum + (isPane(child) ? 1 : child.type === GROUP ? countPanes(child) : 0),
+    0
+  );
+}
+
+function focusOrder(graph: Graph, scopePath: string): string[] {
+  const out: string[] = [];
+  (function walk(node: LayoutNode | null) {
+    if (!node) return;
+    if (node.type === 'split') node.children.forEach(walk);
+    else out.push(node.address);
+  })(layoutOf(graph, scopePath));
+  return out;
+}
+
+export type PaneEntry = {
+  address: string;
+  name: string;
+  kind: string;
+  context: PaneContext;
+};
+
+// Every pane in the workspace, in every group.
+export function allPanes(graph: Graph): PaneEntry[] {
+  const out: PaneEntry[] = [];
+  (function walk(scope: Scope, path: string) {
+    for (const node of scope.nodes) {
+      const address = join(path, node.name);
+      if (isPane(node))
+        out.push({
+          address,
+          name: node.name,
+          kind: paneKind(node),
+          context: contextOf(node),
+        });
+      else if (node.type === GROUP)
+        walk({ nodes: node.nodes ?? [], edges: node.edges ?? [] }, address);
+    }
+  })(graph, '/');
+  return out;
+}
+
+export function outline(graph: Graph, scopePath = '/'): string[] {
+  const lines: string[] = [];
+  (function walk(node: LayoutNode | null, depth: number) {
+    if (!node) return;
+    const pad = '  '.repeat(depth);
+    if (node.type === 'split') {
+      lines.push(
+        `${pad}${node.name}/  ${node.direction} ${node.sizes.map((s) => +s.toFixed(2)).join(':')}`
+      );
+      node.children.forEach((child) => walk(child, depth + 1));
+    } else if (node.type === 'group') {
+      lines.push(`${pad}${node.name}/  group, ${node.panes} panes`);
+    } else {
+      const { cwd, resource, renderer } = node.context;
+      const detail = [
+        resource && `${resource.kind}:${resource.id}`,
+        cwd && `cwd=${cwd}`,
+        renderer,
+      ]
+        .filter(Boolean)
+        .join('  ');
+      lines.push(
+        `${pad}${node.name}  ${node.kind}${detail ? `  ${detail}` : ''}`
+      );
+    }
+  })(layoutOf(graph, scopePath), 0);
+  return lines;
+}

@@ -1,0 +1,195 @@
+import {
+  type Command,
+  type CommandContext,
+  type CommandRegistry,
+  coreCommands,
+  createRegistry,
+  type Executed,
+  execute,
+} from './commands.ts';
+import { ideCommands } from './ide-commands.ts';
+import { layoutCommand } from './layouts.ts';
+import { emptyState, WorkspaceError, type WorkspaceState } from './model.ts';
+import { help, parseLine } from './parse.ts';
+
+// Where a saved workspace goes. The store only sees names and JSON text, so a
+// browser store, a file or the database can sit behind it.
+export type WorkspacePersistence = {
+  save(name: string, json: string): void;
+  load(name: string): string | null;
+  list(): string[];
+};
+
+export function memoryPersistence(): WorkspacePersistence {
+  const saved = new Map<string, string>();
+  return {
+    save: (name, json) => void saved.set(name, json),
+    load: (name) => saved.get(name) ?? null,
+    list: () => [...saved.keys()],
+  };
+}
+
+export type LogEntry = { command: Command; ok: boolean; source: string };
+export type Result = Executed;
+
+export type WorkspaceStore = {
+  registry: CommandRegistry;
+  getSnapshot(): WorkspaceState;
+  subscribe(listener: () => void): () => void;
+  dispatch(
+    command: Command,
+    options?: { focus?: string; source?: string }
+  ): Result;
+  runLine(line: string, options?: { focus?: string; source?: string }): Result;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  log(): readonly LogEntry[];
+  saved(): string[];
+};
+
+const helpCommand = {
+  name: 'help',
+  summary: 'List the commands, or explain one.',
+  positional: ['command'],
+  mutates: false,
+  args: { properties: { command: { type: 'string' as const } } },
+  run: (
+    state: WorkspaceState,
+    args: Record<string, any>,
+    ctx: CommandContext
+  ) => ({
+    state,
+    output: help(ctx.registry, args.command),
+  }),
+};
+
+export function createRegistryWithPlugins(): CommandRegistry {
+  return createRegistry([...coreCommands, layoutCommand, helpCommand], {
+    ide: ideCommands,
+  });
+}
+
+export function createWorkspaceStore(
+  options: {
+    persistence?: WorkspacePersistence;
+    registry?: CommandRegistry;
+    initial?: WorkspaceState;
+  } = {}
+): WorkspaceStore {
+  const registry = options.registry ?? createRegistryWithPlugins();
+  const persistence = options.persistence ?? memoryPersistence();
+  let state = options.initial ?? emptyState();
+  let undo: WorkspaceState[] = [];
+  let redo: WorkspaceState[] = [];
+  let log: LogEntry[] = [];
+  const listeners = new Set<() => void>();
+
+  const ctx: CommandContext = {
+    registry,
+    run(current, line) {
+      const parsed = parseLine(line, current, registry);
+      if (parsed.ok === false)
+        throw new WorkspaceError(parsed.error.code, parsed.error.message);
+      const result = execute(current, parsed.command, ctx);
+      if (result.ok === false)
+        throw new WorkspaceError(
+          result.error.code,
+          `${line}: ${result.error.message}`
+        );
+      return result.state;
+    },
+  };
+
+  function commit(next: WorkspaceState) {
+    if (next === state) return;
+    state = next;
+    listeners.forEach((listener) => listener());
+  }
+
+  function effect(kind: string, command: Command): Result {
+    const name = (command.args?.name as string) ?? 'default';
+    if (kind === 'undo' || kind === 'redo') {
+      const from = kind === 'undo' ? undo : redo;
+      const to = kind === 'undo' ? redo : undo;
+      const previous = from.pop();
+      if (!previous)
+        return {
+          ok: false,
+          state,
+          error: { code: 'empty_history', message: `Nothing to ${kind}.` },
+        };
+      to.push(state);
+      commit(previous);
+      return { ok: true, state };
+    }
+    if (kind === 'save') {
+      persistence.save(name, JSON.stringify(state));
+      return { ok: true, state, output: `Saved "${name}".` };
+    }
+    const json = persistence.load(name);
+    if (!json)
+      return {
+        ok: false,
+        state,
+        error: { code: 'not_found', message: `No saved workspace "${name}".` },
+      };
+    undo.push(state);
+    redo = [];
+    commit(JSON.parse(json) as WorkspaceState);
+    return { ok: true, state, output: `Loaded "${name}".` };
+  }
+
+  function dispatch(
+    command: Command,
+    opts: { focus?: string; source?: string } = {}
+  ): Result {
+    const spec = registry.get(command.name);
+    // A command typed in a pane acts on that pane unless it names a target.
+    const before = opts.focus
+      ? { ...state, view: { ...state.view, focus: opts.focus } }
+      : state;
+    let result = execute(before, command, ctx);
+    if (result.ok && spec?.effect) result = effect(spec.effect, command);
+    else if (result.ok && spec?.mutates && result.state !== before) {
+      // Focus and navigation alone are not worth an undo step.
+      if (result.state.graph !== state.graph) {
+        undo.push(state);
+        redo = [];
+      }
+      commit(result.state);
+    }
+    log = [
+      ...log,
+      {
+        command: { name: spec?.name ?? command.name, args: command.args ?? {} },
+        ok: result.ok,
+        source: opts.source ?? 'api',
+      },
+    ].slice(-200);
+    if (result.ok === false || !spec?.mutates)
+      listeners.forEach((listener) => listener());
+    return result;
+  }
+
+  return {
+    registry,
+    getSnapshot: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    dispatch,
+    runLine(line, opts = {}) {
+      const view = opts.focus
+        ? { ...state.view, focus: opts.focus }
+        : state.view;
+      const parsed = parseLine(line, { ...state, view }, registry);
+      if (parsed.ok === false) return { ok: false, state, error: parsed.error };
+      return dispatch(parsed.command, { source: 'terminal', ...opts });
+    },
+    canUndo: () => undo.length > 0,
+    canRedo: () => redo.length > 0,
+    log: () => log,
+    saved: () => persistence.list(),
+  };
+}
