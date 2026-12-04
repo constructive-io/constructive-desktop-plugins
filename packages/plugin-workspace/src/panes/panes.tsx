@@ -1,0 +1,381 @@
+import {
+  ChevronRight,
+  FileCode,
+  Folder,
+  FolderTree,
+  GitCompare,
+  Globe,
+  ListTree,
+  MessageSquare,
+  ScrollText,
+  TerminalSquare,
+} from 'lucide-react';
+import {
+  type ComponentType,
+  type ReactNode,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+
+import { listDir, readFile } from '../fs.ts';
+import { keyOf } from '../keys.ts';
+import { allPanes, outline, type PaneEntry } from '../model.ts';
+import type { WorkspaceStore } from '../store.ts';
+import { Console } from './console.tsx';
+
+export type PaneProps = { store: WorkspaceStore; pane: PaneEntry };
+export type PaneDefinition = {
+  title: string;
+  icon: ComponentType<{ className?: string }>;
+  Visual: ComponentType<PaneProps>;
+  // What the terminal renderer prints for the same pane.
+  text(props: PaneProps): string;
+};
+
+const CHANGES = [
+  { status: 'M', path: '/workspace/apps/web/src/orders.tsx' },
+  { status: 'A', path: '/workspace/apps/web/src/routes.tsx' },
+  { status: 'M', path: '/workspace/packages/db/schema.sql' },
+];
+
+const changesIn = (cwd = '/workspace') =>
+  CHANGES.filter((change) => change.path.startsWith(cwd));
+const relative = (path: string, cwd = '/workspace') =>
+  path.slice(cwd.length + 1) || path;
+
+function Row({
+  onClick,
+  children,
+}: {
+  onClick?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left text-xs hover:bg-muted"
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Tree({
+  path,
+  depth,
+  open,
+}: {
+  path: string;
+  depth: number;
+  open(path: string): void;
+}) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  return (
+    <>
+      {listDir(path).map((entry) => (
+        <div key={entry.path} style={{ paddingLeft: depth * 12 }}>
+          <Row
+            onClick={() =>
+              entry.dir
+                ? setExpanded((all) => ({
+                    ...all,
+                    [entry.path]: !all[entry.path],
+                  }))
+                : open(entry.path)
+            }
+          >
+            {entry.dir ? (
+              <ChevronRight
+                className={`size-3 ${expanded[entry.path] ? 'rotate-90' : ''}`}
+              />
+            ) : (
+              <FileCode className="size-3 text-muted-foreground" />
+            )}
+            {entry.name}
+          </Row>
+          {entry.dir && expanded[entry.path] && (
+            <Tree path={entry.path} depth={1} open={open} />
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Explorer({ store, pane }: PaneProps) {
+  const cwd = pane.context.cwd ?? '/workspace';
+  const act = (name: string, path: string) =>
+    store.dispatch(
+      { name, args: { path } },
+      { focus: pane.address, source: 'click' }
+    );
+  return (
+    <div className="min-h-0 flex-1 overflow-auto p-1.5">
+      {cwd !== '/' && (
+        <Row onClick={() => act('ide.cd', '..')}>
+          <Folder className="size-3 text-muted-foreground" />
+          ..
+        </Row>
+      )}
+      <Tree
+        key={cwd}
+        path={cwd}
+        depth={0}
+        open={(path) => act('ide.open', path)}
+      />
+    </div>
+  );
+}
+
+// Unsaved text, one buffer per file, shared by every view of that file.
+// A pane with no file keeps its own buffer.
+const drafts = new Map<string, string>();
+const watchers = new Set<() => void>();
+const watch = (notify: () => void) => {
+  watchers.add(notify);
+  return () => {
+    watchers.delete(notify);
+  };
+};
+const bufferOf = (pane: PaneEntry) => pane.context.resource?.id ?? pane.id;
+const textOf = (pane: PaneEntry) =>
+  drafts.get(bufferOf(pane)) ??
+  readFile(pane.context.resource?.id ?? '') ??
+  `// ${pane.context.resource?.id ?? 'No file'}\n`;
+
+function Editor({ pane }: PaneProps) {
+  const text = useSyncExternalStore(watch, () => textOf(pane));
+  return (
+    <textarea
+      aria-label={`Editor for ${pane.context.resource?.id ?? ''}`}
+      className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-xs leading-5 outline-none"
+      spellCheck={false}
+      value={text}
+      onChange={(event) => {
+        drafts.set(bufferOf(pane), event.target.value);
+        watchers.forEach((notify) => notify());
+      }}
+    />
+  );
+}
+
+function Preview({ pane }: PaneProps) {
+  const url = pane.context.resource?.id ?? 'http://localhost:3000';
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b border-border bg-muted px-2 py-1 font-mono text-xs">
+        {url}
+      </div>
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-background p-4 text-center">
+        <h2 className="text-lg font-semibold">Acme</h2>
+        <p className="text-xs text-muted-foreground">Stand-in page for {url}</p>
+      </div>
+    </div>
+  );
+}
+
+function Chat() {
+  const [messages, setMessages] = useState([
+    {
+      from: 'agent',
+      text: 'I added a limit to the orders list. Want the diff side by side?',
+    },
+  ]);
+  const [draft, setDraft] = useState('');
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 space-y-2 overflow-auto p-2 text-xs">
+        {messages.map((message, index) => (
+          <p
+            key={index}
+            className={`max-w-[85%] rounded-lg px-2 py-1 ${message.from === 'you' ? 'ml-auto bg-primary text-primary-foreground' : 'bg-muted'}`}
+          >
+            {message.text}
+          </p>
+        ))}
+      </div>
+      <input
+        aria-label="Message"
+        className="m-2 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
+        placeholder="Message the agent"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (keyOf(event) !== 'enter' || !draft.trim()) return;
+          setMessages((all) => [...all, { from: 'you', text: draft }]);
+          setDraft('');
+        }}
+      />
+    </div>
+  );
+}
+
+function Changes({ store, pane }: PaneProps) {
+  const cwd = pane.context.cwd ?? '/workspace';
+  const changes = changesIn(cwd);
+  return (
+    <div className="min-h-0 flex-1 overflow-auto p-1.5">
+      {changes.length === 0 && (
+        <p className="p-2 text-xs text-muted-foreground">
+          No changes in {cwd}.
+        </p>
+      )}
+      {changes.map((change) => (
+        <Row
+          key={change.path}
+          onClick={() =>
+            store.dispatch(
+              { name: 'ide.open', args: { path: change.path } },
+              { focus: pane.address, source: 'click' }
+            )
+          }
+        >
+          <span className="w-3 font-mono text-primary">{change.status}</span>
+          {relative(change.path, cwd)}
+        </Row>
+      ))}
+    </div>
+  );
+}
+
+const logText = (store: WorkspaceStore) =>
+  store
+    .log()
+    .map(
+      (entry) =>
+        `${entry.ok ? ' ' : '!'} ${entry.source.padEnd(8)} ${JSON.stringify(entry.command)}`
+    )
+    .join('\n');
+
+function Log({ store }: PaneProps) {
+  return (
+    <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-2 font-mono text-[11px] leading-4 text-muted-foreground">
+      {logText(store) || 'Commands appear here as JSON.'}
+    </pre>
+  );
+}
+
+function Outline({ store }: PaneProps) {
+  const state = store.getSnapshot();
+  return (
+    <div className="min-h-0 flex-1 overflow-auto p-1.5">
+      {allPanes(state.graph).map((entry) => (
+        <Row
+          key={entry.address}
+          onClick={() =>
+            store.dispatch(
+              { name: 'pane.focus', args: { target: entry.address } },
+              { source: 'click' }
+            )
+          }
+        >
+          <span
+            className={`font-mono ${state.view.focus === entry.address ? 'text-primary' : ''}`}
+          >
+            {entry.address}
+          </span>
+          <span className="text-muted-foreground">{entry.kind}</span>
+        </Row>
+      ))}
+    </div>
+  );
+}
+
+function Terminal({ store, pane }: PaneProps) {
+  return (
+    <Console
+      store={store}
+      pane={pane}
+      intro={'Type "help". Tab completes. Each pane has its own folder.'}
+    />
+  );
+}
+
+export const PANES: Record<string, PaneDefinition> = {
+  explorer: {
+    title: 'Explorer',
+    icon: FolderTree,
+    Visual: Explorer,
+    text: ({ pane }) =>
+      listDir(pane.context.cwd ?? '/workspace')
+        .map((entry) => (entry.dir ? `${entry.name}/` : entry.name))
+        .join('\n'),
+  },
+  editor: {
+    title: 'Editor',
+    icon: FileCode,
+    Visual: Editor,
+    text: ({ pane }) =>
+      textOf(pane)
+        .trimEnd()
+        .split('\n')
+        .map((line, index) => `${String(index + 1).padStart(3)}  ${line}`)
+        .join('\n'),
+  },
+  terminal: {
+    title: 'Terminal',
+    icon: TerminalSquare,
+    Visual: Terminal,
+    text: () => '',
+  },
+  preview: {
+    title: 'Preview',
+    icon: Globe,
+    Visual: Preview,
+    text: ({ pane }) =>
+      `GET ${pane.context.resource?.id ?? 'http://localhost:3000'}\n200 OK  text/html`,
+  },
+  chat: {
+    title: 'Chat',
+    icon: MessageSquare,
+    Visual: Chat,
+    text: () => 'agent: I added a limit to the orders list.',
+  },
+  changes: {
+    title: 'Changes',
+    icon: GitCompare,
+    Visual: Changes,
+    text: ({ pane }) =>
+      changesIn(pane.context.cwd)
+        .map(
+          (change) =>
+            `${change.status}  ${relative(change.path, pane.context.cwd)}`
+        )
+        .join('\n') || 'nothing to commit',
+  },
+  log: {
+    title: 'Command log',
+    icon: ScrollText,
+    Visual: Log,
+    text: ({ store }) => logText(store),
+  },
+  outline: {
+    title: 'Outline',
+    icon: ListTree,
+    Visual: Outline,
+    text: ({ store }) => outline(store.getSnapshot().graph, '/').join('\n'),
+  },
+};
+
+export function PaneBody(props: PaneProps) {
+  const definition = PANES[props.pane.kind];
+  if (!definition)
+    return (
+      <p className="p-3 text-xs text-muted-foreground">
+        No pane is registered for "{props.pane.kind}".
+      </p>
+    );
+  if (
+    props.pane.context.renderer === 'terminal' &&
+    props.pane.kind !== 'terminal'
+  )
+    return (
+      <Console
+        store={props.store}
+        pane={props.pane}
+        intro={definition.text(props)}
+      />
+    );
+  return <definition.Visual {...props} />;
+}

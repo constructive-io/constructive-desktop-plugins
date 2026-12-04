@@ -11,10 +11,11 @@ minimumReleaseAge: 2880
 blockExoticSubdeps: true
 allowBuilds:
   "@parcel/watcher": false
+  esbuild: false
   nx: false
   unrs-resolver: false
 
-# Exempt from the wait: 6 scope glob(s), 32 first-party package(s).
+# Exempt from the wait: 6 scope glob(s), 33 first-party package(s).
 # First-party membership comes from the inventory and the names claimed in pnpm-policy.yaml.
 minimumReleaseAgeExclude:
   - "@constructive-db/*"
@@ -26,6 +27,7 @@ minimumReleaseAgeExclude:
   - 12factor-env
   - "@agentic-kit/metering"
   - "@fbp/evaluator"
+  - "@fbp/spec"
   - "@fbp/types"
   - gql-ast
   - graphile-bucket-provisioner-plugin

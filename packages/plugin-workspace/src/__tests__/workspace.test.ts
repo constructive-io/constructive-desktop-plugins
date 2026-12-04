@@ -1,0 +1,416 @@
+import { validateGraph } from '@fbp/evaluator';
+import { getNode } from '@fbp/spec';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { coreCommands, createRegistry } from '../commands.ts';
+import { LAYOUTS } from '../layouts.ts';
+import { keyOf, keysOf } from '../keys.ts';
+import { allPanes, emptyState, layoutOf, outline } from '../model.ts';
+import { complete, help, parseLine } from '../parse.ts';
+import {
+  createRegistryWithPlugins,
+  createWorkspaceStore,
+  memoryPersistence,
+} from '../store.ts';
+
+function workspace(lines: string[] = []) {
+  const store = createWorkspaceStore();
+  for (const line of lines) {
+    const result = store.runLine(line);
+    assert.equal(
+      result.ok,
+      true,
+      `${line}: ${result.ok === false && result.error.message}`
+    );
+  }
+  return store;
+}
+
+const order = (store: ReturnType<typeof workspace>) => {
+  const layout = layoutOf(store.getSnapshot().graph, '/');
+  return layout?.type === 'split'
+    ? layout.children.map((child) => child.name)
+    : [layout?.name];
+};
+
+test('insert left and right place the pane on that side of the anchor', () => {
+  const store = workspace([
+    'insert right editor --name a',
+    'insert right editor --name b',
+  ]);
+  store.runLine('insert left terminal --anchor /b --name c');
+  assert.deepEqual(order(store), ['a', 'c', 'b']);
+  store.runLine('insert right terminal --anchor /a --name d');
+  assert.deepEqual(order(store), ['a', 'd', 'c', 'b']);
+});
+
+test('split column nests a column inside a row, and close gives the space back', () => {
+  const store = workspace([
+    'insert right editor --name a',
+    'split row editor --name b',
+    'split column terminal --name t',
+  ]);
+  assert.deepEqual(outline(store.getSnapshot().graph), [
+    'split1/  row 1:1',
+    '  a  editor',
+    '  split2/  column 1:1',
+    '    b  editor',
+    '    t  terminal',
+  ]);
+  store.runLine('close /t');
+  assert.deepEqual(order(store), ['a', 'b']);
+  assert.equal(store.runLine('close /a').ok, true);
+  const last = store.runLine('close /b');
+  assert.equal(last.ok === false && last.error.code, 'last_pane');
+});
+
+test('a typed line, a JSON line and a dispatched command are the same command', () => {
+  const state = emptyState();
+  const registry = createRegistryWithPlugins();
+  const typed = parseLine(
+    'insert-pane left terminal --cwd "/workspace/apps/web"',
+    state,
+    registry
+  );
+  const json = parseLine(
+    '{"name":"pane.insert","args":{"side":"left","kind":"terminal","cwd":"/workspace/apps/web"}}',
+    state,
+    registry
+  );
+  assert.deepEqual(typed, json);
+  assert.deepEqual(typed, {
+    ok: true,
+    command: {
+      name: 'pane.insert',
+      args: { side: 'left', kind: 'terminal', cwd: '/workspace/apps/web' },
+    },
+  });
+});
+
+test('bad input changes nothing and says why', () => {
+  const store = workspace(['insert right editor --name a']);
+  const before = store.getSnapshot();
+  const wrongSide = store.dispatch({
+    name: 'pane.insert',
+    args: { side: 'diagonal' },
+  });
+  assert.equal(wrongSide.ok === false && wrongSide.error.code, 'invalid_args');
+  const unknown = store.runLine('splt row');
+  assert.equal(unknown.ok === false && unknown.error.code, 'unknown_command');
+  assert.match(unknown.ok === false ? unknown.error.message : '', /split/);
+  assert.equal(store.runLine('close /nope').ok, false);
+  assert.equal(store.getSnapshot(), before);
+});
+
+test('each pane keeps its own folder', () => {
+  const store = workspace(['layout grid']);
+  store.runLine('cd src', { focus: '/web' });
+  store.runLine('cd ..', { focus: '/db' });
+  const cwd = Object.fromEntries(
+    allPanes(store.getSnapshot().graph).map((p) => [p.name, p.context.cwd])
+  );
+  assert.deepEqual(cwd, {
+    main: '/workspace',
+    web: '/workspace/apps/web/src',
+    db: '/workspace/packages',
+    api: '/workspace/apps/api',
+  });
+  const listed = store.runLine('ls', { focus: '/web' });
+  assert.equal(listed.ok && listed.output, 'app.tsx\norders.tsx\nroutes.tsx');
+  assert.equal(store.runLine('cd nowhere', { focus: '/web' }).ok, false);
+});
+
+test('enter goes into a group and up comes back to it', () => {
+  const store = workspace(['layout debug']);
+  assert.equal(store.runLine('enter /servers').ok, true);
+  assert.deepEqual(store.getSnapshot().view, {
+    scope: '/servers',
+    focus: '/servers/api',
+  });
+  assert.deepEqual(outline(store.getSnapshot().graph, '/servers'), [
+    'split2/  row 1:0.5:0.5',
+    '  api  terminal  cwd=/workspace/apps/api',
+    '  web  terminal  cwd=/workspace/apps/web',
+    '  db  terminal  cwd=/workspace/packages/db',
+  ]);
+  store.runLine('up');
+  assert.deepEqual(store.getSnapshot().view, { scope: '/', focus: '/servers' });
+  const leafEnter = store.runLine('enter /server-ts');
+  assert.equal(leafEnter.ok === false && leafEnter.error.code, 'not_a_group');
+});
+
+test('undo walks back every change and redo replays it', () => {
+  const store = workspace(['layout ide']);
+  const start = store.getSnapshot().graph;
+  store.runLine('split column terminal');
+  store.runLine('move left /explorer');
+  store.runLine('renderer terminal');
+  const end = store.getSnapshot().graph;
+  for (let i = 0; i < 3; i += 1) assert.equal(store.runLine('undo').ok, true);
+  assert.deepEqual(store.getSnapshot().graph, start);
+  for (let i = 0; i < 3; i += 1) assert.equal(store.runLine('redo').ok, true);
+  assert.deepEqual(store.getSnapshot().graph, end);
+  store.runLine('undo');
+  store.runLine('close');
+  assert.equal(store.canRedo(), false);
+});
+
+test('a saved workspace loads back to the same panes after a JSON round trip', () => {
+  const persistence = memoryPersistence();
+  const first = createWorkspaceStore({ persistence });
+  first.runLine('layout debug');
+  first.runLine('cd src', { focus: '/server-ts' });
+  first.runLine('save mine');
+  const second = createWorkspaceStore({ persistence });
+  assert.equal(second.runLine('load mine').ok, true);
+  assert.deepEqual(
+    second.getSnapshot(),
+    JSON.parse(JSON.stringify(first.getSnapshot()))
+  );
+  assert.deepEqual(second.saved(), ['mine']);
+});
+
+test('every layout script builds, with unique pane addresses', () => {
+  for (const name of Object.keys(LAYOUTS)) {
+    const store = createWorkspaceStore();
+    const result = store.runLine(`layout ${name}`);
+    assert.equal(
+      result.ok,
+      true,
+      `${name}: ${result.ok === false && result.error.message}`
+    );
+    const addresses = allPanes(store.getSnapshot().graph).map(
+      (pane) => pane.address
+    );
+    assert.equal(new Set(addresses).size, addresses.length);
+    assert.ok(addresses.length >= 1);
+  }
+});
+
+test('completion and help come from the command declarations', () => {
+  const store = workspace(['layout grid']);
+  const state = store.getSnapshot();
+  const values = (line: string) =>
+    complete(line, state, store.registry).map((s) => s.value);
+  assert.deepEqual(values('ins'), ['insert-pane', 'insert']);
+  assert.deepEqual(values('insert '), ['left', 'right', 'up', 'down']);
+  assert.ok(values('insert left t').includes('terminal'));
+  assert.ok(values('close ').includes('web'));
+  assert.deepEqual(values('layout '), Object.keys(LAYOUTS));
+  assert.ok(values('split --').includes('--cwd'));
+  assert.match(help(store.registry), /ide:\n {2}ls /);
+  assert.match(
+    help(store.registry, 'split'),
+    /usage: split <direction> <kind>/
+  );
+});
+
+test('a plugin may only register commands under its own name', () => {
+  const stray = {
+    name: 'pane.steal',
+    summary: '',
+    mutates: false,
+    args: { properties: {} },
+  };
+  assert.throws(
+    () => createRegistry(coreCommands, { ide: [stray] }),
+    /ide\.\*/
+  );
+  const clash = {
+    name: 'ide.split',
+    aliases: ['split'],
+    summary: '',
+    mutates: false,
+    args: { properties: {} },
+  };
+  assert.throws(
+    () => createRegistry(coreCommands, { ide: [clash] }),
+    /registered twice/
+  );
+});
+
+test('moving a pane beside its own two-pane split keeps the pane', () => {
+  const store = workspace([
+    'insert right editor --name a',
+    'insert right editor --name b',
+    'focus /b',
+    'split column terminal --name c',
+  ]);
+  assert.equal(store.runLine('move left /split2 --target /c').ok, true);
+  assert.deepEqual(order(store), ['a', 'c', 'b']);
+});
+
+test('closing or grouping a split keeps the view on something that exists', () => {
+  const closing = workspace([
+    'insert right editor --name a',
+    'insert right editor --name b',
+    'split column terminal --name c',
+    'group /c --name g',
+    'enter /g',
+  ]);
+  // /split2 holds b and the group the view is inside.
+  assert.equal(closing.runLine('close /split2').ok, true);
+  assert.deepEqual(closing.getSnapshot().view, { scope: '/', focus: '/a' });
+
+  const grouping = workspace(['layout debug', 'enter /servers']);
+  const ids = allPanes(grouping.getSnapshot().graph).map((p) => p.id);
+  assert.equal(grouping.runLine('group /split1 --name outer').ok, true);
+  assert.deepEqual(grouping.getSnapshot().view, {
+    scope: '/outer/servers',
+    focus: '/outer/servers/api',
+  });
+  // A pane keeps its id when grouping changes its address.
+  assert.deepEqual(
+    allPanes(grouping.getSnapshot().graph)
+      .map((p) => p.id)
+      .sort(),
+    [...ids].sort()
+  );
+});
+
+test('a pane name cannot contain a slash', () => {
+  const store = workspace(['layout debug']);
+  const before = store.getSnapshot();
+  const result = store.runLine('insert right editor --name servers/api');
+  assert.equal(result.ok === false && result.error.code, 'invalid_args');
+  assert.equal(store.getSnapshot(), before);
+});
+
+test('open does not focus a pane in a group that is not on screen', () => {
+  const store = workspace([
+    'open /workspace/README.md',
+    'group /README-md --name docs',
+    'insert right terminal --name t',
+  ]);
+  assert.equal(store.runLine('open /workspace/README.md').ok, true);
+  const { view } = store.getSnapshot();
+  assert.equal(view.scope, '/');
+  assert.equal(view.focus, '/README-md');
+});
+
+test('the backtick command opens a bottom terminal in the focused folder and closes it', () => {
+  const store = workspace(['layout grid', 'focus /api']);
+  store.runLine(keysOf(store.getSnapshot().graph)['`']);
+  const layout = layoutOf(store.getSnapshot().graph, '/');
+  assert.equal(layout?.type === 'split' && layout.direction, 'column');
+  assert.equal(
+    layout?.type === 'split' && layout.children.at(-1)?.name,
+    'panel'
+  );
+  const panel = allPanes(store.getSnapshot().graph).find(
+    (p) => p.name === 'panel'
+  );
+  assert.equal(panel?.context.cwd, '/workspace/apps/api');
+  store.runLine('toggle-terminal');
+  assert.equal(
+    allPanes(store.getSnapshot().graph).some((p) => p.name === 'panel'),
+    false
+  );
+});
+
+test('the terminal toggle leaves a pane the user named panel alone', () => {
+  const store = workspace([
+    'insert right editor --name panel',
+    'insert right editor --name b',
+  ]);
+  const names = () => allPanes(store.getSnapshot().graph).map((p) => p.name);
+  store.runLine('toggle-terminal');
+  assert.deepEqual(names().sort(), ['b', 'panel', 'panel1']);
+  // Focus the split that closing the terminal removes.
+  assert.equal(store.runLine(`focus /${order(store)[0]}`).ok, true);
+  store.runLine('toggle-terminal');
+  assert.deepEqual(names().sort(), ['b', 'panel']);
+  assert.equal(store.runLine('split column terminal').ok, true);
+});
+
+test('set changes one prop of a split or a pane', () => {
+  const store = workspace([
+    'insert right editor --name a',
+    'insert right terminal --name b',
+  ]);
+  const sizes = () => {
+    const root = layoutOf(store.getSnapshot().graph, '/');
+    return root?.type === 'split' ? root.sizes : null;
+  };
+  assert.equal(store.runLine('set sizes 1,3 --target /split1').ok, true);
+  assert.deepEqual(sizes(), [1, 3]);
+  const dragged = store.dispatch({
+    name: 'node.set',
+    args: { target: '/split1', prop: 'sizes', value: [2.5, 1] },
+  });
+  assert.equal(dragged.ok, true);
+  assert.deepEqual(sizes(), [2.5, 1]);
+  store.runLine('undo');
+  assert.deepEqual(sizes(), [1, 3]);
+  assert.equal(
+    store.runLine('set cwd /workspace/apps/api --target /b').ok,
+    true
+  );
+  assert.equal(
+    allPanes(store.getSnapshot().graph).find((p) => p.name === 'b')?.context
+      .cwd,
+    '/workspace/apps/api'
+  );
+  assert.equal(store.runLine('set title 2026 --target /b').ok, true);
+  assert.equal(store.runLine('set sizes "1, 3" --target /split1').ok, true);
+  assert.equal(store.runLine('set renderer termnal --target /b').ok, false);
+  assert.equal(store.runLine('set sizes 1 --target /split1').ok, false);
+  assert.equal(
+    store.runLine('set sizes Infinity,1 --target /split1').ok,
+    false
+  );
+  assert.equal(store.runLine('set color red --target /b').ok, false);
+});
+
+test('keys are workspace state: bind, undo, save and load', () => {
+  const store = workspace(['layout zen']);
+  const press = {
+    metaKey: false,
+    ctrlKey: true,
+    altKey: false,
+    shiftKey: false,
+  };
+  assert.equal(keyOf({ ...press, key: 'j' }), 'mod+j');
+  assert.equal(
+    keyOf({ ...press, ctrlKey: false, shiftKey: true, key: ':' }),
+    ':'
+  );
+  assert.equal(store.runLine('bind Ctrl+J "split column terminal"').ok, true);
+  assert.equal(
+    keysOf(store.getSnapshot().graph)['mod+j'],
+    'split column terminal'
+  );
+  assert.equal(store.runLine('unbind u').ok, true);
+  assert.equal(keysOf(store.getSnapshot().graph).u, undefined);
+  const bad = store.runLine('bind mod+k nonsense');
+  assert.equal(bad.ok === false && bad.error.code, 'unknown_command');
+  store.runLine('save keyed');
+  store.runLine('undo');
+  assert.equal(keysOf(store.getSnapshot().graph).u, 'up');
+  store.runLine('layout grid');
+  assert.equal(
+    keysOf(store.getSnapshot().graph)['mod+j'],
+    'split column terminal'
+  );
+  store.runLine('keys.reset');
+  assert.equal(keysOf(store.getSnapshot().graph)['mod+j'], undefined);
+  store.runLine('load keyed');
+  assert.equal(
+    keysOf(store.getSnapshot().graph)['mod+j'],
+    'split column terminal'
+  );
+  assert.equal(keysOf(store.getSnapshot().graph).u, undefined);
+});
+
+test('a saved workspace is a graph the FBP packages read', () => {
+  const store = workspace([
+    'layout debug',
+    'bind mod+j "split column terminal"',
+  ]);
+  const graph = JSON.parse(JSON.stringify(store.getSnapshot().graph));
+  assert.deepEqual(validateGraph(graph), []);
+  for (const pane of allPanes(graph))
+    assert.equal(getNode(graph, pane.address)?.name, pane.name, pane.address);
+  assert.equal(getNode(graph, '/servers')?.type, 'subnet');
+});

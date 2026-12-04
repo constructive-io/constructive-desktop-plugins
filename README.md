@@ -2,7 +2,7 @@
 
 Public pnpm workspace for Constructive Desktop plugins. Desktop selects and
 bundles plugins at build time, pinning this repository to an exact Git commit.
-Packages: [Flows](packages/plugin-flows) and [Platform billing](packages/plugin-platform-billing).
+Packages: [Flows](packages/plugin-flows), [Platform billing](packages/plugin-platform-billing) and the experimental [Workspace panes](packages/plugin-workspace).
 
 ## Development
 

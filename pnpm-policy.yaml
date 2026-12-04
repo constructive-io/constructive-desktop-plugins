@@ -34,6 +34,7 @@ allowBuilds: []
 settings:
   allowBuilds:
     "@parcel/watcher": false # prebuilt binary ships as an optional dep
+    esbuild: false # prebuilt binary ships as an optional dep
     nx: false # prebuilt binary ships as an optional dep
     unrs-resolver: false # prebuilt binary ships as an optional dep
 
