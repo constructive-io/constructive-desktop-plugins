@@ -938,6 +938,29 @@ test('undoing back to a version after saving another keeps its ancestry', option
   assert.deepEqual((await draftCommit(store)).parentIds, [tip.id]);
 });
 
+test('autosave saves the undo of a saved edit', options, async () => {
+  const store = await findStore(historyStoreName);
+  const before = await draftCommit(store);
+  await toggleAutosave();
+  try {
+    await selectNode('text');
+    await field('value').fill('autosaved');
+    await button('Saved').waitFor();
+    const edit = await draftCommit(store);
+    assert.deepEqual(edit.parentIds, [before.id]);
+    await canvas().press('Control+z');
+    let undone = edit;
+    for (let tries = 0; undone.id === edit.id && tries < 20; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      undone = await draftCommit(store);
+    }
+    assert.deepEqual(undone.parentIds, [edit.id], 'undoing a saved edit is an edit');
+    assert.equal((await snapshot(store)).nodes[0].props[0].value, 'restored');
+  } finally {
+    await toggleAutosave();
+  }
+});
+
 const debugFlow = {
   name: `${name}-debug`,
   context: 'function',
