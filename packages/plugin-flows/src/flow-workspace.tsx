@@ -4,8 +4,8 @@ import { Kbd } from '@constructive-io/ui/kbd';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@constructive-io/ui/select';
 import { Textarea } from '@constructive-io/ui/textarea';
 import { TooltipIconButton } from '@constructive-io/ui/workspace-kit';
-import type { EdgeEndpoint, Graph } from '@fbp/types';
-import { ChevronRight, CornerDownRight, History, Plus, Redo2, Trash2, Undo2, X } from 'lucide-react';
+import type { EdgeEndpoint, Graph, Node } from '@fbp/types';
+import { ChevronRight, CornerDownRight, History, Play, Plus, Redo2, Square, Trash2, Undo2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
@@ -16,12 +16,13 @@ import {
   graphAtPath,
   layoutSelection,
   moveSelection,
+  nodePorts,
   pasteSelection,
   replaceAtPath,
 } from './canvas-model';
-import { floatFrom, Notice, Sheet, type Side } from './floating';
+import { floatFrom, Notice, Sheet, type Side, Swap } from './floating';
 import { FlowActions } from './flow-actions';
-import { FlowDetails, NodeName } from './flow-details';
+import { FlowDetails, NodeName, UUID } from './flow-details';
 import {
   type Commit,
   type createFlowsApi,
@@ -29,11 +30,13 @@ import {
   type Flow,
   type FunctionDefinition,
   type OpenFlow,
+  type Step,
   type Store,
 } from './flows-api';
 import { FlowsCanvas } from './flows-canvas';
 import {
   authoredName,
+  boundaryField,
   connect,
   disconnect,
   nextName,
@@ -46,14 +49,25 @@ import {
 import { PastRuns, Versions } from './history';
 import { AddNode, paletteFunctions, typeOf } from './node-palette';
 import { duration, type FlowRun, RunDetails, RunIcon } from './run-details';
-import { durationMs, graphInputs, outputTarget, previewFlow, runInputs } from './run-model';
+import {
+  durationMs,
+  emptyFlowInput,
+  graphInputs,
+  mergeSteps,
+  missingInput,
+  outputTarget,
+  previewFlow,
+  RUN_FINISHED,
+  runInputs,
+  stepGraph,
+  stepsAt,
+  wireValues,
+} from './run-model';
 
 type Document = OpenFlow & { path: string[] };
 type SheetName = 'node' | 'run' | 'runs' | 'versions' | 'options' | 'preview' | 'shortcuts' | 'database';
 
 export const UNTITLED = 'Untitled flow';
-const UUID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
-const RUN_FINISHED = new Set(['completed', 'failed', 'cancelled', 'timed_out']);
 const SHORTCUTS = [
   ['Add a node', 'Tab'],
   ['Select an area', 'Shift drag'],
@@ -75,7 +89,7 @@ function isTextEditor(target: EventTarget) {
 export function FlowWorkspace({
   api,
   store,
-  scopeId,
+  databaseId,
   flow,
   initial,
   functions,
@@ -86,7 +100,7 @@ export function FlowWorkspace({
   api: ReturnType<typeof createFlowsApi>;
   store?: Store;
   /** The database that a new flow is saved to. Empty when the project has none. */
-  scopeId: string;
+  databaseId: string;
   flow?: Flow;
   initial: OpenFlow;
   functions: FunctionDefinition[];
@@ -115,14 +129,20 @@ export function FlowWorkspace({
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
+  const [stopping, setStopping] = useState('');
   const [run, setRun] = useState<FlowRun | null>(null);
+  /** The last result of each step, over all runs. */
+  const [results, setResults] = useState<Map<string, Step>>();
+  /** The step that waits for a yes, because it acts outside the flow. */
+  const [confirming, setConfirming] = useState<string>();
+  const [shown, setShown] = useState<{ node: string; card: DOMRect }>();
   const [overlay, setOverlay] = useState(true);
   const [animate, setAnimate] = useState(true);
   const [input, setInput] = useState<string>();
   const [preferredOutput, setPreferredOutput] = useState<string>();
   const [preview, setPreview] = useState<{ node: string; value?: unknown; error?: string }>();
   const [database, setDatabase] = useState('');
-  const [afterDatabase, setAfterDatabase] = useState<'save' | 'run'>('save');
+  const [afterDatabase, setAfterDatabase] = useState<'save' | 'run' | 'step'>('save');
   const workspace = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
 
@@ -132,11 +152,11 @@ export function FlowWorkspace({
   const graph = graphAtPath(root, path);
   const unsaved = root !== saved?.graph;
   const edited = unsaved && !!timeline.past.length;
-  const scope = store?.scopeId || scopeId || (UUID.test(database.trim()) ? database.trim() : '');
+  const targetDatabase = store?.databaseId || databaseId || (UUID.test(database.trim()) ? database.trim() : '');
   const output = outputTarget(root, preferredOutput);
   const outputs = root.nodes.filter(({ type }) => type === 'graphOutput');
   const hasInputs = root.nodes.some(({ type }) => type === 'graphInput') || !!root.inputs?.length;
-  const running = starting || !!runId;
+  const running = starting || (!!runId && !(run && RUN_FINISHED.has(run.status)));
   const lookup = useMemo(() => paletteFunctions(functions), [functions]);
   const selectedNode =
     selection.size === 1 ? graph.nodes.find((node) => selection.has(node.name)) : undefined;
@@ -196,6 +216,7 @@ export function FlowWorkspace({
   function select(nodes: Set<string>) {
     setSelection(nodes);
     setSelectedEdge(null);
+    setConfirming(undefined);
     if (sheet === 'node' && nodes.size !== 1) setSheet(null);
   }
 
@@ -247,11 +268,14 @@ export function FlowWorkspace({
   function addNodes(types: string[], at?: { x: number; y: number }) {
     const nodes = [...graph.nodes];
     const added = new Set<string>();
+    let last = selectedNode?.name;
     for (const type of types) {
       const fn = lookup.get(type);
       if (!fn) continue;
       const name = nextName({ ...graph, nodes }, type);
       added.add(name);
+      const meta = at ?? nextNodePosition(nodes, last);
+      last = name;
       const field =
         type === 'graphProp'
           ? 'propName'
@@ -261,7 +285,7 @@ export function FlowWorkspace({
       nodes.push({
         name,
         type,
-        meta: at ?? nextNodePosition(nodes),
+        meta,
         inputs: fn.inputs,
         outputs: fn.outputs,
         props: [
@@ -293,8 +317,16 @@ export function FlowWorkspace({
     });
   }
 
-  /** Opens the card away from the node, so the node stays visible and the canvas stays put. */
-  function openNode(element: HTMLElement) {
+  /** Moves the canvas only when the card covers the node. */
+  function showNode(name: string) {
+    requestAnimationFrame(() => {
+      const card = area.current?.querySelector('[aria-label="Node settings"]');
+      if (card) setShown({ node: name, card: card.getBoundingClientRect() });
+    });
+  }
+
+  /** Opens the card away from the node. */
+  function openNode(name: string, element: HTMLElement) {
     if (area.current && sheet !== 'node') {
       const box = area.current.getBoundingClientRect();
       const node = element.getBoundingClientRect();
@@ -305,6 +337,7 @@ export function FlowWorkspace({
       setSide(start ? 'start' : 'end');
     }
     setSheet('node');
+    showNode(name);
   }
 
   function show(next: SheetName) {
@@ -312,14 +345,20 @@ export function FlowWorkspace({
     setSheet(next);
   }
 
+  function endQuestion() {
+    setConfirming(undefined);
+    canvas()?.focus({ preventScroll: true });
+  }
+
   function closeSheet() {
+    setConfirming(undefined);
     setSheet(null);
     canvas()?.focus({ preventScroll: true });
   }
 
   async function save() {
     if (saving) return;
-    if (!scope) {
+    if (!targetDatabase) {
       setAfterDatabase('save');
       show('database');
       return;
@@ -329,7 +368,7 @@ export function FlowWorkspace({
     try {
       // The flow list shows a store's name, unless the store has published flows.
       const destination = !store
-        ? await api.createStore(scope, name)
+        ? await api.createStore(targetDatabase, name)
         : !flow && store.name !== name
           ? await api.renameStore(store, name)
           : store;
@@ -380,6 +419,7 @@ export function FlowWorkspace({
       setInput(undefined);
       setRunId(null);
       setRun(null);
+      setResults(undefined);
     } catch (error) {
       setError(errorMessage(error));
     }
@@ -394,6 +434,7 @@ export function FlowWorkspace({
         const next = await api.execution(id);
         if (cancelled) return;
         setRun(next);
+        setResults((last) => mergeSteps(last, next.nodes));
         if (RUN_FINISHED.has(next.status)) setRunId(null);
         else timeout = setTimeout(() => void poll(id), 1200);
       } catch (error) {
@@ -410,10 +451,39 @@ export function FlowWorkspace({
     };
   }, [api, runId]);
 
-  async function start() {
+  /** Runs the flow, or one step and the steps it needs. */
+  async function start(step?: Node, confirmed = false) {
     if (running) return;
-    if (!scope) {
-      setAfterDatabase('run');
+    let payload: Record<string, unknown>;
+    try {
+      payload = runInputs(root, input ?? '{}');
+    } catch (error) {
+      setError(error instanceof SyntaxError ? 'The run inputs are not valid JSON.' : errorMessage(error));
+      return;
+    }
+    const target = step ? (path[0] ?? step.name) : output;
+    const empty = target && emptyFlowInput(root, target, payload);
+    if (empty) {
+      setError(`Enter a value for ${empty} first.`);
+      return;
+    }
+    let next: OpenFlow = { ...doc, graph: wireValues(root, lookup) };
+    if (step) {
+      const [port] = nodePorts(graph, step, lookup.get(step.type)).outputs;
+      const part = stepGraph(root, path, step.name, port?.name ?? 'value');
+      const missing = missingInput(part, lookup);
+      if (missing) {
+        setError(`Enter ${missing.port} in ${missing.node} first.`);
+        return;
+      }
+      if (!confirmed && actsOutside(part)) {
+        setConfirming(step.name);
+        return;
+      }
+      next = { ...doc, graph: wireValues(part, lookup), canonical: false };
+    }
+    if (!targetDatabase) {
+      setAfterDatabase(step ? 'step' : 'run');
       show('database');
       return;
     }
@@ -422,19 +492,33 @@ export function FlowWorkspace({
     setRun(null);
     setOverlay(true);
     try {
-      const payload = runInputs(root, input ?? '{}');
-      setRunId(await api.run(store ?? { scopeId: scope }, flow, doc, payload, output));
+      setRunId(await api.run(store ?? { databaseId: targetDatabase }, flow, next, payload, target));
     } catch (error) {
-      setError(error instanceof SyntaxError ? 'The run inputs are not valid JSON.' : errorMessage(error));
+      setError(errorMessage(error));
     } finally {
       setStarting(false);
+    }
+  }
+
+  function actsOutside({ nodes }: Pick<Graph, 'nodes'>): boolean {
+    return nodes.some((node) => lookup.get(node.type)?.volatile || (node.nodes && actsOutside({ nodes: node.nodes })));
+  }
+
+  async function stop(id: string) {
+    setError('');
+    setStopping(id);
+    try {
+      await api.cancel(id);
+    } catch (error) {
+      setStopping('');
+      setError(`Could not stop this run. ${errorMessage(error)}`);
     }
   }
 
   async function evaluateOutput(node: string | undefined) {
     setError('');
     try {
-      const value = await previewFlow(root, functions, node, runInputs(root, input ?? '{}'));
+      const value = await previewFlow(wireValues(root, lookup), functions, node, runInputs(root, input ?? '{}'));
       if (node) setPreview({ node, value });
     } catch (error) {
       const detail = error instanceof SyntaxError ? 'The run inputs are not valid JSON.' : errorMessage(error);
@@ -462,7 +546,7 @@ export function FlowWorkspace({
     const mod = event.ctrlKey || event.metaKey;
     if (key === 'escape') {
       setSource(null);
-      setSheet(null);
+      closeSheet();
       return;
     }
     if (mod && (key === 'z' || key === 'y')) {
@@ -493,10 +577,10 @@ export function FlowWorkspace({
       paste(copySelection(graph, selection));
     } else if (key === 'l' && !mod) {
       event.preventDefault();
-      change(layoutSelection(graph, selection));
+      change(layoutSelection(graph, selection, lookup));
     } else if (key === 'c' && event.shiftKey && !mod) {
       event.preventDefault();
-      const result = collapseSelection(graph, selection);
+      const result = collapseSelection(graph, selection, lookup);
       if (result) {
         change(result.graph);
         select(new Set([result.name]));
@@ -513,12 +597,16 @@ export function FlowWorkspace({
   const runStatus = run?.status ?? 'running';
   const steps = [...(run?.nodes.values() ?? [])];
   const runLabel = !run || !RUN_FINISHED.has(runStatus)
-    ? steps.length
-      ? `${steps.filter(({ status }) => status === 'completed').length} of ${steps.length} done`
-      : 'Starting…'
+    ? stopping && stopping === runId
+      ? 'Stopping…'
+      : steps.length
+        ? `${steps.filter(({ status }) => status === 'completed').length} of ${steps.length} done`
+        : 'Starting…'
     : runStatus === 'completed'
       ? `Finished in ${duration(durationMs(run.startedAt, run.completedAt))}`
-      : 'Run failed';
+      : runStatus === 'cancelled'
+        ? 'Stopped'
+        : 'Run failed';
 
   const card = sheet === 'node' ? selectedNode && (
     <Sheet
@@ -533,8 +621,37 @@ export function FlowWorkspace({
           onRename={renameSelection}
         />
       }
+      footer={
+        confirming === selectedNode.name && (
+          <>
+            <p className='flex-1 text-pretty'>This can send messages or change data.</p>
+            <Button size='xs' variant='ghost' autoFocus onClick={endQuestion}>
+              Cancel
+            </Button>
+            <Button
+              size='xs'
+              onClick={() => {
+                endQuestion();
+                void start(selectedNode, true);
+              }}
+            >
+              Run
+            </Button>
+          </>
+        )
+      }
       actions={
         <>
+          {!boundaryField(selectedNode) && (
+            <TooltipIconButton
+              label='Run this step'
+              extendHitArea={false}
+              disabled={running}
+              onClick={() => void start(selectedNode)}
+            >
+              <Play aria-hidden='true' className='size-3.5' />
+            </TooltipIconButton>
+          )}
           {selectedNode.nodes && (
             <TooltipIconButton
               label='Open group'
@@ -555,14 +672,12 @@ export function FlowWorkspace({
         key={selectedNode.name}
         graph={graph}
         node={selectedNode}
-        definitions={
-          lookup.get(selectedNode.type)?.props ??
-          graph.definitions?.find(
-            ({ category, name }) =>
-              selectedNode.type === `${category}:${name}` ||
-              selectedNode.type === `${category}/${name}`,
-          )?.props ??
-          []
+        fn={lookup.get(selectedNode.type)}
+        steps={stepsAt(results, path)}
+        received={
+          path.length
+            ? ((stepsAt(results, path.slice(0, -1))?.get(path.at(-1))?.input as Record<string, unknown>) ?? {})
+            : graphInputs(root)
         }
         outputPreview={
           !path.length && selectedNode.type === 'graphOutput'
@@ -572,13 +687,18 @@ export function FlowWorkspace({
               }
             : undefined
         }
-        onProperty={(prop, value) =>
+        onValue={({ name, type }, value) =>
           change(
-            setNodeProperty(graph, selectedNode.name, prop, value),
-            `${pathKey}:${selectedNode.name}:${prop.name}`,
+            setNodeProperty(graph, selectedNode.name, { name, type: type ?? 'any' }, value),
+            `${pathKey}:${selectedNode.name}:${name}`,
           )
         }
         onDeleteEdge={(key) => change(disconnect(graph, key))}
+        onOpen={(name) => {
+          select(new Set([name]));
+          showNode(name);
+          canvas()?.focus({ preventScroll: true });
+        }}
       />
     </Sheet>
   ) : sheet === 'run' ? (
@@ -612,7 +732,8 @@ export function FlowWorkspace({
         api={api}
         store={store}
         onOpen={(entry) => {
-          setRun(null);
+          setRun({ ...entry, nodes: new Map() });
+          setResults(undefined);
           setRunId(entry.id);
           setOverlay(true);
           show('run');
@@ -697,9 +818,9 @@ export function FlowWorkspace({
         className='flex gap-2'
         onSubmit={(event) => {
           event.preventDefault();
-          if (!scope) return;
+          if (!targetDatabase) return;
           closeSheet();
-          void (afterDatabase === 'save' ? save() : start());
+          void (afterDatabase === 'save' ? save() : start(afterDatabase === 'step' ? selectedNode : undefined, true));
         }}
       >
         <Input
@@ -710,7 +831,7 @@ export function FlowWorkspace({
           value={database}
           onChange={(event) => setDatabase(event.target.value)}
         />
-        <Button size='sm' type='submit' disabled={!scope}>
+        <Button size='sm' type='submit' disabled={!targetDatabase}>
           {afterDatabase === 'save' ? 'Save' : 'Run'}
         </Button>
       </form>
@@ -730,6 +851,11 @@ export function FlowWorkspace({
         if (isTextEditor(event.target) || !clipboard?.nodes.length) return;
         event.preventDefault();
         paste(clipboard);
+      }}
+      onKeyDownCapture={(event) => {
+        if (event.key !== 'Escape' || !confirming) return;
+        event.stopPropagation();
+        endQuestion();
       }}
       onKeyDown={onKeyDown}
     >
@@ -757,7 +883,7 @@ export function FlowWorkspace({
           edited={edited}
           running={running}
           empty={!root.nodes.length}
-          local={!store && !scopeId}
+          local={!store && !databaseId}
           options={!!outputs.length || hasInputs}
           saved={!!store}
           autoSave={autoSave}
@@ -798,7 +924,8 @@ export function FlowWorkspace({
           selectedEdge={selectedEdge}
           source={source}
           outputTarget={!path.length ? output : undefined}
-          steps={overlay && !path.length ? run?.nodes : undefined}
+          steps={overlay ? stepsAt(run?.nodes, path) : undefined}
+          shown={shown}
           animateFlow={animate}
           toolbar={
             <>
@@ -906,16 +1033,28 @@ export function FlowWorkspace({
                   <span className='truncate tabular-nums'>{runLabel}</span>
                 </button>
                 <TooltipIconButton
-                  label='Clear run'
+                  label={running ? 'Stop run' : 'Clear run'}
                   size='sm'
                   extendHitArea={false}
+                  disabled={running && (!runId || stopping === runId)}
                   onClick={() => {
+                    if (running) {
+                      void stop(runId);
+                      return;
+                    }
                     setRunId(null);
                     setRun(null);
+                    setResults(undefined);
                     if (sheet === 'run') closeSheet();
                   }}
                 >
-                  <X aria-hidden='true' className='size-3.5' />
+                  <Swap id={running ? 'stop' : 'clear'}>
+                    {running ? (
+                      <Square aria-hidden='true' className='size-3 fill-current' />
+                    ) : (
+                      <X aria-hidden='true' className='size-3.5' />
+                    )}
+                  </Swap>
                 </TooltipIconButton>
               </motion.div>
             )}

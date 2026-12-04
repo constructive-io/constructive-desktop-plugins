@@ -29,17 +29,18 @@ pnpm start -- --remote-debugging-port=9222 --use-mock-keychain
 From the plugins workspace, run:
 
 ```sh
-FLOWS_E2E_DESKTOP=/path/to/desktop-worktree pnpm e2e
+FLOWS_E2E_DESKTOP=/path/to/desktop-worktree \
+FLOWS_E2E_DATABASES=<database-id>,<other-database-id> pnpm e2e
 ```
 
 The suite attaches to the Electron renderer using Desktop's Playwright install.
-It checks the UI and reads saved state via authenticated Compute GraphQL. It
-creates uniquely named test stores and attempts to delete them afterward.
-The signed-in account must be able to create, save and delete stores; the suite
-does not bypass Compute authorization. Set `FLOWS_E2E_CDP` if you used a
-different CDP port, `FLOWS_E2E_COMPUTE` if you used a different localhost
-Compute endpoint, and `FLOWS_E2E_SCOPE` if the authorized local scope cannot be
-inferred from an existing store. This suite is not run in PR CI.
+It checks the UI and reads saved state via authenticated Compute GraphQL. Set
+`FLOWS_E2E_DATABASES` to the IDs of two databases that the signed-in account
+owns, separated by a comma. The suite creates uniquely named test stores there.
+Compute does not let accounts delete stores yet, so the suite lists the ones it
+leaves behind. Set `FLOWS_E2E_CDP` if you used a different CDP port, and
+`FLOWS_E2E_COMPUTE` if you used a different localhost Compute endpoint. This
+suite is not run in PR CI.
 
 The canvas tests cover node search and drag-in, bulk insertion, boundary
 nodes, quick insert, typed ports, wiring, selection, duplication, layout, and
@@ -48,21 +49,30 @@ subnet navigation. The model operations adapt the original editor's
 and [`graphTransform.ts`](https://github.com/constructive-io/constructive-db/blob/main/fbp/graph-editor/src/utils/graphTransform.ts);
 the plugin does not depend on that editor.
 
+Click a node to open its card. The card shows each input as a field, or as the
+wire that fills it, and each output with its last value. A typed value is saved
+in the node's `props` under the input's name. The engine reads inputs from wires
+only, so `wireValues` adds a `graphProp` node and a wire for each typed value
+just before a run. The play button runs only that step and the steps it needs.
+It asks first when one of them is marked `volatile`, such as `email:send`.
+
+The **Kitchen sink** example uses every kind of step, input and wire. Use it to
+check a change to the canvas or the card.
+
 **Run** starts the flow on the server, and a chip on the canvas shows its
-progress. Click the chip to see each step and its child invocations. The arrow
+progress and stops it. Click the chip to see each step and its result. The arrow
 beside **Run** has **Preview locally** and **Inputs and output**, where you
 choose the output and edit the inputs. A local preview checks required fields
-first. It uses a payload stand-in for platform-only nodes, so it does not
-replace a server run. **Past runs** shows an earlier run on the canvas without
-replacing the current graph.
+first, and names a step that only runs on the server. **Past runs** shows an
+earlier run on the canvas without replacing the current graph.
 
 Run and execution inspection adapt the original
 [FlowsPanel.tsx](https://github.com/constructive-io/constructive-db/blob/main/ui/core/src/panels/FlowsPanel.tsx);
 all server operations go through the plugin host's Compute GraphQL endpoint.
 
-The flow list follows the Desktop project's database ID when available and
-otherwise uses the open flow's scope. With neither available, the first save
-asks for a database ID. The list reloads each time you open it.
+Flows are saved in the project's database. The flow list follows the Desktop
+project's database ID when available and otherwise uses the open flow's database.
+With neither available, the first save asks for a database ID. The list reloads each time you open it.
 
 The **More actions** menu has **Autosave**, which saves one second after you
 stop editing, and **Versions**, which opens saved snapshots. Undo

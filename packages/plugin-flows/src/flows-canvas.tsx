@@ -9,10 +9,10 @@ import {
   type WirePoint,
 } from '@constructive-io/ui/workspace-kit';
 import type { EdgeEndpoint, Graph } from '@fbp/types';
-import { type PointerEvent, type ReactNode, useRef, useState } from 'react';
+import { type PointerEvent, type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import type { FunctionDefinition, Step } from './flows-api';
-import { deriveInterface } from './canvas-model';
+import { nodeHeight, nodePorts } from './canvas-model';
 import { NODE_MIME } from './node-palette';
 import { duration, RunIcon } from './run-details';
 import {
@@ -21,7 +21,6 @@ import {
   PORT_Y,
   authoredName,
   edgeKey,
-  ports,
   position,
   samePort,
 } from './graph-model';
@@ -35,9 +34,11 @@ type CanvasProps = {
   steps?: Map<string, Step>;
   animateFlow: boolean;
   outputTarget?: string;
+  /** A node to bring into view, and the card that must not cover it. */
+  shown?: { node: string; card: DOMRect };
   /** Controls that share the floating bar with the zoom buttons. */
   toolbar: ReactNode;
-  onOpen: (element: HTMLElement) => void;
+  onOpen: (name: string, element: HTMLElement) => void;
   onSelect: (nodes: Set<string>) => void;
   onSelectEdge: (key: string) => void;
   onMove: (nodes: Set<string>, dx: number, dy: number) => void;
@@ -64,6 +65,7 @@ export function FlowsCanvas({
   steps,
   animateFlow,
   outputTarget,
+  shown,
   toolbar,
   onOpen,
   onSelect,
@@ -102,32 +104,8 @@ export function FlowsCanvas({
   const skipPane = useRef(false);
   const nodes = graph.nodes.map((node, index) => {
     const { x, y } = position(node, index);
-    const fn = functions.get(node.type);
-    const compound =
-      node.nodes &&
-      deriveInterface({ ...node, nodes: node.nodes, edges: node.edges ?? [] });
-    const boundaryType = node.props?.find(
-      ({ name }) => name === 'valueType',
-    )?.value;
-    const typed = (entries: ReturnType<typeof ports>) =>
-      ['graphInput', 'graphOutput', 'graphProp'].includes(node.type) &&
-      typeof boundaryType === 'string'
-        ? entries.map((entry) =>
-            entry.name === 'value' ? { ...entry, type: boundaryType } : entry,
-          )
-        : entries;
-    const inputs = typed(ports(graph, compound || node, 'inputs', fn?.inputs));
-    const outputs = typed(
-      ports(graph, compound || node, 'outputs', fn?.outputs),
-    );
-    return {
-      node,
-      x,
-      y,
-      inputs,
-      outputs,
-      height: PORT_Y + PORT_ROW * Math.max(1, inputs.length, outputs.length),
-    };
+    const ports = nodePorts(graph, node, functions.get(node.type));
+    return { node, x, y, ...ports, height: nodeHeight(ports) };
   });
   const xMin = Math.min(0, ...nodes.map(({ x }) => x));
   const yMin = Math.min(0, ...nodes.map(({ y }) => y));
@@ -149,6 +127,45 @@ export function FlowsCanvas({
       ? { ...item, x: item.x + moving.dx, y: item.y + moving.dy }
       : item,
   );
+  const known = useRef(new Set(graph.nodes.map(({ name }) => name)));
+  const showAdded = useEffectEvent(() => {
+    const added = layout.filter(({ node }) => selected.has(node.name) && !known.current.has(node.name));
+    known.current = new Set(graph.nodes.map(({ name }) => name));
+    if (!added.length) return;
+    const x = Math.min(...added.map((item) => item.x));
+    const y = Math.min(...added.map((item) => item.y));
+    const box = {
+      x,
+      y,
+      width: Math.max(...added.map((item) => item.x)) + NODE_WIDTH - x,
+      height: Math.max(...added.map((item) => item.y + item.height)) - y,
+    };
+    // The view fits the new content first. `reveal` has to start from there.
+    requestAnimationFrame(() => viewport.reveal(box));
+  });
+  useEffect(() => showAdded(), [graph.nodes]);
+
+  const showNode = useEffectEvent(() => {
+    const item = layout.find(({ node }) => node.name === shown?.node);
+    const frame = viewport.viewportRef.current?.getBoundingClientRect();
+    if (!item || !frame) return;
+    const { zoom } = viewport.view;
+    const { card } = shown;
+    const box = { x: item.x, y: item.y, width: NODE_WIDTH, height: item.height };
+    // Room for the card counts as part of the node, so the node ends up beside it.
+    if (card.width < frame.width * 0.6) {
+      const room = card.width / zoom;
+      if (card.left - frame.left < frame.right - card.right) box.x -= room;
+      box.width += room;
+    } else {
+      const room = card.height / zoom;
+      if (card.top - frame.top < frame.bottom - card.bottom) box.y -= room;
+      box.height += room;
+    }
+    viewport.reveal(box);
+  });
+  useEffect(() => showNode(), [shown]);
+
   const byName = new Map(layout.map((item) => [item.node.name, item]));
   function point(end: EdgeEndpoint, output: boolean): WirePoint | null {
     const item = byName.get(end.node);
@@ -434,7 +451,7 @@ export function FlowsCanvas({
                   onClick={(event) => {
                     if (event.detail !== 0) return;
                     onSelect(new Set([node.name]));
-                    onOpen(event.currentTarget);
+                    onOpen(node.name, event.currentTarget);
                   }}
                   onPointerDown={(event) => {
                     if (event.button !== 0) return;
@@ -469,7 +486,7 @@ export function FlowsCanvas({
                     if (next.dx || next.dy) onMove(next.names, next.dx, next.dy);
                     else if (!event.shiftKey) {
                       onSelect(new Set([node.name]));
-                      onOpen(event.currentTarget);
+                      onOpen(node.name, event.currentTarget);
                     }
                   }}
                   onLostPointerCapture={() => {

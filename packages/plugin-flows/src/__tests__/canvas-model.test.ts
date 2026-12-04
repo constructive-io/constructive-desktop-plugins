@@ -40,7 +40,7 @@ test('clipboard copies internal edges only and remaps both ends to the new nodes
 });
 
 test('layout places dependencies left to right and a group move preserves offsets', () => {
-  const laid = layoutGraph(graph);
+  const laid = layoutGraph(graph, new Map());
   assert.ok(laid.nodes[0].meta.x < laid.nodes[1].meta.x);
   assert.ok(laid.nodes[1].meta.x < laid.nodes[2].meta.x);
   const moved = moveSelection(laid, new Set(['a', 'b']), 40, -20);
@@ -53,7 +53,7 @@ test('layout places dependencies left to right and a group move preserves offset
     ],
   );
   assert.deepEqual(
-    layoutGraph({ name: 'empty', nodes: [], edges: [] }).nodes,
+    layoutGraph({ name: 'empty', nodes: [], edges: [] }, new Map()).nodes,
     [],
   );
   assert.equal(
@@ -63,14 +63,14 @@ test('layout places dependencies left to right and a group move preserves offset
         ...graph.edges,
         { src: { node: 'c', port: 'out' }, dst: { node: 'a', port: 'in' } },
       ],
-    }).nodes.length,
+    }, new Map()).nodes.length,
     3,
   );
 });
 
 test('collapse preserves crossing wires and changing an inner boundary rewires the parent', () => {
-  assert.equal(collapseSelection(graph, new Set()), null);
-  const subnet = collapseSelection(graph, new Set(['b']));
+  assert.equal(collapseSelection(graph, new Set(), new Map()), null);
+  const subnet = collapseSelection(graph, new Set(['b']), new Map());
   assert.deepEqual(subnet.graph.edges, [
     {
       src: { node: 'a', port: 'out' },

@@ -64,6 +64,7 @@ export function Sheet({
   label,
   title,
   actions,
+  footer,
   side = 'end',
   fixed = false,
   keepFocus = false,
@@ -73,6 +74,8 @@ export function Sheet({
   label: string;
   title: ReactNode;
   actions?: ReactNode;
+  /** A question below the content. The card grows away from its header, so nothing moves. */
+  footer?: ReactNode;
   side?: Side;
   fixed?: boolean;
   /** Keeps keyboard focus on the canvas, so its shortcuts still work. */
@@ -93,12 +96,19 @@ export function Sheet({
       {...floatFrom(side === 'end' ? 12 : -12)}
       aria-label={label}
       className={cn(
-        'absolute inset-x-2 z-20 flex flex-col overflow-hidden outline-none rounded-xl bg-popover text-xs shadow-card-lg @2xl:w-80',
-        side === 'end' ? 'bottom-14 @2xl:left-auto' : 'top-12 @2xl:right-auto',
-        fixed ? 'h-[min(18rem,50%)]' : 'max-h-[min(22rem,60%)]',
+        'absolute inset-x-2 z-20 flex flex-col overflow-hidden outline-none rounded-xl bg-popover text-xs shadow-card-lg transition-[bottom,max-height] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none @2xl:w-80',
+        footer ? '[--footer:3rem]' : '[--footer:0rem]',
+        // A wide panel keeps the header in one place while the card grows.
+        side === 'end'
+          ? 'bottom-[calc(3.5rem-var(--footer))] @2xl:top-12 @2xl:bottom-auto @2xl:left-auto'
+          : 'top-12 @2xl:right-auto',
+        fixed
+          ? 'h-[min(18rem,50%)]'
+          : 'max-h-[calc(min(22rem,60%)+var(--footer))] @2xl:max-h-[calc(min(34rem,100%-6.5rem)+var(--footer))]',
       )}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
+        // React also sends keys from open menus here, although they render outside this card.
+        if (event.key !== 'Escape' || !event.currentTarget.contains(event.target as Element)) return;
         event.stopPropagation();
         onClose();
       }}
@@ -113,6 +123,18 @@ export function Sheet({
       {/* A scrollbar takes width, so the rows would move when it appears. */}
       <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 [scrollbar-width:none]'>
         {children}
+      </div>
+      <div className='h-(--footer) shrink-0 overflow-hidden transition-[height] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'>
+        <AnimatePresence>
+          {footer && (
+            <motion.div
+              {...floatFrom(8)}
+              className='mx-px flex h-12 items-center gap-1.5 border-t border-input pr-2 pl-2.75'
+            >
+              {footer}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </motion.section>
   );
@@ -136,7 +158,7 @@ export function Notice({
           {...floatFrom(-8)}
           className='absolute inset-x-2 top-2 z-30 mx-auto flex max-w-md items-start gap-2 rounded-xl bg-popover py-2 pr-1.5 pl-3 text-xs shadow-card-lg'
         >
-          <p className='max-h-32 min-w-0 flex-1 overflow-y-auto py-1 whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]'>
+          <p className='max-h-32 min-w-0 flex-1 overflow-y-auto py-1.5 whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]'>
             {message}
           </p>
           {action}

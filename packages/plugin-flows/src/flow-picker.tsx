@@ -16,6 +16,17 @@ import { useState } from 'react';
 
 import { Swap } from './floating';
 import type { Flow, Store } from './flows-api';
+import { kitchenSink } from './kitchen-sink';
+
+const examples = [
+  ...exampleFlows,
+  {
+    id: 'kitchen-sink',
+    name: kitchenSink.name,
+    description: 'An order report that uses each kind of step and input',
+    graph: kitchenSink,
+  },
+];
 
 export function FlowPicker({
   name,
@@ -107,7 +118,7 @@ export function FlowPicker({
               </CommandGroup>
             )}
             <CommandGroup heading='Examples'>
-              {exampleFlows.map((example) => (
+              {examples.map((example) => (
                 <CommandItem
                   key={example.id}
                   value={`${example.name} ${example.id}`}

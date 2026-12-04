@@ -32,7 +32,7 @@ function blank(name = ''): Graph {
 export default function FlowsScreen() {
   const host = usePluginHost();
   const api = useMemo(() => createFlowsApi(host), [host]);
-  const databaseId = host.project?.databaseId ?? '';
+  const projectDatabase = host.project?.databaseId;
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -44,8 +44,8 @@ export default function FlowsScreen() {
   const [confirming, setConfirming] = useState(false);
   const importInput = useRef<HTMLInputElement>(null);
   const request = useRef(0);
-  const scopeId = databaseId || view?.store?.scopeId || catalog?.stores[0]?.scopeId || '';
-  const stores = catalog?.stores.filter((store) => store.scopeId === scopeId) ?? [];
+  const databaseId = projectDatabase || view?.store?.databaseId || catalog?.stores[0]?.databaseId || '';
+  const stores = catalog?.stores.filter((store) => store.databaseId === databaseId) ?? [];
 
   async function open(store: Store, flow?: Flow) {
     const id = ++request.current;
@@ -87,7 +87,7 @@ export default function FlowsScreen() {
 
   useEffect(() => {
     let ignore = false;
-    api.catalog(databaseId || undefined).then(
+    api.catalog(projectDatabase).then(
       (next) => {
         if (!ignore) onCatalog(next);
       },
@@ -98,10 +98,10 @@ export default function FlowsScreen() {
     return () => {
       ignore = true;
     };
-  }, [api, databaseId, attempt]);
+  }, [api, projectDatabase, attempt]);
 
   function refresh() {
-    api.catalog(scopeId || undefined).then(setCatalog, (error) => setError(errorMessage(error)));
+    api.catalog(databaseId || undefined).then(setCatalog, (error) => setError(errorMessage(error)));
   }
 
   function confirm(next: Confirmation) {
@@ -130,11 +130,11 @@ export default function FlowsScreen() {
     setError('');
     try {
       await api.deleteStore(store);
-      const next = await api.catalog(databaseId || undefined);
+      const next = await api.catalog(projectDatabase);
       setCatalog(next);
       openFirst(next);
     } catch (error) {
-      setError(errorMessage(error));
+      setError(`Could not delete ${store.name}. ${errorMessage(error)}`);
     }
   }
 
@@ -190,7 +190,7 @@ export default function FlowsScreen() {
           key={view.id}
           api={api}
           store={view.store}
-          scopeId={scopeId}
+          databaseId={databaseId}
           flow={view.flow}
           initial={view.initial}
           functions={catalog.functions}

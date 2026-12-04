@@ -7,11 +7,15 @@ import type {
   PropDefinition,
 } from '@fbp/types';
 
+import type { FunctionDefinition } from './flows-api.ts';
 import {
   authoredName,
   boundaryField,
   edgeKey,
   nextName,
+  PORT_ROW,
+  PORT_Y,
+  ports,
   position,
 } from './graph-model.ts';
 
@@ -59,6 +63,23 @@ export function deriveInterface<T extends Graph>(
     inputs: derive(graph.inputs, 'graphInput'),
     outputs: derive(graph.outputs, 'graphOutput'),
     props: derive(graph.props, 'graphProp'),
+  };
+}
+
+/** The inputs and outputs to show on a node. A group takes them from what is inside it. */
+export function nodePorts(graph: Graph, node: Node, fn?: FunctionDefinition) {
+  const source = node.nodes
+    ? deriveInterface({ ...node, nodes: node.nodes, edges: node.edges ?? [] })
+    : node;
+  const valueType =
+    boundaryField(node) && node.props?.find(({ name }) => name === 'valueType')?.value;
+  const typed = (entries: Port[]) =>
+    typeof valueType === 'string'
+      ? entries.map((port) => (port.name === 'value' ? { ...port, type: valueType } : port))
+      : entries;
+  return {
+    inputs: typed(ports(graph, source, 'inputs', fn?.inputs)),
+    outputs: typed(ports(graph, source, 'outputs', fn?.outputs)),
   };
 }
 
@@ -150,8 +171,17 @@ export function moveSelection(
   };
 }
 
-export function layoutGraph(graph: Graph): Graph {
+type Functions = ReadonlyMap<string, FunctionDefinition>;
+
+export function nodeHeight({ inputs, outputs }: ReturnType<typeof nodePorts>) {
+  return PORT_Y + PORT_ROW * Math.max(1, inputs.length, outputs.length);
+}
+
+export function layoutGraph(graph: Graph, functions: Functions): Graph {
   const remaining = new Set(graph.nodes.map(({ name }) => name));
+  const sources = new Set(
+    graph.nodes.filter(({ type }) => ['graphInput', 'graphProp'].includes(type)).map(({ name }) => name),
+  );
   const layers = new Map<string, number>();
   const edges = graph.edges.filter(
     ({ src, dst }) => remaining.has(src.node) && remaining.has(dst.node),
@@ -167,7 +197,7 @@ export function layoutGraph(graph: Graph): Graph {
       layers.set(
         name,
         Math.max(
-          0,
+          sources.size && !sources.has(name) ? 1 : 0,
           ...edges
             .filter(({ dst }) => dst.node === name)
             .map(({ src }) => (layers.get(src.node) ?? -1) + 1),
@@ -177,28 +207,16 @@ export function layoutGraph(graph: Graph): Graph {
     }
   }
   const last = Math.max(0, ...layers.values()) + 1;
-  const isSource = (node: Node) =>
-    ['graphInput', 'graphProp'].includes(node.type);
-  const hasSources = graph.nodes.some(isSource);
   const rowBottom = new Map<number, number>();
   return {
     ...graph,
     nodes: graph.nodes.map((node) => {
-      const col = isSource(node)
-        ? 0
-        : node.type === 'graphOutput'
-          ? last + Number(hasSources)
-          : Math.max(Number(hasSources), layers.get(node.name) ?? 0);
+      const col = node.type === 'graphOutput' ? last : layers.get(node.name);
       const y = rowBottom.get(col) ?? 40;
       rowBottom.set(
         col,
         y +
-          Math.max(
-            200,
-            70 +
-              18 *
-                Math.max(node.inputs?.length ?? 0, node.outputs?.length ?? 0),
-          ),
+          Math.max(200, 60 + nodeHeight(nodePorts(graph, node, functions.get(node.type)))),
       );
       return {
         ...node,
@@ -211,10 +229,11 @@ export function layoutGraph(graph: Graph): Graph {
 export function layoutSelection(
   graph: Graph,
   selected: ReadonlySet<string>,
+  functions: Functions,
 ): Graph {
   if (!selected.size) return graph;
   const positions = new Map(
-    layoutGraph({ ...graph, ...copySelection(graph, selected) }).nodes.map(
+    layoutGraph({ ...graph, ...copySelection(graph, selected) }, functions).nodes.map(
       ({ name, meta }) => [name, meta],
     ),
   );
@@ -280,7 +299,7 @@ export function replaceAtPath(root: Graph, path: string[], next: Graph): Graph {
   };
 }
 
-export function collapseSelection(graph: Graph, selected: ReadonlySet<string>) {
+export function collapseSelection(graph: Graph, selected: ReadonlySet<string>, functions: Functions) {
   const picked = copySelection(graph, selected);
   if (!picked.nodes.length) return null;
   const name = nextName(graph, 'subnet');
@@ -333,7 +352,7 @@ export function collapseSelection(graph: Graph, selected: ReadonlySet<string>) {
       dst: b ? outer : edge.dst,
     });
   }
-  const subnet = deriveInterface(layoutGraph({ name, nodes, edges }));
+  const subnet = deriveInterface(layoutGraph({ name, nodes, edges }, functions));
   const center = {
     x: Math.round(
       picked.nodes.reduce((sum, node) => sum + node.meta.x, 0) /

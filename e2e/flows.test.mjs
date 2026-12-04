@@ -17,7 +17,9 @@ const subnetName = `debugSubnet${name.replaceAll('-', '')}`;
 const created = new Set();
 const runSources = new Set();
 const options = { timeout: 20_000 };
-const deleteDenied = 'You do not have permission to do that.';
+const deleteDenied = 'permission denied for table database_graph_store';
+/** Two databases that the signed-in account can change. */
+const [database, otherDatabase] = (process.env.FLOWS_E2E_DATABASES ?? '').split(',');
 const graph = {
   name,
   context: 'function',
@@ -65,7 +67,7 @@ const graph = {
   ],
 };
 
-let browser, page, panel, scope;
+let browser, page, panel;
 const button = (name) => panel.getByRole('button', { name, exact: true });
 const field = (name) => panel.getByLabel(name, { exact: true });
 const node = (name) =>
@@ -115,8 +117,8 @@ const gql = (query, variables) =>
     [query, variables]
   );
 async function stores() {
-  return (await gql('{ functionGraphStores { nodes { id name scopeId } } }'))
-    .functionGraphStores.nodes;
+  return (await gql('{ databaseGraphStores { nodes { id name databaseId } } }'))
+    .databaseGraphStores.nodes;
 }
 async function findStore(storeName) {
   return (await stores()).find((store) => store.name === storeName);
@@ -124,38 +126,38 @@ async function findStore(storeName) {
 async function draftCommit(store) {
   const data = await gql(
     `query($store:UUID!) {
-    functionGraphRefs(where:{storeId:{equalTo:$store}}) { nodes { commitId } }
+    databaseGraphRefs(where:{storeId:{equalTo:$store}}) { nodes { commitId } }
   }`,
     { store: store.id }
   );
-  const commit = data.functionGraphRefs.nodes[0].commitId;
+  const commit = data.databaseGraphRefs.nodes[0].commitId;
   const result = await gql(
     `query($commit:UUID!) {
-    functionGraphCommits(where:{id:{equalTo:$commit}}) { nodes { id treeId parentIds } }
+    databaseGraphCommits(where:{id:{equalTo:$commit}}) { nodes { id treeId parentIds } }
   }`,
     { commit }
   );
-  return result.functionGraphCommits.nodes[0];
+  return result.databaseGraphCommits.nodes[0];
 }
 async function snapshot(store) {
   const id = (await draftCommit(store)).treeId;
   return (
     await gql(
       `query($id:UUID!) {
-    functionGraphObjects(where:{id:{equalTo:$id}}) { nodes { data } }
+    databaseGraphObjects(where:{id:{equalTo:$id}}) { nodes { data } }
   }`,
       { id }
     )
-  ).functionGraphObjects.nodes[0].data;
+  ).databaseGraphObjects.nodes[0].data;
 }
 async function save(storeName = name) {
   created.add(storeName);
   await button('Save draft').click();
-  const database = card('Database ID').getByLabel('Database ID');
-  await button('Saved').or(database).waitFor();
-  if (await database.isVisible()) {
-    await database.fill(scope);
-    await database.press('Enter');
+  const prompt = card('Database ID').getByLabel('Database ID');
+  await button('Saved').or(prompt).waitFor();
+  if (await prompt.isVisible()) {
+    await prompt.fill(database);
+    await prompt.press('Enter');
     await button('Saved').waitFor();
   }
   const store = await findStore(storeName);
@@ -203,8 +205,8 @@ async function mountBoundFlows(databaseId, delayedOpens = []) {
       const host = {
         project,
         async graphql(service, query, variables) {
-          const request = /\bfunctionGraphStores\s*[{(]/.test(query) ? 'catalog'
-            : /\bfunctionGraphRefs\s*\(/.test(query) ? variables.where.name.in[0] : undefined;
+          const request = /\bdatabaseGraphStores\s*[{(]/.test(query) ? 'catalog'
+            : /\bdatabaseGraphRefs\s*\(/.test(query) ? variables.where.name.in[0] : undefined;
           if (delayedOpens.includes(request)) {
             await new Promise((resolve) => pending.set(request, resolve));
           }
@@ -250,8 +252,7 @@ before(async () => {
       new URL(expected).hostname.endsWith('.localhost'),
     'E2E only writes to a local Compute endpoint'
   );
-  scope = process.env.FLOWS_E2E_SCOPE ?? (await stores())[0]?.scopeId;
-  assert.ok(scope, 'Set FLOWS_E2E_SCOPE to a valid local Compute scope UUID');
+  assert.ok(otherDatabase, 'Set FLOWS_E2E_DATABASES to two local database IDs, separated by a comma');
   panel = page.getByRole('region', { name: 'Flows', exact: true });
   if (!(await panel.isVisible())) {
     await page.getByRole('button', { name: 'Open a tool' }).click();
@@ -269,21 +270,21 @@ after(async () => {
         try {
           const data = await gql(
             `query($tag:String!){
-              functionGraphs(where:{description:{equalTo:$tag}}){nodes{name}}
-              functionGraphExecutions(where:{graph:{description:{equalTo:$tag}}}){nodes{id}}
+              databaseFunctionGraphs(where:{description:{equalTo:$tag}}){nodes{name}}
+              databaseFunctionGraphExecutions(where:{graph:{description:{equalTo:$tag}}}){nodes{id}}
             }`,
             { tag: `Desktop execution source store: ${storeId}` },
           );
-          for (const graph of data.functionGraphs.nodes) created.add(graph.name);
-          const ids = data.functionGraphExecutions.nodes.map(({ id }) => id);
+          for (const graph of data.databaseFunctionGraphs.nodes) created.add(graph.name);
+          const ids = data.databaseFunctionGraphExecutions.nodes.map(({ id }) => id);
           if (ids.length) {
-            const { functionGraphExecutions } = await gql(
+            const { databaseFunctionGraphExecutions } = await gql(
               `query($ids:[UUID!]!){
-                functionGraphExecutions(where:{parentExecutionId:{in:$ids}}){nodes{graph{name}}}
+                databaseFunctionGraphExecutions(where:{parentExecutionId:{in:$ids}}){nodes{graph{name}}}
               }`,
               { ids },
             );
-            for (const { graph } of functionGraphExecutions.nodes) {
+            for (const { graph } of databaseFunctionGraphExecutions.nodes) {
               if (graph?.name.startsWith(`def_${subnetName}_`)) created.add(graph.name);
             }
           }
@@ -294,10 +295,10 @@ after(async () => {
       for (const store of (await stores()).filter(({ name }) => created.has(name))) {
         try {
           const data = await gql(
-            'mutation($id:UUID!){deleteFunctionGraphStore(input:{id:$id}){functionGraphStore{id}}}',
+            'mutation($id:UUID!){deleteDatabaseGraphStore(input:{id:$id}){databaseGraphStore{id}}}',
             { id: store.id }
           );
-          assert.equal(data.deleteFunctionGraphStore?.functionGraphStore?.id, store.id);
+          assert.equal(data.deleteDatabaseGraphStore?.databaseGraphStore?.id, store.id);
         } catch (error) {
           const detail = `${store.name} (${store.id}): ${error.message}`;
           if (error.message.endsWith(deleteDenied)) denied.push(detail);
@@ -335,11 +336,9 @@ test('delete a saved flow after a confirmation', options, async () => {
   assert.equal((await findStore(storeName))?.id, store.id);
   await menu('Delete');
   await dialog().getByRole('button', { name: 'Delete' }).click();
-  const refusal = panel.getByText(deleteDenied, { exact: true });
+  const refusal = panel.getByText(`Could not delete ${storeName}. The server doesn't allow this yet.`, { exact: true });
   await Promise.any([refusal.waitFor(), flowButton(storeName).waitFor({ state: 'detached' })]);
-  if (await refusal.isVisible())
-    assert.fail(`Compute rejected deleteFunctionGraphStore: ${deleteDenied}`);
-  assert.equal(await findStore(storeName), undefined);
+  assert.equal(!!(await findStore(storeName)), await refusal.isVisible());
 });
 
 test(
@@ -379,7 +378,7 @@ test(
   'edit typed boolean, number, text and select properties and a GraphQL document',
   options,
   async () => {
-    await importGraph({ ...graph, name: `${name}-properties` });
+    await importGraph({ ...graph, name: `${name}-properties`, edges: [] });
     await selectNode('request');
     await field('flag').click();
     await field('count').fill('3.5');
@@ -416,7 +415,7 @@ test(
     await importGraph({ ...graph, name: `${name}-rename` });
     await selectNode('request');
     await rename('Node name', 'fetch');
-    await selectNode('original');
+    await button('Open original').click();
     await rename('Boundary port name', 'message');
     await selectNode('option');
     await rename('Boundary property name', 'parameter');
@@ -563,6 +562,19 @@ test('Tab opens the node list with fuzzy search and keyboard navigation', option
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label')?.startsWith('Flow canvas'));
 });
 
+test('a new node is in view, also when the flow is wider than the canvas', options, async () => {
+  const wide = Array.from({ length: 9 }, (_, x) => ({ name: `wide${x}`, type: 'const:string', meta: { x: x * 600, y: 0 } }));
+  await importGraph({ ...graph, name: `${name}-wide`, nodes: wide, edges: [], definitions: [] });
+  await button('Add').click();
+  await page.keyboard.type('template');
+  await page.keyboard.press('Enter');
+  const added = node('template1');
+  await added.waitFor();
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const [box, frame] = await Promise.all([added.boundingBox(), canvas().boundingBox()]);
+  assert.ok(box.x >= frame.x && box.x + box.width <= frame.x + frame.width, JSON.stringify({ box, frame }));
+});
+
 test('the node list adds graph input, output and property boundaries', options, async () => {
   await importGraph(fixture);
   for (const kind of ['graphInput', 'graphOutput', 'graphProp']) {
@@ -706,10 +718,10 @@ test(
     const storeName = `${name}-refresh`;
     created.add(storeName);
     await gql(
-      `mutation($scope:UUID!,$name:String!){
-    createFunctionGraphStore(input:{functionGraphStore:{scopeId:$scope,name:$name}}){functionGraphStore{id}}
+      `mutation($database:UUID!,$name:String!){
+    createDatabaseGraphStore(input:{databaseGraphStore:{databaseId:$database,name:$name}}){databaseGraphStore{id}}
   }`,
-      { scope, name: storeName }
+      { database, name: storeName }
     );
     await flowButton().click();
     await page.getByRole('option', { name: storeName, exact: true }).waitFor();
@@ -717,18 +729,18 @@ test(
   }
 );
 
-async function publish(scopeId, prefix) {
+async function publish(prefix) {
   const graphName = `${prefix}-${name}`;
   created.add(graphName);
-  const { importGraphJson } = await gql(
-    'mutation($input:ImportGraphJsonInput!){importGraphJson(input:$input){result}}',
+  const { databaseImportGraphJson } = await gql(
+    'mutation($input:DatabaseImportGraphJsonInput!){databaseImportGraphJson(input:$input){result}}',
     { input: {
-      scopeId, name: graphName,
+      databaseId: otherDatabase, name: graphName,
       graphJson: { name: graphName, nodes: [{ name: prefix, type: 'const:string' }], edges: [] },
     } },
   );
-  assert.ok(importGraphJson.result);
-  return { id: importGraphJson.result, graphName };
+  assert.ok(databaseImportGraphJson.result);
+  return { id: databaseImportGraphJson.result, graphName };
 }
 
 const unmount = ({ root, element, pending }) => {
@@ -738,14 +750,14 @@ const unmount = ({ root, element, pending }) => {
 };
 
 test('refreshing the list keeps the open flow, and a save goes to the chosen flow', options, async () => {
-  const scopeId = randomUUID();
-  const previous = await publish(scopeId, 'zPrevious');
-  const fixture = await mountBoundFlows(scopeId);
+  const previous = await publish('zPrevious');
+  const fixture = await mountBoundFlows(otherDatabase);
   const scoped = page.locator('#flows-e2e-bound-project');
   const scopedButton = (name) => scoped.getByRole('button', { name, exact: true });
   try {
+    await openFlow(previous.graphName, scoped);
     await scopedButton('zPrevious').waitFor();
-    const next = await publish(scopeId, 'aNext');
+    const next = await publish('aNext');
     await flowButton(previous.graphName, scoped).click();
     const option = page.getByRole('option', { name: next.graphName, exact: true });
     await option.waitFor();
@@ -755,23 +767,23 @@ test('refreshing the list keeps the open flow, and a save goes to the chosen flo
     await renameFlow('Edited after refresh', scoped);
     await scopedButton('Save draft').click();
     await scopedButton('Saved').waitFor();
-    const { functionGraphRefs } = await gql(
-      `query($scope:UUID!,$name:String!){functionGraphRefs(where:{
-        scopeId:{equalTo:$scope},name:{equalTo:$name}
+    const { databaseGraphRefs } = await gql(
+      `query($database:UUID!,$name:String!){databaseGraphRefs(where:{
+        databaseId:{equalTo:$database},name:{equalTo:$name}
       }){nodes{storeId commitId}}}`,
-      { scope: scopeId, name: `desktop-draft:${next.id}` },
+      { database: otherDatabase, name: `desktop-draft:${next.id}` },
     );
-    const ref = functionGraphRefs.nodes[0];
+    const ref = databaseGraphRefs.nodes[0];
     assert.ok(ref?.commitId, 'Saved a draft for the newly selected flow');
-    const { functionGraphCommits } = await gql(
-      'query($id:UUID!){functionGraphCommits(where:{id:{equalTo:$id}}){nodes{treeId}}}',
+    const { databaseGraphCommits } = await gql(
+      'query($id:UUID!){databaseGraphCommits(where:{id:{equalTo:$id}}){nodes{treeId}}}',
       { id: ref.commitId },
     );
-    const { functionGraphObjects } = await gql(
-      'query($id:UUID!){functionGraphObjects(where:{id:{equalTo:$id}}){nodes{data}}}',
-      { id: functionGraphCommits.nodes[0].treeId },
+    const { databaseGraphObjects } = await gql(
+      'query($id:UUID!){databaseGraphObjects(where:{id:{equalTo:$id}}){nodes{data}}}',
+      { id: databaseGraphCommits.nodes[0].treeId },
     );
-    const saved = functionGraphObjects.nodes[0].data;
+    const saved = databaseGraphObjects.nodes[0].data;
     assert.equal(saved.name, 'Edited after refresh');
     assert.deepEqual(saved.nodes.map(({ name }) => name), ['aNext']);
   } finally {
@@ -781,14 +793,14 @@ test('refreshing the list keeps the open flow, and a save goes to the chosen flo
 });
 
 test('going back before another flow opens keeps the current flow', options, async () => {
-  const scopeId = randomUUID();
-  const first = await publish(scopeId, 'aFirst');
-  const second = await publish(scopeId, 'zSecond');
+  const first = await publish('aFirst');
+  const second = await publish('zSecond');
   const secondDraft = `desktop-draft:${second.id}`;
-  const fixture = await mountBoundFlows(scopeId, [secondDraft]);
+  const fixture = await mountBoundFlows(otherDatabase, [secondDraft]);
   const scoped = page.locator('#flows-e2e-bound-project');
   const flows = scoped.getByRole('region', { name: 'Flows', exact: true });
   try {
+    await openFlow(first.graphName, scoped);
     await scoped.getByRole('button', { name: 'aFirst', exact: true }).waitFor();
     await openFlow(second.graphName, scoped);
     await flows.and(page.locator('[aria-busy=true]')).waitFor();
@@ -961,11 +973,11 @@ test('server run uses the chosen output and editable inputs, renders the overlay
   await button('Run').click();
   await panel.getByRole('button', { name: /^Finished in/ }).click({ timeout: 35_000 });
   const execution = (await gql(
-    `query($tag:String!){ functionGraphExecutions(where:{graph:{description:{equalTo:$tag}}}) {
+    `query($tag:String!){ databaseFunctionGraphExecutions(where:{graph:{description:{equalTo:$tag}}}) {
       nodes { id outputNode outputPayload inputPayload status }
     } }`,
     { tag: `Desktop execution source store: ${store.id}` },
-  )).functionGraphExecutions.nodes[0];
+  )).databaseFunctionGraphExecutions.nodes[0];
   assert.equal(execution.outputNode, 'secondOutput');
   assert.deepEqual(execution.inputPayload, { left: 2, right: 8 });
   assert.equal(execution.status, 'completed');
@@ -975,7 +987,7 @@ test('server run uses the chosen output and editable inputs, renders the overlay
   await delivered.waitFor({ state: 'attached' });
   await runDetails().getByRole('button', { name: 'sumStep, completed' }).click();
   const step = panel.getByRole('region', { name: 'Step details: sumStep' });
-  for (const text of ['math:add', 'Input', 'Result']) await step.getByText(text, { exact: true }).waitFor();
+  await step.getByText('Result', { exact: true }).waitFor();
   const animation = runDetails().getByRole('switch', { name: 'Animate the wires' });
   await animation.click();
   assert.equal(await animation.getAttribute('aria-checked'), 'false');
@@ -1000,7 +1012,23 @@ test('past runs restore the state of a run after it was cleared', options, async
   await canvas().locator('[data-edge-execution=delivered]').first().waitFor({ state: 'attached' });
 });
 
-test('inspect the child invocation behind a subnet step', { timeout: 55_000 }, async () => {
+test('type an input, run only that step, and follow a wire from its card', { timeout: 55_000 }, async () => {
+  const storeName = `${name}-step`;
+  await importGraph({ ...debugFlow, name: storeName });
+  await selectNode('sumStep');
+  await button('Delete rightInput.value → sumStep.b').click();
+  await field('b').fill('40');
+  await save(storeName);
+  runSources.add((await findStore(storeName)).id);
+  await button('Run this step').click();
+  await button('Show sum').getByText('42', { exact: true }).waitFor({ timeout: 35_000 });
+  assert.equal(await canvas().locator('[data-node-execution]').count(), 1);
+  await button('Open left').click();
+  await field('Boundary port name').waitFor();
+  assert.equal(await field('Boundary port name').inputValue(), 'left');
+});
+
+test('inspect what ran inside a group', { timeout: 55_000 }, async () => {
   const storeName = `${name}-child`;
   await importGraph({ ...debugFlow, name: storeName });
   await node('sumStep').click();
@@ -1016,34 +1044,34 @@ test('inspect the child invocation behind a subnet step', { timeout: 55_000 }, a
   await panel.getByRole('button', { name: /^Finished in/ }).click({ timeout: 35_000 });
   await runDetails().getByRole('button', { name: `${subnetName}, completed` }).click();
   const step = panel.getByRole('region', { name: `Step details: ${subnetName}` });
-  await step.getByText('math:add', { exact: true }).click();
+  await step.locator('summary').first().click();
   await step.locator('details').getByText('Result', { exact: true }).waitFor();
 });
 
-test('catalog uses the active store scope and prefers a bound Desktop project scope', options, async () => {
-  const otherScope = randomUUID();
-  const otherName = `${name}-other-scope`;
+test('the list shows the open flow\'s database, unless the project has its own', options, async () => {
+  const otherName = `${name}-other-database`;
   created.add(otherName);
-  const { createFunctionGraphStore } = await gql(
-    `mutation($scope:UUID!,$name:String!){
-      createFunctionGraphStore(input:{functionGraphStore:{scopeId:$scope,name:$name}}){
-        functionGraphStore { id }
+  const { createDatabaseGraphStore } = await gql(
+    `mutation($database:UUID!,$name:String!){
+      createDatabaseGraphStore(input:{databaseGraphStore:{databaseId:$database,name:$name}}){
+        databaseGraphStore { id }
       }
     }`,
-    { scope: otherScope, name: otherName },
+    { database: otherDatabase, name: otherName },
   );
-  assert.ok(createFunctionGraphStore.functionGraphStore.id);
+  assert.ok(createDatabaseGraphStore.databaseGraphStore.id);
   await openFlow(name);
   await flowButton(name).click();
   const other = page.getByRole('option', { name: otherName, exact: true });
   await page.getByRole('option', { name, exact: true }).waitFor();
   assert.equal(await other.count(), 0);
   await page.keyboard.press('Escape');
+  await page.getByRole('option').first().waitFor({ state: 'detached' });
 
-  const fixture = await mountBoundFlows(otherScope);
+  const fixture = await mountBoundFlows(otherDatabase);
   try {
     const scoped = page.locator('#flows-e2e-bound-project');
-    await flowButton(otherName, scoped).click();
+    await flowButton(undefined, scoped).click();
     await other.waitFor();
     assert.equal(await page.getByRole('option', { name, exact: true }).count(), 0);
     await page.keyboard.press('Escape');
@@ -1053,7 +1081,7 @@ test('catalog uses the active store scope and prefers a bound Desktop project sc
     await renameFlow(savedName, scoped);
     await scoped.getByRole('button', { name: 'Save draft', exact: true }).click();
     await scoped.getByRole('button', { name: 'Saved', exact: true }).waitFor();
-    assert.equal((await findStore(savedName)).scopeId, otherScope);
+    assert.equal((await findStore(savedName)).databaseId, otherDatabase);
   } finally {
     await fixture.evaluate(unmount);
     await fixture.dispose();

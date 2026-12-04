@@ -2,11 +2,11 @@ import { cn } from '@constructive-io/ui';
 import { Spinner } from '@constructive-io/ui/spinner';
 import { Switch } from '@constructive-io/ui/switch';
 import type { Graph } from '@fbp/types';
-import { Check, ChevronRight, Circle, X } from 'lucide-react';
+import { Check, ChevronRight, Circle, Square, X } from 'lucide-react';
 import { useState } from 'react';
 
 import { Swap } from './floating';
-import type { createFlowsApi, Invocation, Step } from './flows-api';
+import { type createFlowsApi, errorMessage, type Step } from './flows-api';
 import { authoredName } from './graph-model';
 
 export type FlowRun = Awaited<ReturnType<ReturnType<typeof createFlowsApi>['execution']>>;
@@ -20,11 +20,13 @@ export function RunIcon({ status, className }: { status: string; className?: str
   const kind =
     status === 'running' ? 'running'
       : status === 'completed' ? 'completed'
-      : ['failed', 'timed_out', 'cancelled'].includes(status) ? 'failed' : 'waiting';
+      : status === 'cancelled' ? 'stopped'
+      : ['failed', 'timed_out'].includes(status) ? 'failed' : 'waiting';
   return (
     <Swap id={kind} className={cn('size-3.5 shrink-0', className)}>
       {kind === 'running' ? <Spinner decorative className='size-3.5 text-primary' />
         : kind === 'completed' ? <Check aria-hidden='true' className='size-3.5 text-success' strokeWidth={2.5} />
+        : kind === 'stopped' ? <Square aria-hidden='true' className='size-2.5 fill-current text-muted-foreground' />
         : kind === 'failed' ? <X aria-hidden='true' className='size-3.5 text-destructive' strokeWidth={2.5} />
         : <Circle aria-hidden='true' className='size-2 text-muted-foreground' />}
     </Swap>
@@ -43,12 +45,12 @@ function Payload({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-function InvocationDetails({ invocation }: { invocation: Invocation }) {
+function StepPayloads({ step }: { step: Step }) {
   return (
     <>
-      <Payload label='Input' value={invocation.payload} />
-      <Payload label='Result' value={invocation.result} />
-      <Payload label='Error' value={invocation.error} />
+      <Payload label='Error' value={step.error} />
+      <Payload label='Input' value={step.input} />
+      <Payload label='Result' value={step.output} />
     </>
   );
 }
@@ -56,25 +58,16 @@ function InvocationDetails({ invocation }: { invocation: Invocation }) {
 function StepDetails({ name, step }: { name: string; step: Step }) {
   return (
     <section aria-label={`Step details: ${name}`} className='space-y-2 py-1 pr-2 pl-7.5'>
-      {step.invocation && <p className='text-muted-foreground'>{step.invocation.taskIdentifier}</p>}
-      {step.invocation
-        ? <InvocationDetails invocation={step.invocation} />
-        : <Payload label='Error' value={step.error} />}
-      {step.child && (
-        <>
-          <Payload label='Input' value={step.child.inputPayload} />
-          <Payload label='Result' value={step.child.outputPayload} />
-        </>
-      )}
-      {step.children.map((child) => (
-        <details key={child.id}>
-          <summary className='cursor-pointer'>{child.taskIdentifier}</summary>
+      <StepPayloads step={step} />
+      {[...step.steps].map(([name, child]) => (
+        <details key={name}>
+          <summary className='cursor-pointer'>{name}</summary>
           <div className='space-y-2 pt-1'>
-            <InvocationDetails invocation={child} />
+            <StepPayloads step={child} />
           </div>
         </details>
       ))}
-      {!step.invocation && !step.child && !step.error && !step.children.length && (
+      {step.error == null && step.input == null && step.output == null && !step.steps.size && (
         <p className='text-muted-foreground'>No details</p>
       )}
     </section>
@@ -100,7 +93,7 @@ export function RunDetails({
   return (
     <div className='space-y-3'>
       {run?.errorMessage && (
-        <p className='text-destructive [overflow-wrap:anywhere]'>{run.errorMessage}</p>
+        <p className='text-destructive [overflow-wrap:anywhere]'>{errorMessage(run.errorMessage)}</p>
       )}
       <Payload label='Result' value={run?.outputPayload} />
       <div aria-label='Run steps' className='-mx-2'>
