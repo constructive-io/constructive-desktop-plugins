@@ -31,16 +31,25 @@ export function revenueTotals(rows: RevenueRow[]): RevenueTotals[] {
   return [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
-const ZERO_DECIMAL = new Set(['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']);
+/** Minor units per major unit differ by currency (JPY 0, USD 2, KWD 3); Intl knows each. */
+function fractionDigits(code: string): number {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
 
 export function formatMoney(minor: bigint, currency: string): string {
   const code = currency.toUpperCase();
   if (!code) return minor.toString();
-  if (ZERO_DECIMAL.has(currency.toLowerCase())) return `${minor.toLocaleString('en-US')} ${code}`;
+  const digits = fractionDigits(code);
   const sign = minor < 0n ? '-' : '';
   const abs = minor < 0n ? -minor : minor;
-  const cents = (abs % 100n).toString().padStart(2, '0');
-  return `${sign}${(abs / 100n).toLocaleString('en-US')}.${cents} ${code}`;
+  const unit = 10n ** BigInt(digits);
+  const whole = (abs / unit).toLocaleString('en-US');
+  const fraction = digits ? `.${(abs % unit).toString().padStart(digits, '0')}` : '';
+  return `${sign}${whole}${fraction} ${code}`;
 }
 
 export function formatBytes(bytes: bigint): string {
@@ -56,7 +65,7 @@ export function formatBytes(bytes: bigint): string {
 
 export type ComputeRow = { databaseId?: string | null; totalCalls?: string | null; failed?: string | null; totalDurationMs?: string | null };
 export type InferenceRow = { databaseId?: string | null; requestCount?: string | null; totalTokens?: string | null };
-export type StorageRow = { databaseId?: string | null; bytesUploaded?: string | null; bytesDownloaded?: string | null; peakBytes?: string | null };
+export type StorageRow = { databaseId?: string | null; date?: string | null; bytesUploaded?: string | null; bytesDownloaded?: string | null; peakBytes?: string | null };
 export type TransferRow = { databaseId?: string | null; totalRequests?: string | null; totalBytes?: string | null };
 
 export type DatabaseUsage = {
@@ -100,10 +109,14 @@ export function usageByDatabase(rows: UsageRows): DatabaseUsage[] {
     usage.inferenceRequests += big(row.requestCount);
     usage.inferenceTokens += big(row.totalTokens);
   }
+  // Rows are one per bucket per day. A database's size on a day is its buckets
+  // added together; across days it is a high-water mark, so take the largest day.
+  const dayPeaks = new Map<string, bigint>();
   for (const row of rows.storage) {
     const usage = line(row.databaseId);
-    // A peak is a high-water mark, not a flow: take the largest day, don't add days.
-    const peak = big(row.peakBytes);
+    const day = `${usage.databaseId} ${row.date ?? ''}`;
+    const peak = (dayPeaks.get(day) ?? 0n) + big(row.peakBytes);
+    dayPeaks.set(day, peak);
     if (peak > usage.storagePeakBytes) usage.storagePeakBytes = peak;
     usage.storageBytesMoved += big(row.bytesUploaded) + big(row.bytesDownloaded);
   }

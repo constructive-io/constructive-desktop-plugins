@@ -71,22 +71,32 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
+function Partial() {
+  return (
+    <p role='status' className='border-b border-border px-3 py-2 text-xs text-muted-foreground'>
+      There is more data than this screen reads at once, so these rows and totals are partial.
+    </p>
+  );
+}
+
 function Revenue({ api, version }: { api: Api; version: number }) {
   const load = useLoad(() => api.revenue(), [api, version]);
   if (load.state === 'loading') return <PluginEmptyState title='Loading revenue…' />;
   if (load.state === 'error') return <PluginErrorState message={load.message} />;
-  if (!load.value.length) return <PluginEmptyState title='No customers yet' />;
+  const { rows, complete } = load.value;
+  if (!rows.length) return <PluginEmptyState title='No customers yet' />;
   return (
     <>
+      {!complete && <Partial />}
       <div className='grid grid-cols-3 gap-3 p-3'>
-        {revenueTotals(load.value).flatMap((total) => [
+        {revenueTotals(rows).flatMap((total) => [
           <Stat key={`${total.currency}-mrr`} label='Monthly recurring revenue' value={formatMoney(total.mrrMinor, total.currency)} />,
           <Stat key={`${total.currency}-customers`} label='Customers' value={count(total.customers)} />,
           <Stat key={`${total.currency}-paying`} label='Paying' value={count(total.paying)} />,
         ])}
       </div>
       <Table head={['Plan', 'Lifecycle', 'Customers', 'Paying', 'MRR']}>
-        {load.value.map((row) => (
+        {rows.map((row) => (
           <tr key={`${row.planId}-${row.lifecycle}-${row.currency}`}>
             <td className='font-mono text-xs'>{row.planId ?? 'No plan'}</td>
             <td>{row.lifecycle ?? '—'}</td>
@@ -97,14 +107,6 @@ function Revenue({ api, version }: { api: Api; version: number }) {
         ))}
       </Table>
     </>
-  );
-}
-
-function Partial() {
-  return (
-    <p role='status' className='border-b border-border px-3 py-2 text-xs text-muted-foreground'>
-      There is more data than this screen reads at once, so these rows and totals are partial.
-    </p>
   );
 }
 

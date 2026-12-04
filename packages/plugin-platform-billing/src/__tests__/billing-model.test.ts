@@ -19,6 +19,7 @@ test('money is formatted from minor units', () => {
   assert.equal(formatMoney(123456n, 'usd'), '1,234.56 USD');
   assert.equal(formatMoney(-5n, 'usd'), '-0.05 USD');
   assert.equal(formatMoney(1500n, 'jpy'), '1,500 JPY');
+  assert.equal(formatMoney(12345n, 'kwd'), '12.345 KWD');
 });
 
 test('bytes are formatted in binary units', () => {
@@ -26,7 +27,7 @@ test('bytes are formatted in binary units', () => {
   assert.equal(formatBytes(1536n), '1.5 KB');
 });
 
-test('usage rolls daily rows up per database; storage peak is a maximum, not a sum', () => {
+test('usage rolls daily rows up per database; storage peak adds buckets within a day and takes the largest day', () => {
   const lines = usageByDatabase({
     compute: [
       { databaseId: 'a', totalCalls: '2', failed: '1', totalDurationMs: '1500' },
@@ -35,8 +36,9 @@ test('usage rolls daily rows up per database; storage peak is a maximum, not a s
     ],
     inference: [{ databaseId: 'a', requestCount: '4', totalTokens: '100' }],
     storage: [
-      { databaseId: 'a', peakBytes: '10', bytesUploaded: '1', bytesDownloaded: '2' },
-      { databaseId: 'a', peakBytes: '7', bytesUploaded: '3', bytesDownloaded: '0' },
+      { databaseId: 'a', date: '2026-01-01', peakBytes: '10', bytesUploaded: '1', bytesDownloaded: '2' },
+      { databaseId: 'a', date: '2026-01-02', peakBytes: '7', bytesUploaded: '3', bytesDownloaded: '0' },
+      { databaseId: 'a', date: '2026-01-02', peakBytes: '6', bytesUploaded: '0', bytesDownloaded: '0' },
     ],
     transfer: [{ databaseId: 'c', totalRequests: '1', totalBytes: '8' }],
   });
@@ -46,7 +48,7 @@ test('usage rolls daily rows up per database; storage peak is a maximum, not a s
   assert.equal(a.computeFailed, 1n);
   assert.equal(a.computeMs, 2000n);
   assert.equal(a.inferenceTokens, 100n);
-  assert.equal(a.storagePeakBytes, 10n);
+  assert.equal(a.storagePeakBytes, 13n);
   assert.equal(a.storageBytesMoved, 6n);
   assert.equal(lines[2].transferBytes, 8n);
 });

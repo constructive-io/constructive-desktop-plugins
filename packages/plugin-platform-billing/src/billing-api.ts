@@ -17,7 +17,7 @@ const customerSelect = {
 } as const;
 const computeSelect = { databaseId: true, totalCalls: true, failed: true, totalDurationMs: true } as const;
 const inferenceSelect = { databaseId: true, requestCount: true, totalTokens: true } as const;
-const storageSelect = { databaseId: true, bytesUploaded: true, bytesDownloaded: true, peakBytes: true } as const;
+const storageSelect = { databaseId: true, date: true, bytesUploaded: true, bytesDownloaded: true, peakBytes: true } as const;
 const transferSelect = { databaseId: true, totalRequests: true, totalBytes: true } as const;
 
 export type Revenue = usage.InferSelectResult<BillingRevenueSummaryRecord, typeof revenueSelect>;
@@ -61,14 +61,13 @@ export function createBillingApi(host: PluginHost) {
 
   return {
     /** Customers, paying customers and MRR per plan, computed by the database. */
-    async revenue(): Promise<Revenue[]> {
-      const { rows } = await readAll(async (after) => {
+    async revenue() {
+      return readAll<Revenue>(async (after) => {
         const { billingRevenueSummary } = await db.billingRevenueSummaryRecord
           .findMany({ select: revenueSelect, first: PAGE_SIZE, after })
           .unwrap();
         return billingRevenueSummary;
       });
-      return rows;
     },
 
     async customers() {

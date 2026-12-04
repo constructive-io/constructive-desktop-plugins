@@ -40,7 +40,8 @@ test('every request goes to the usage service through the generated SDK, and fai
   };
   const api = createBillingApi(host as never);
   const revenue = await api.revenue();
-  assert.equal(revenue[0].mrrMinor, '500');
+  assert.equal(revenue.rows[0].mrrMinor, '500');
+  assert.equal(revenue.complete, true);
   assert.equal(calls[0].service, 'usage');
   assert.match(calls[0].document, /billingRevenueSummary/);
   assert.equal(calls[0].variables?.first, 500);
