@@ -476,7 +476,13 @@ export function resizeSplit(
   return { ...state, graph };
 }
 
-const PANE_PROPS = ['cwd', 'renderer', 'terminalMode', 'title'];
+// Pane props that set can change, with the values each one allows.
+const PANE_PROPS: Record<string, string[] | null> = {
+  cwd: null,
+  title: null,
+  renderer: ['visual', 'terminal'],
+  terminalMode: ['command', 'shell'],
+};
 
 // One prop on one node: a split's sizes or direction, or a field of a
 // pane's context. A drag ends by setting what it already shows.
@@ -489,9 +495,12 @@ export function setProp(
   const address = target ?? state.view.focus;
   const node = requireNode(state.graph, address);
   if (node.type === SPLIT && name === 'sizes') {
-    if (!Array.isArray(value) || value.some((v) => typeof v !== 'number'))
+    // A terminal line gives text such as "1,3".
+    const sizes =
+      typeof value === 'string' ? value.split(',').map(Number) : value;
+    if (!Array.isArray(sizes) || sizes.some((v) => typeof v !== 'number'))
       fail('invalid_args', 'sizes is a list of numbers, for example 1,3.');
-    return resizeSplit(state, address as string, value as number[]);
+    return resizeSplit(state, address as string, sizes as number[]);
   }
   if (node.type === SPLIT && name === 'direction') {
     if (value !== 'row' && value !== 'column')
@@ -508,9 +517,14 @@ export function setProp(
     );
     return { ...state, graph };
   }
-  if (isPane(node) && PANE_PROPS.includes(name) && typeof value === 'string')
+  if (isPane(node) && name in PANE_PROPS && typeof value === 'string') {
+    const allowed = PANE_PROPS[name];
+    if (allowed && !allowed.includes(value))
+      fail('invalid_args', `${name} is one of: ${allowed.join(', ')}.`);
     return setContext(state, address, { [name]: value });
-  const known = node.type === SPLIT ? ['sizes', 'direction'] : PANE_PROPS;
+  }
+  const known =
+    node.type === SPLIT ? ['sizes', 'direction'] : Object.keys(PANE_PROPS);
   return fail(
     'invalid_args',
     `${address} has no "${name}" to set to that. It has: ${known.join(', ')}.`

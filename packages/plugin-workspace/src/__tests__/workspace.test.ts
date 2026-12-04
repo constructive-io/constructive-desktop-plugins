@@ -352,6 +352,9 @@ test('set changes one prop of a split or a pane', () => {
       .cwd,
     '/workspace/apps/api'
   );
+  assert.equal(store.runLine('set title 2026 --target /b').ok, true);
+  assert.equal(store.runLine('set sizes "1, 3" --target /split1').ok, true);
+  assert.equal(store.runLine('set renderer termnal --target /b').ok, false);
   assert.equal(store.runLine('set sizes 1 --target /split1').ok, false);
   assert.equal(store.runLine('set color red --target /b').ok, false);
 });

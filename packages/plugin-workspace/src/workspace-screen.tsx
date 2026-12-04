@@ -190,14 +190,19 @@ export default function WorkspaceScreen({
     const stop = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', stop);
-      if (sizes !== node.sizes)
-        send(
-          {
-            name: 'node.set',
-            args: { target: node.address, prop: 'sizes', value: sizes },
-          },
-          'drag'
-        );
+      if (sizes === node.sizes) return;
+      const result = send(
+        {
+          name: 'node.set',
+          args: { target: node.address, prop: 'sizes', value: sizes },
+        },
+        'drag'
+      );
+      // A refused size leaves the state as it was, so show that again.
+      if (!result.ok) {
+        before.style.flex = `${node.sizes[at]} 1 0%`;
+        after.style.flex = `${node.sizes[at + 1]} 1 0%`;
+      }
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', stop);

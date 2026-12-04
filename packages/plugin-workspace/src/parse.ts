@@ -61,12 +61,8 @@ export function tokenize(line: string): string[] | null {
 }
 
 function coerce(schema: ArgSchema, raw: string, state: WorkspaceState): Json {
-  if (schema.type === 'json')
-    return /^-?[\d.]+(,-?[\d.]+)+$/.test(raw)
-      ? raw.split(',').map(Number)
-      : /^-?\d+(\.\d+)?$/.test(raw)
-        ? Number(raw)
-        : raw;
+  // The command reads the text: only it knows what the value is for.
+  if (schema.type === 'json') return raw;
   if (schema.type === 'number') return Number(raw);
   if (schema.type === 'boolean') return raw !== 'false';
   if (schema.type === 'array')
