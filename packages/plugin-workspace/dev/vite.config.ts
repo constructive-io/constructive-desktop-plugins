@@ -5,5 +5,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [react(), tailwindcss()],
-  server: { port: 5199, host: true, allowedHosts: true },
+  // Local only. WORKSPACE_DEV_PUBLIC=1 opens it to a preview proxy.
+  server: process.env.WORKSPACE_DEV_PUBLIC
+    ? { port: 5199, host: true, allowedHosts: true }
+    : { port: 5199 },
 });

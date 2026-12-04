@@ -5,6 +5,7 @@ import {
   contextOf,
   insertPane,
   nodeAt,
+  parentScope,
   setContext,
   WorkspaceError,
   type WorkspaceState,
@@ -119,8 +120,11 @@ export const ideCommands: CommandSpec[] = [
       if (!kind)
         throw new WorkspaceError('not_found', `open: nothing at ${target}.`);
       const resource = { kind: url ? 'url' : 'file', id: target };
+      // Only panes in the group on screen: focusing a hidden pane would send
+      // the next commands to something the user cannot see.
       const open = allPanes(state.graph).find(
         (pane) =>
+          parentScope(pane.address) === state.view.scope &&
           pane.kind === kind &&
           (kind === 'explorer'
             ? pane.context.cwd

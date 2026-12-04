@@ -8,6 +8,7 @@ import {
   execute,
 } from './commands.ts';
 import { ideCommands } from './ide-commands.ts';
+import { keyCommands } from './keys.ts';
 import { layoutCommand } from './layouts.ts';
 import { emptyState, WorkspaceError, type WorkspaceState } from './model.ts';
 import { help, parseLine } from './parse.ts';
@@ -64,9 +65,12 @@ const helpCommand = {
 };
 
 export function createRegistryWithPlugins(): CommandRegistry {
-  return createRegistry([...coreCommands, layoutCommand, helpCommand], {
-    ide: ideCommands,
-  });
+  return createRegistry(
+    [...coreCommands, ...keyCommands, layoutCommand, helpCommand],
+    {
+      ide: ideCommands,
+    }
+  );
 }
 
 export function createWorkspaceStore(

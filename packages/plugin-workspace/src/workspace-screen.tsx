@@ -11,7 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
   useEffect,
@@ -24,7 +23,8 @@ import { createPortal } from 'react-dom';
 
 import type { Command } from './commands.ts';
 import { LAYOUTS } from './layouts.ts';
-import { allPanes, type LayoutNode, layoutOf, nodeAt } from './model.ts';
+import { keyOf, keysOf } from './keys.ts';
+import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
 import {
@@ -96,19 +96,19 @@ export default function WorkspaceScreen({
   // moves hosts between slots, so a pane keeps its state when it moves.
   const hosts = useRef(new Map<string, HTMLElement>());
   const panes = allPanes(state.graph);
-  function hostOf(address: string) {
-    let host = hosts.current.get(address);
+  function hostOf(id: string) {
+    let host = hosts.current.get(id);
     if (!host) {
       host = document.createElement('div');
       host.className = 'flex min-h-0 min-w-0 flex-1 flex-col';
-      hosts.current.set(address, host);
+      hosts.current.set(id, host);
     }
     return host;
   }
   useEffect(() => {
-    const live = new Set(panes.map((pane) => pane.address));
-    for (const address of hosts.current.keys())
-      if (!live.has(address)) hosts.current.delete(address);
+    const live = new Set(panes.map((pane) => pane.id));
+    for (const id of hosts.current.keys())
+      if (!live.has(id)) hosts.current.delete(id);
   });
 
   function send(command: Command, source = 'click') {
@@ -126,26 +126,39 @@ export default function WorkspaceScreen({
     });
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  function onKeyDown(event: globalThis.KeyboardEvent) {
     const target = event.target as HTMLElement;
-    if (target.closest('input, textarea, select, [contenteditable]')) return;
-    const mod = event.metaKey || event.ctrlKey;
-    const key = event.key.toLowerCase();
-    let command: Command | null = null;
-    if (mod && key === 'z')
-      command = { name: event.shiftKey ? 'history.redo' : 'history.undo' };
-    else if (mod || event.altKey) return;
-    else if (key === 'u') command = { name: 'nav.up' };
-    else if (key === 'enter') command = { name: 'nav.enter' };
-    else if (key === ']')
-      command = { name: 'pane.focus', args: { target: 'next' } };
-    else if (key === '[')
-      command = { name: 'pane.focus', args: { target: 'prev' } };
-    else if (key === ':') bar.current?.focus();
-    else return;
-    event.preventDefault();
-    if (command) send(command, 'key');
+    const typing = target.closest?.(
+      'input, textarea, select, [contenteditable]'
+    );
+    const key = keyOf(event);
+    // While typing, plain keys are text and undo belongs to the text field.
+    if (typing && (!/^(mod|alt)\+/.test(key) || /\+z$/.test(key))) return;
+    const line = keysOf(store.getSnapshot().graph)[key];
+    if (line) {
+      event.preventDefault();
+      const result = store.runLine(line, { source: 'key' });
+      setStatus({ command: store.log().at(-1)?.command, result });
+    } else if (key === ':' && !typing) {
+      event.preventDefault();
+      bar.current?.focus();
+    }
   }
+
+  // On the document, so shortcuts still work when focus falls back to the
+  // page, as it does after clicking a button that then disables itself.
+  const root = useRef<HTMLDivElement>(null);
+  const keys = useRef(onKeyDown);
+  keys.current = onKeyDown;
+  useEffect(() => {
+    const listen = (event: globalThis.KeyboardEvent) => {
+      const target = event.target as Node;
+      if (target === document.body || root.current?.contains(target))
+        keys.current(event);
+    };
+    document.addEventListener('keydown', listen);
+    return () => document.removeEventListener('keydown', listen);
+  }, []);
 
   function startResize(
     event: PointerEvent<HTMLDivElement>,
@@ -311,7 +324,7 @@ export default function WorkspaceScreen({
             <X className="size-3.5" />
           </button>
         </header>
-        <Slot host={hostOf(node.address)} />
+        <Slot host={hostOf(node.id)} />
       </section>
     );
   }
@@ -319,15 +332,14 @@ export default function WorkspaceScreen({
   const layout = layoutOf(state.graph, state.view.scope);
   const hints = line ? complete(line, state, store.registry).slice(0, 10) : [];
   const focusedGroup =
-    state.view.focus &&
-    nodeAt(state.graph, state.view.focus)?.type === 'layout/group';
+    state.view.focus && nodeAt(state.graph, state.view.focus)?.type === GROUP;
   const result = status.result;
 
   return (
     <div
       className="flex h-full min-h-0 w-full flex-col bg-background text-foreground outline-none"
+      ref={root}
       tabIndex={0}
-      onKeyDown={onKeyDown}
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
         <button
@@ -471,9 +483,19 @@ export default function WorkspaceScreen({
 
       {panes.map((pane) =>
         createPortal(
-          <PaneBody store={store} pane={pane} />,
-          hostOf(pane.address),
-          pane.address
+          // A portal's events reach its React parent, not the pane frame its
+          // host sits in, so the body reports its own focus.
+          <div
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
+            onMouseDownCapture={() =>
+              store.getSnapshot().view.focus !== pane.address &&
+              send({ name: 'pane.focus', args: { target: pane.address } })
+            }
+          >
+            <PaneBody store={store} pane={pane} />
+          </div>,
+          hostOf(pane.id),
+          pane.id
         )
       )}
     </div>

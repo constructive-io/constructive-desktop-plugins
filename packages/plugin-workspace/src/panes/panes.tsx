@@ -122,6 +122,11 @@ function Explorer({ store, pane }: PaneProps) {
   );
 }
 
+// Unsaved text, one buffer per file, shared by every view of that file.
+const drafts = new Map<string, string>();
+const textOf = (path: string) =>
+  drafts.get(path) ?? readFile(path) ?? `// ${path || 'No file'}\n`;
+
 function Editor({ pane }: PaneProps) {
   const path = pane.context.resource?.id ?? '';
   return (
@@ -130,7 +135,8 @@ function Editor({ pane }: PaneProps) {
       aria-label={`Editor for ${path}`}
       className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-xs leading-5 outline-none"
       spellCheck={false}
-      defaultValue={readFile(path) ?? `// ${path || 'No file'}\n`}
+      defaultValue={textOf(path)}
+      onChange={(event) => drafts.set(path, event.target.value)}
     />
   );
 }
@@ -283,7 +289,7 @@ export const PANES: Record<string, PaneDefinition> = {
     icon: FileCode,
     Visual: Editor,
     text: ({ pane }) =>
-      (readFile(pane.context.resource?.id ?? '') ?? '')
+      textOf(pane.context.resource?.id ?? '')
         .trimEnd()
         .split('\n')
         .map((line, index) => `${String(index + 1).padStart(3)}  ${line}`)

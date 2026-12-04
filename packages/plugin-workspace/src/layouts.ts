@@ -1,5 +1,5 @@
 import type { CommandSpec } from './commands.ts';
-import { emptyState, WorkspaceError } from './model.ts';
+import { emptyState, WorkspaceError, type WorkspaceState } from './model.ts';
 
 // Each layout is a script of terminal lines. Building a layout is replaying
 // its commands on an empty workspace, so layouts need no code of their own.
@@ -77,13 +77,17 @@ export const layoutCommand: CommandSpec = {
     required: ['name'],
     properties: { name: { type: 'string', enum: Object.keys(LAYOUTS) } },
   },
-  run: (_state, args, ctx) => {
+  run: (current, args, ctx) => {
     const layout = LAYOUTS[args.name];
     if (!layout)
       throw new WorkspaceError('not_found', `No layout "${args.name}".`);
-    return layout.script.reduce(
+    return layout.script.reduce<WorkspaceState>(
       (state, line) => ctx.run(state, line),
-      emptyState()
+      // A layout replaces the panes and keeps the rest, such as the keys.
+      {
+        ...emptyState(),
+        graph: { ...emptyState().graph, meta: current.graph.meta },
+      }
     );
   },
 };

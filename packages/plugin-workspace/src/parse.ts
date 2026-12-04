@@ -235,14 +235,12 @@ export function complete(
   };
   if (!tokens.length)
     return match(
-      registry
-        .list()
-        .flatMap((spec) =>
-          [...(spec.aliases ?? []), spec.name].map((value) => ({
-            value,
-            detail: spec.summary,
-          }))
-        )
+      registry.list().flatMap((spec) =>
+        [...(spec.aliases ?? []), spec.name].map((value) => ({
+          value,
+          detail: spec.summary,
+        }))
+      )
     );
   const spec = registry.get(tokens[0]);
   if (!spec) return [];

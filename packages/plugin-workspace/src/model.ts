@@ -23,6 +23,7 @@ export type LayoutNode =
   | {
       type: 'pane';
       address: string;
+      id: string;
       name: string;
       kind: string;
       context: PaneContext;
@@ -39,7 +40,8 @@ export type LayoutNode =
 
 export const ROOT = 'root';
 export const SPLIT = 'layout/split';
-export const GROUP = 'layout/group';
+// A group is an FBP subnet: a node that holds its own nodes and edges.
+export const GROUP = 'subnet';
 const PANE = 'pane/';
 
 type Scope = { nodes: Node[]; edges: Edge[] };
@@ -163,6 +165,11 @@ const edge = (child: string, container: string): Edge => ({
 });
 
 function nextName(scope: Scope, base: string): string {
+  if (!/^[\w.-]+$/.test(base))
+    fail(
+      'invalid_args',
+      `"${base}" is not a name. Use letters, digits, dot, dash or underscore.`
+    );
   const taken = new Set(scope.nodes.map((n) => n.name));
   if (!taken.has(base) && !/\d$/.test(base) && base !== ROOT) return base;
   const stem = base.replace(/\d+$/, '');
@@ -304,6 +311,7 @@ function paneNode(scope: Scope, pane: NewPane): Node {
     name: nextName(scope, pane.name ?? pane.kind),
     type: `${PANE}${pane.kind}`,
     props: [
+      { name: 'id', type: 'string', value: globalThis.crypto.randomUUID() },
       { name: 'context', type: 'json', value: (pane.context ?? {}) as Json },
     ],
   };
@@ -357,20 +365,20 @@ export function closeNode(
       ),
     };
   });
-  const focusGone =
-    state.view.focus === address ||
-    state.view.focus?.startsWith(`${address}/`) === true;
-  const scopeGone =
-    state.view.scope === address || state.view.scope.startsWith(`${address}/`);
-  const viewScope = scopeGone ? scopePath : state.view.scope;
+  // The view may point inside what was closed: a split takes its panes and
+  // groups with it, and their addresses do not start with the split's.
+  let viewScope = state.view.scope;
+  while (viewScope !== '/' && nodeAt(graph, viewScope)?.type !== GROUP)
+    viewScope = parentScope(viewScope);
+  const focusKept =
+    viewScope === state.view.scope &&
+    state.view.focus &&
+    nodeAt(graph, state.view.focus);
   return {
     graph,
     view: {
       scope: viewScope,
-      focus:
-        focusGone || scopeGone
-          ? firstFocus(graph, viewScope)
-          : state.view.focus,
+      focus: focusKept ? state.view.focus : firstFocus(graph, viewScope),
     },
   };
 }
@@ -392,15 +400,49 @@ export function movePane(
   const scope = scopeAt(state.graph, scopePath);
   if (subtree(scope, node.name).includes(other.name))
     fail('inside_itself', 'A split cannot move inside itself.');
+  // Taking the pane out of a two-child split removes that split; its other
+  // child then stands where the split stood.
+  const container = parentOf(scope, node.name);
+  const siblings = container ? childrenOf(scope, container) : [];
+  const anchorName =
+    other.name === container && other.type === SPLIT && siblings.length === 2
+      ? siblings.find((name) => name !== node.name)
+      : other.name;
   const graph = updateScope(state.graph, scopePath, (s) => {
     const detached = detach(s, node.name);
     const without = {
       nodes: detached.nodes.filter((n) => n !== node),
       edges: detached.edges,
     };
-    return insertBeside(without, other.name, side, node);
+    return insertBeside(without, anchorName, side, node);
   });
   return { graph, view: { ...state.view, focus: address } };
+}
+
+export const PANEL = 'panel';
+
+// Opens a terminal along the bottom of the group on screen, or closes it.
+export function toggleTerminal(state: WorkspaceState): WorkspaceState {
+  const scopePath = state.view.scope;
+  const scope = scopeAt(state.graph, scopePath);
+  const address = join(scopePath, PANEL);
+  if (scope.nodes.some((n) => n.name === PANEL)) {
+    const back = state.view.focus === address ? null : state.view.focus;
+    const closed = closeNode(state, address);
+    return back ? { ...closed, view: { ...closed.view, focus: back } } : closed;
+  }
+  const top = childrenOf(scope, ROOT)[0];
+  const focused = state.view.focus && nodeAt(state.graph, state.view.focus);
+  const cwd = focused && isPane(focused) ? contextOf(focused).cwd : undefined;
+  const next = insertPane(state, top ? join(scopePath, top) : null, 'down', {
+    kind: 'terminal',
+    name: PANEL,
+    context: cwd ? { cwd } : {},
+  });
+  const split = parentOf(scopeAt(next.graph, scopePath), PANEL);
+  return split && split !== ROOT
+    ? resizeSplit(next, join(scopePath, split), [7, 3])
+    : next;
 }
 
 export function resizeSplit(
@@ -473,7 +515,25 @@ export function groupNode(
           : e
       ),
   }));
-  return { graph, view: { ...state.view, focus: join(scopePath, group.name) } };
+  const groupAddress = join(scopePath, group.name);
+  // Everything that moved has a new address under the group.
+  const moved = (address: string | null) => {
+    if (!address) return address;
+    for (const name of inside) {
+      const old = join(scopePath, name);
+      if (address === old || address.startsWith(`${old}/`))
+        return join(groupAddress, name) + address.slice(old.length);
+    }
+    return address;
+  };
+  const viewScope = moved(state.view.scope);
+  return {
+    graph,
+    view:
+      viewScope === state.view.scope
+        ? { scope: viewScope, focus: groupAddress }
+        : { scope: viewScope, focus: moved(state.view.focus) },
+  };
 }
 
 export function enter(
@@ -539,6 +599,7 @@ export function layoutOf(graph: Graph, scopePath: string): LayoutNode | null {
     return {
       type: 'pane',
       address,
+      id: prop(node, 'id', address),
       name,
       kind: paneKind(node),
       context: contextOf(node),
@@ -568,6 +629,8 @@ function focusOrder(graph: Graph, scopePath: string): string[] {
 
 export type PaneEntry = {
   address: string;
+  // Stays the same when the pane moves into a group and its address changes.
+  id: string;
   name: string;
   kind: string;
   context: PaneContext;
@@ -582,6 +645,7 @@ export function allPanes(graph: Graph): PaneEntry[] {
       if (isPane(node))
         out.push({
           address,
+          id: prop(node, 'id', address),
           name: node.name,
           kind: paneKind(node),
           context: contextOf(node),

@@ -31,10 +31,9 @@ export function Console({
   const end = useRef<HTMLDivElement>(null);
   const cwd = pane.context.cwd ?? '/workspace';
 
-  useEffect(
-    () => end.current?.scrollIntoView({ block: 'nearest' }),
-    [lines, hints]
-  );
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [lines, hints]);
 
   function run(line: string) {
     const typed: Line = { kind: 'in', text: `${pane.name} ${cwd} $ ${line}` };

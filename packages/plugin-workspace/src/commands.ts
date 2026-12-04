@@ -12,6 +12,7 @@ import {
   paneKind,
   resizeSplit,
   setContext,
+  toggleTerminal,
   up,
   WorkspaceError,
   type WorkspaceState,
@@ -397,6 +398,14 @@ export const coreCommands: CommandSpec[] = [
     mutates: true,
     args: { properties: {} },
     run: (state) => up(state),
+  },
+  {
+    name: 'workspace.toggleTerminal',
+    aliases: ['toggle-terminal'],
+    summary: 'Open or close a terminal along the bottom (`).',
+    mutates: true,
+    args: { properties: {} },
+    run: (state) => toggleTerminal(state),
   },
   {
     name: 'workspace.panes',

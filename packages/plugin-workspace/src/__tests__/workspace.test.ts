@@ -1,8 +1,11 @@
+import { validateGraph } from '@fbp/evaluator';
+import { getNode } from '@fbp/spec';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { coreCommands, createRegistry } from '../commands.ts';
 import { LAYOUTS } from '../layouts.ts';
+import { keyOf, keysOf } from '../keys.ts';
 import { allPanes, emptyState, layoutOf, outline } from '../model.ts';
 import { complete, help, parseLine } from '../parse.ts';
 import {
@@ -225,4 +228,135 @@ test('a plugin may only register commands under its own name', () => {
     () => createRegistry(coreCommands, { ide: [clash] }),
     /registered twice/
   );
+});
+
+test('moving a pane beside its own two-pane split keeps the pane', () => {
+  const store = workspace([
+    'insert right editor --name a',
+    'insert right editor --name b',
+    'focus /b',
+    'split column terminal --name c',
+  ]);
+  assert.equal(store.runLine('move left /split2 --target /c').ok, true);
+  assert.deepEqual(order(store), ['a', 'c', 'b']);
+});
+
+test('closing or grouping a split keeps the view on something that exists', () => {
+  const closing = workspace([
+    'insert right editor --name a',
+    'insert right editor --name b',
+    'split column terminal --name c',
+    'group /c --name g',
+    'enter /g',
+  ]);
+  // /split2 holds b and the group the view is inside.
+  assert.equal(closing.runLine('close /split2').ok, true);
+  assert.deepEqual(closing.getSnapshot().view, { scope: '/', focus: '/a' });
+
+  const grouping = workspace(['layout debug', 'enter /servers']);
+  const ids = allPanes(grouping.getSnapshot().graph).map((p) => p.id);
+  assert.equal(grouping.runLine('group /split1 --name outer').ok, true);
+  assert.deepEqual(grouping.getSnapshot().view, {
+    scope: '/outer/servers',
+    focus: '/outer/servers/api',
+  });
+  // A pane keeps its id when grouping changes its address.
+  assert.deepEqual(
+    allPanes(grouping.getSnapshot().graph)
+      .map((p) => p.id)
+      .sort(),
+    [...ids].sort()
+  );
+});
+
+test('a pane name cannot contain a slash', () => {
+  const store = workspace(['layout debug']);
+  const before = store.getSnapshot();
+  const result = store.runLine('insert right editor --name servers/api');
+  assert.equal(result.ok === false && result.error.code, 'invalid_args');
+  assert.equal(store.getSnapshot(), before);
+});
+
+test('open does not focus a pane in a group that is not on screen', () => {
+  const store = workspace([
+    'open /workspace/README.md',
+    'group /README-md --name docs',
+    'insert right terminal --name t',
+  ]);
+  assert.equal(store.runLine('open /workspace/README.md').ok, true);
+  const { view } = store.getSnapshot();
+  assert.equal(view.scope, '/');
+  assert.equal(view.focus, '/README-md');
+});
+
+test('the backtick command opens a bottom terminal in the focused folder and closes it', () => {
+  const store = workspace(['layout grid', 'focus /api']);
+  store.runLine(keysOf(store.getSnapshot().graph)['`']);
+  const layout = layoutOf(store.getSnapshot().graph, '/');
+  assert.equal(layout?.type === 'split' && layout.direction, 'column');
+  assert.equal(
+    layout?.type === 'split' && layout.children.at(-1)?.name,
+    'panel'
+  );
+  const panel = allPanes(store.getSnapshot().graph).find(
+    (p) => p.name === 'panel'
+  );
+  assert.equal(panel?.context.cwd, '/workspace/apps/api');
+  store.runLine('toggle-terminal');
+  assert.equal(
+    allPanes(store.getSnapshot().graph).some((p) => p.name === 'panel'),
+    false
+  );
+});
+
+test('keys are workspace state: bind, undo, save and load', () => {
+  const store = workspace(['layout zen']);
+  const press = {
+    metaKey: false,
+    ctrlKey: true,
+    altKey: false,
+    shiftKey: false,
+  };
+  assert.equal(keyOf({ ...press, key: 'j' }), 'mod+j');
+  assert.equal(
+    keyOf({ ...press, ctrlKey: false, shiftKey: true, key: ':' }),
+    ':'
+  );
+  assert.equal(store.runLine('bind Ctrl+J "split column terminal"').ok, true);
+  assert.equal(
+    keysOf(store.getSnapshot().graph)['mod+j'],
+    'split column terminal'
+  );
+  assert.equal(store.runLine('unbind u').ok, true);
+  assert.equal(keysOf(store.getSnapshot().graph).u, undefined);
+  const bad = store.runLine('bind mod+k nonsense');
+  assert.equal(bad.ok === false && bad.error.code, 'unknown_command');
+  store.runLine('save keyed');
+  store.runLine('undo');
+  assert.equal(keysOf(store.getSnapshot().graph).u, 'up');
+  store.runLine('layout grid');
+  assert.equal(
+    keysOf(store.getSnapshot().graph)['mod+j'],
+    'split column terminal'
+  );
+  store.runLine('keys.reset');
+  assert.equal(keysOf(store.getSnapshot().graph)['mod+j'], undefined);
+  store.runLine('load keyed');
+  assert.equal(
+    keysOf(store.getSnapshot().graph)['mod+j'],
+    'split column terminal'
+  );
+  assert.equal(keysOf(store.getSnapshot().graph).u, undefined);
+});
+
+test('a saved workspace is a graph the FBP packages read', () => {
+  const store = workspace([
+    'layout debug',
+    'bind mod+j "split column terminal"',
+  ]);
+  const graph = JSON.parse(JSON.stringify(store.getSnapshot().graph));
+  assert.deepEqual(validateGraph(graph), []);
+  for (const pane of allPanes(graph))
+    assert.equal(getNode(graph, pane.address)?.name, pane.name, pane.address);
+  assert.equal(getNode(graph, '/servers')?.type, 'subnet');
 });

@@ -13,6 +13,12 @@ command. Plan: [constructive-planning#2630](https://github.com/constructive-io/c
 - Layouts are scripts of commands (`src/layouts.ts`).
 - A plugin's commands sit under its own name; the `ide.*` commands give each
   pane its own folder (`src/ide-commands.ts`).
+- Keys are state too (`src/keys.ts`): a map from a key to a terminal line,
+  kept in the graph's `meta`, changed with `bind`, `unbind` and `keys.reset`,
+  listed with `keys`. The backtick key runs `toggle-terminal`, which opens or
+  closes a terminal along the bottom.
+- A group is an FBP `subnet`, so `@fbp/spec` paths and `validateGraph` from
+  `@fbp/evaluator` read a saved workspace as they read any flow.
 - React renders the state and sends commands (`src/workspace-screen.tsx`). Each
   pane keeps one DOM host, so it keeps its state when the layout moves it.
 
@@ -24,6 +30,7 @@ page.
 ```sh
 pnpm install
 pnpm --filter @constructive-desktop/plugin-workspace dev   # http://localhost:5199
+# WORKSPACE_DEV_PUBLIC=1 serves it to other hosts, for a preview proxy
 pnpm --filter @constructive-desktop/plugin-workspace test
 ```
 
