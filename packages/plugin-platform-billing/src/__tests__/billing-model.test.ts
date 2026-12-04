@@ -1,18 +1,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { formatBytes, formatMoney, revenueTotals, usageByDatabase, windowStart } from '../billing-model.ts';
+import { formatBytes, formatMoney, paymentReason, revenueOverview, usageByDatabase, windowStart } from '../billing-model.ts';
 
-test('revenue totals are kept per currency and stay exact past 2^53', () => {
-  const totals = revenueTotals([
+test('customers are counted once, MRR is kept per currency and stays exact past 2^53', () => {
+  const overview = revenueOverview([
     { currency: 'usd', customers: '2', paying: '1', mrrMinor: '9007199254740993' },
     { currency: 'USD', customers: '3', paying: '3', mrrMinor: '7' },
     { currency: 'eur', customers: '1', paying: '0', mrrMinor: null },
+    { currency: null, customers: '1', paying: '0', mrrMinor: '0' },
   ]);
-  assert.deepEqual(totals, [
-    { currency: 'eur', customers: 1n, paying: 0n, mrrMinor: 0n },
-    { currency: 'usd', customers: 5n, paying: 4n, mrrMinor: 9007199254741000n },
-  ]);
+  assert.deepEqual(overview, {
+    customers: 7n,
+    paying: 4n,
+    mrr: [
+      { currency: 'eur', mrrMinor: 0n },
+      { currency: 'usd', mrrMinor: 9007199254741000n },
+    ],
+  });
+});
+
+test('a past-due account says since when and when grace ends', () => {
+  assert.equal(paymentReason(undefined), null);
+  assert.equal(paymentReason({ providerStatus: 'active' }), null);
+  assert.equal(
+    paymentReason({ pastDueSince: '2026-12-04T09:58:42+00:00', graceDeadlineAt: '2026-12-11T09:58:42+00:00' }),
+    'Payment past due since 2026-12-04, grace ends 2026-12-11',
+  );
 });
 
 test('money is formatted from minor units', () => {

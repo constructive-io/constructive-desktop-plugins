@@ -47,3 +47,19 @@ test('every request goes to the usage service through the generated SDK, and fai
   assert.equal(calls[0].variables?.first, 500);
   await assert.rejects(api.customers(), /permission denied/);
 });
+
+test('customers carry the provider payment state of their own entity', async () => {
+  const page = { hasNextPage: false, endCursor: null as string | null };
+  const host = {
+    project: null as null,
+    async graphql<T>(_service: string, document: string): Promise<T> {
+      return (document.includes('billingProviderStates')
+        ? { billingProviderStates: { nodes: [{ entityId: 'b', providerStatus: 'past_due', pastDueSince: '2026-12-04' }], pageInfo: page } }
+        : { billingCustomerOverview: { nodes: [{ entityId: 'a' }, { entityId: 'b' }], pageInfo: page } }) as T;
+    },
+  };
+  const { rows, complete } = await createBillingApi(host as never).customers();
+  assert.equal(complete, true);
+  assert.equal(rows[0].payment, undefined);
+  assert.equal(rows[1].payment?.pastDueSince, '2026-12-04');
+});
