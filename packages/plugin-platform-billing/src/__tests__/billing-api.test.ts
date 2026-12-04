@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createBillingApi, readAll } from '../billing-api.ts';
+import { planLabel } from '../billing-model.ts';
 
 test('readAll follows cursors to the end and drops null rows', async () => {
   const seen: (string | undefined)[] = [];
@@ -62,4 +63,25 @@ test('customers carry the provider payment state of their own entity', async () 
   assert.equal(complete, true);
   assert.equal(rows[0].payment, undefined);
   assert.equal(rows[1].payment?.pastDueSince, '2026-12-04');
+});
+
+test('revenue and customer rows carry the plan name from the plan catalog', async () => {
+  const page = { hasNextPage: false, endCursor: null as string | null };
+  const host = {
+    project: null as null,
+    async graphql<T>(_service: string, document: string): Promise<T> {
+      if (document.includes('billingRevenueSummary')) {
+        return { billingRevenueSummary: { nodes: [{ planId: 'p1' }, { planId: 'gone' }, { planId: null }], pageInfo: page } } as T;
+      }
+      if (document.includes('billingCustomerOverview')) {
+        return { billingCustomerOverview: { nodes: [{ entityId: 'a', planId: 'p1' }], pageInfo: page } } as T;
+      }
+      if (document.includes('billingProviderStates')) return { billingProviderStates: { nodes: [], pageInfo: page } } as T;
+      return { plans: { nodes: [{ id: 'p1', name: 'pro' }], pageInfo: page } } as T;
+    },
+  };
+  const api = createBillingApi(host as never);
+  const revenue = await api.revenue();
+  assert.deepEqual(revenue.rows.map(planLabel), ['pro', 'gone', 'No plan']);
+  assert.equal((await api.customers()).rows[0].planName, 'pro');
 });

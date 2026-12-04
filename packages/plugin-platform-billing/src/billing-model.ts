@@ -150,3 +150,8 @@ export function windowStart(days: number, now = new Date()): string {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (days - 1)));
   return start.toISOString().slice(0, 10);
 }
+
+/** The plan's name; the id only when the plan catalog has no row for it. */
+export function planLabel(row: { planId?: string | null; planName?: string | null }): string {
+  return row.planName ?? row.planId ?? 'No plan';
+}
