@@ -451,7 +451,8 @@ export default function WorkspaceScreen({
             value={line}
             onChange={(event) => setLine(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && line.trim()) {
+              // Only the bare key: mod+enter may be bound to a command.
+              if (keyOf(event) === 'enter' && line.trim()) {
                 runLine(line);
                 setLine('');
               } else if (event.key === 'Tab') {

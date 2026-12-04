@@ -1,3 +1,4 @@
+import { keyOf } from '../keys.ts';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import type { PaneEntry } from '../model.ts';
@@ -61,7 +62,7 @@ export function Console({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Enter' && value.trim()) {
+    if (keyOf(event) === 'enter' && value.trim()) {
       run(value);
       setValue('');
     } else if (event.key === 'Tab') {

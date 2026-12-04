@@ -18,6 +18,7 @@ import {
 } from 'react';
 
 import { listDir, readFile } from '../fs.ts';
+import { keyOf } from '../keys.ts';
 import { allPanes, outline, type PaneEntry } from '../model.ts';
 import type { WorkspaceStore } from '../store.ts';
 import { Console } from './console.tsx';
@@ -201,7 +202,7 @@ function Chat() {
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== 'Enter' || !draft.trim()) return;
+          if (keyOf(event) !== 'enter' || !draft.trim()) return;
           setMessages((all) => [...all, { from: 'you', text: draft }]);
           setDraft('');
         }}
