@@ -31,13 +31,15 @@ export function revenueTotals(rows: RevenueRow[]): RevenueTotals[] {
   return [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
-/** Minor units per major unit differ by currency (JPY 0, USD 2, KWD 3); Intl knows each. */
-function fractionDigits(code: string): number {
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
-  } catch {
-    return 2;
-  }
+// Amounts are in the billing provider's minor units, so the digits follow the
+// provider's (Stripe's) currency tables rather than display conventions: HUF and
+// TWD are stored with two decimals even though they are shown with none.
+const ZERO_DECIMAL = new Set(['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']);
+const THREE_DECIMAL = new Set(['bhd', 'jod', 'kwd', 'omr', 'tnd']);
+
+function fractionDigits(currency: string): number {
+  const code = currency.toLowerCase();
+  return ZERO_DECIMAL.has(code) ? 0 : THREE_DECIMAL.has(code) ? 3 : 2;
 }
 
 export function formatMoney(minor: bigint, currency: string): string {

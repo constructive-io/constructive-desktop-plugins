@@ -20,6 +20,7 @@ test('money is formatted from minor units', () => {
   assert.equal(formatMoney(-5n, 'usd'), '-0.05 USD');
   assert.equal(formatMoney(1500n, 'jpy'), '1,500 JPY');
   assert.equal(formatMoney(12345n, 'kwd'), '12.345 KWD');
+  assert.equal(formatMoney(150000n, 'huf'), '1,500.00 HUF');
 });
 
 test('bytes are formatted in binary units', () => {
