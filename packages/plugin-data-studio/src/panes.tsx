@@ -101,7 +101,15 @@ function Table(props: PaneProps) {
               >
                 {table.columns.map((column) => (
                   <td key={column.name} className="px-2 py-1">
-                    {column.name === 'id' || column.references ? (
+                    {column.name === 'id' ? (
+                      <button
+                        type="button"
+                        title="Show this row in the record pane"
+                        className="hover:underline"
+                      >
+                        {String(row.id)}
+                      </button>
+                    ) : column.references ? (
                       String(row[column.name])
                     ) : (
                       <button

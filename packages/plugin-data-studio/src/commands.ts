@@ -71,12 +71,23 @@ function show(
 function focusedTable(state: WorkspaceState, target?: string) {
   const address = target ?? state.view.focus;
   const pane = allPanes(state.graph).find((p) => p.address === address);
-  if (pane?.kind !== KINDS.table)
+  if (pane?.kind !== KINDS.table || !pane.context.resource)
     throw new WorkspaceError(
       'invalid_args',
-      `${address ?? 'Nothing focused'} is not a table pane.`
+      `${address ?? 'Nothing focused'} is not a pane showing a table.`
     );
   return pane;
+}
+
+function checkColumns(name: string, columns: string[]) {
+  const unknown = columns.find(
+    (column) => !tableOf(name).columns.some((c) => c.name === column)
+  );
+  if (unknown !== undefined)
+    throw new WorkspaceError(
+      'invalid_args',
+      `${name} has no column "${unknown}".`
+    );
 }
 
 const target = {
@@ -119,10 +130,14 @@ export const dataCommands: CommandSpec[] = [
       const where = args.where
         ? Object.fromEntries(new URLSearchParams(args.where))
         : {};
+      checkColumns(args.table, Object.keys(where));
       const id = formatQuery({ table: args.table, where });
-      const open = visible(state, KINDS.table).find(
-        (pane) => pane.context.resource?.id === id
-      );
+      // A named pane is always a new one; otherwise the open one is reused.
+      const open =
+        !args.name &&
+        visible(state, KINDS.table).find(
+          (pane) => pane.context.resource?.id === id
+        );
       if (open)
         return { ...state, view: { ...state.view, focus: open.address } };
       return insertPane(state, null, args.side ?? 'right', {
@@ -149,11 +164,7 @@ export const dataCommands: CommandSpec[] = [
     run: (state, args) => {
       const pane = focusedTable(state, args.target);
       const query = parseQuery(pane.context.resource.id);
-      if (!tableOf(query.table).columns.some((c) => c.name === args.column))
-        throw new WorkspaceError(
-          'invalid_args',
-          `${query.table} has no column "${args.column}".`
-        );
+      checkColumns(query.table, [args.column]);
       const where = { ...query.where, [args.column]: String(args.value) };
       return setContext(state, pane.address, {
         resource: { kind: 'table', id: formatQuery({ ...query, where }) },

@@ -82,6 +82,22 @@ test('a filter is pane state: it undoes and survives save and load', () => {
   store.runLine('load');
   assert.equal(resources(store).orders, 'orders?status=paid');
   assert.equal(store.runLine('where colour red --target /orders').ok, false);
+  assert.equal(store.runLine('table orders --where stauts=paid').ok, false);
+});
+
+test('a table pane with no table refuses a filter, and a named pane is new', () => {
+  const store = studio([
+    'table orders',
+    'split row data.table --name empty',
+    'table orders --name again',
+  ]);
+  assert.equal(store.runLine('where status paid --target /empty').ok, false);
+  assert.equal(store.runLine('unfilter --target /empty').ok, false);
+  assert.deepEqual(Object.keys(resources(store)).sort(), [
+    'again',
+    'empty',
+    'orders',
+  ]);
 });
 
 test('the core commands arrange data panes like any other pane', () => {
