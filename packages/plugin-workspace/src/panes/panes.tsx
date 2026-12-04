@@ -358,8 +358,10 @@ export const PANES: Record<string, PaneDefinition> = {
   },
 };
 
-export function PaneBody(props: PaneProps) {
-  const definition = PANES[props.pane.kind];
+export function PaneBody(
+  props: PaneProps & { definitions?: Record<string, PaneDefinition> }
+) {
+  const definition = (props.definitions ?? PANES)[props.pane.kind];
   if (!definition)
     return (
       <p className="p-3 text-xs text-muted-foreground">

@@ -1,0 +1,3 @@
+@import '@constructive-desktop/plugin-workspace/dev.css';
+@source '../src';
+@source '../../plugin-workspace/src';

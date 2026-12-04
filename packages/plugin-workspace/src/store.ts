@@ -2,14 +2,17 @@ import {
   type Command,
   type CommandContext,
   type CommandRegistry,
-  coreCommands,
+  type CommandSpec,
+  coreCommandsFor,
   createRegistry,
   type Executed,
   execute,
+  PANE_KINDS,
 } from './commands.ts';
+import type { WorkspaceExtension } from './extension.ts';
 import { ideCommands } from './ide-commands.ts';
 import { keyCommands } from './keys.ts';
-import { layoutCommand } from './layouts.ts';
+import { type Layout, layoutCommandFor, LAYOUTS } from './layouts.ts';
 import { emptyState, WorkspaceError, type WorkspaceState } from './model.ts';
 import { help, parseLine } from './parse.ts';
 
@@ -35,6 +38,7 @@ export type Result = Executed;
 
 export type WorkspaceStore = {
   registry: CommandRegistry;
+  layouts: Record<string, Layout>;
   getSnapshot(): WorkspaceState;
   subscribe(listener: () => void): () => void;
   dispatch(
@@ -64,12 +68,45 @@ const helpCommand = {
   }),
 };
 
-export function createRegistryWithPlugins(): CommandRegistry {
-  return createRegistry(
-    [...coreCommands, ...keyCommands, layoutCommand, helpCommand],
-    {
-      ide: ideCommands,
+// The built-in layouts plus the ones extensions add.
+export function layoutsWith(
+  extensions: WorkspaceExtension[] = []
+): Record<string, Layout> {
+  const layouts = { ...LAYOUTS };
+  for (const extension of extensions)
+    for (const [name, layout] of Object.entries(extension.layouts ?? {})) {
+      if (layouts[name])
+        throw new Error(`Layout "${name}" is registered twice.`);
+      layouts[name] = layout;
     }
+  return layouts;
+}
+
+export function createRegistryWithPlugins(
+  extensions: WorkspaceExtension[] = []
+): CommandRegistry {
+  const kinds = [...PANE_KINDS];
+  const plugins: Record<string, CommandSpec[]> = { ide: ideCommands };
+  for (const extension of extensions) {
+    if (plugins[extension.id])
+      throw new Error(`Extension "${extension.id}" is registered twice.`);
+    for (const kind of Object.keys(extension.panes ?? {})) {
+      if (!kind.startsWith(`${extension.id}.`))
+        throw new Error(
+          `Extension ${extension.id} may only add ${extension.id}.* panes, not ${kind}.`
+        );
+      kinds.push(kind);
+    }
+    plugins[extension.id] = extension.commands ?? [];
+  }
+  return createRegistry(
+    [
+      ...coreCommandsFor(kinds),
+      ...keyCommands,
+      layoutCommandFor(layoutsWith(extensions)),
+      helpCommand,
+    ],
+    plugins
   );
 }
 
@@ -77,10 +114,12 @@ export function createWorkspaceStore(
   options: {
     persistence?: WorkspacePersistence;
     registry?: CommandRegistry;
+    extensions?: WorkspaceExtension[];
     initial?: WorkspaceState;
   } = {}
 ): WorkspaceStore {
-  const registry = options.registry ?? createRegistryWithPlugins();
+  const registry =
+    options.registry ?? createRegistryWithPlugins(options.extensions);
   const persistence = options.persistence ?? memoryPersistence();
   let state = options.initial ?? emptyState();
   let undo: WorkspaceState[] = [];
@@ -177,6 +216,7 @@ export function createWorkspaceStore(
 
   return {
     registry,
+    layouts: layoutsWith(options.extensions),
     getSnapshot: () => state,
     subscribe(listener) {
       listeners.add(listener);

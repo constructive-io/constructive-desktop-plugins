@@ -3,7 +3,8 @@ import { emptyState, WorkspaceError, type WorkspaceState } from './model.ts';
 
 // Each layout is a script of terminal lines. Building a layout is replaying
 // its commands on an empty workspace, so layouts need no code of their own.
-export const LAYOUTS: Record<string, { summary: string; script: string[] }> = {
+export type Layout = { summary: string; script: string[] };
+export const LAYOUTS: Record<string, Layout> = {
   ide: {
     summary:
       'Explorer, two editors, two terminals in different folders, chat and changes.',
@@ -67,7 +68,9 @@ export const LAYOUTS: Record<string, { summary: string; script: string[] }> = {
   },
 };
 
-export const layoutCommand: CommandSpec = {
+export const layoutCommandFor = (
+  layouts: Record<string, Layout>
+): CommandSpec => ({
   name: 'workspace.layout',
   aliases: ['layout'],
   summary: 'Replace the workspace with a named layout.',
@@ -75,10 +78,10 @@ export const layoutCommand: CommandSpec = {
   mutates: true,
   args: {
     required: ['name'],
-    properties: { name: { type: 'string', enum: Object.keys(LAYOUTS) } },
+    properties: { name: { type: 'string', enum: Object.keys(layouts) } },
   },
   run: (current, args, ctx) => {
-    const layout = LAYOUTS[args.name];
+    const layout = layouts[args.name];
     if (!layout)
       throw new WorkspaceError('not_found', `No layout "${args.name}".`);
     return layout.script.reduce<WorkspaceState>(
@@ -90,4 +93,6 @@ export const layoutCommand: CommandSpec = {
       }
     );
   },
-};
+});
+
+export const layoutCommand = layoutCommandFor(LAYOUTS);

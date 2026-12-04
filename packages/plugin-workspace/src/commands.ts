@@ -181,10 +181,10 @@ export const PANE_KINDS = [
 const address: ArgSchema = { type: 'string', format: 'address' };
 const SIDES = ['left', 'right', 'up', 'down'];
 
-const paneArgs: Record<string, ArgSchema> = {
+const paneArgsFor = (kinds: string[]): Record<string, ArgSchema> => ({
   kind: {
     type: 'string',
-    enum: PANE_KINDS,
+    enum: kinds,
     description: 'What the pane shows.',
   },
   name: { type: 'string', description: 'Name of the pane in its group.' },
@@ -204,7 +204,7 @@ const paneArgs: Record<string, ArgSchema> = {
     description: 'How the pane shows it.',
   },
   title: { type: 'string' },
-};
+});
 
 function newPane(
   state: WorkspaceState,
@@ -224,254 +224,261 @@ function newPane(
   };
 }
 
-export const coreCommands: CommandSpec[] = [
-  {
-    name: 'pane.insert',
-    aliases: ['insert-pane', 'insert'],
-    summary: 'Add a pane on one side of a pane.',
-    positional: ['side', 'kind'],
-    mutates: true,
-    args: {
-      required: ['side'],
-      properties: {
-        side: {
-          type: 'string',
-          enum: SIDES,
-          description: 'Where the new pane goes.',
+// The core commands, for the pane kinds this workspace has.
+export function coreCommandsFor(kinds: string[]): CommandSpec[] {
+  const paneArgs = paneArgsFor(kinds);
+  return [
+    {
+      name: 'pane.insert',
+      aliases: ['insert-pane', 'insert'],
+      summary: 'Add a pane on one side of a pane.',
+      positional: ['side', 'kind'],
+      mutates: true,
+      args: {
+        required: ['side'],
+        properties: {
+          side: {
+            type: 'string',
+            enum: SIDES,
+            description: 'Where the new pane goes.',
+          },
+          anchor: {
+            ...address,
+            description: 'Pane to insert beside. Default: the focused pane.',
+          },
+          ...paneArgs,
         },
-        anchor: {
-          ...address,
-          description: 'Pane to insert beside. Default: the focused pane.',
+      },
+      run: (state, args) =>
+        insertPane(
+          state,
+          args.anchor,
+          args.side,
+          newPane(state, args, args.anchor)
+        ),
+    },
+    {
+      name: 'pane.split',
+      aliases: ['split'],
+      summary:
+        'Split a pane in two. The new pane goes right (row) or below (column).',
+      positional: ['direction', 'kind'],
+      mutates: true,
+      args: {
+        properties: {
+          direction: {
+            type: 'string',
+            enum: ['row', 'column'],
+            description: 'Default: row.',
+          },
+          target: {
+            ...address,
+            description: 'Pane to split. Default: the focused pane.',
+          },
+          ...paneArgs,
         },
-        ...paneArgs,
+      },
+      run: (state, args) =>
+        insertPane(
+          state,
+          args.target,
+          args.direction === 'column' ? 'down' : 'right',
+          newPane(state, args, args.target)
+        ),
+    },
+    {
+      name: 'pane.close',
+      aliases: ['close'],
+      summary: 'Close a pane, a split or a group.',
+      positional: ['target'],
+      mutates: true,
+      args: { properties: { target: address } },
+      run: (state, args) => closeNode(state, args.target),
+    },
+    {
+      name: 'pane.move',
+      aliases: ['move'],
+      summary: 'Move a pane to one side of another pane.',
+      positional: ['side', 'anchor'],
+      mutates: true,
+      args: {
+        required: ['side', 'anchor'],
+        properties: {
+          side: { type: 'string', enum: SIDES },
+          anchor: address,
+          target: {
+            ...address,
+            description: 'Pane to move. Default: the focused pane.',
+          },
+        },
+      },
+      run: (state, args) =>
+        movePane(state, args.target, args.anchor, args.side),
+    },
+    {
+      name: 'pane.resize',
+      aliases: ['resize'],
+      summary:
+        'Set the relative sizes of a split, for example "resize /split1 1,3".',
+      positional: ['split', 'sizes'],
+      mutates: true,
+      args: {
+        required: ['split', 'sizes'],
+        properties: {
+          split: address,
+          sizes: { type: 'array', items: { type: 'number' } },
+        },
+      },
+      run: (state, args) => resizeSplit(state, args.split, args.sizes),
+    },
+    {
+      name: 'node.set',
+      aliases: ['set'],
+      summary:
+        'Set one prop of a pane or split, for example "set sizes 1,3 --target /split1" or "set cwd /workspace".',
+      positional: ['prop', 'value'],
+      mutates: true,
+      args: {
+        required: ['prop', 'value'],
+        properties: {
+          prop: { type: 'string' },
+          value: { type: 'json' },
+          target: {
+            ...address,
+            description: 'Pane or split. Default: the focused pane.',
+          },
+        },
+      },
+      run: (state, args) => setProp(state, args.target, args.prop, args.value),
+    },
+    {
+      name: 'pane.focus',
+      aliases: ['focus'],
+      summary: 'Focus a pane by address, or "next" / "prev".',
+      positional: ['target'],
+      mutates: true,
+      args: { required: ['target'], properties: { target: address } },
+      run: (state, args) => {
+        const word = leaf(args.target);
+        const step =
+          (word === 'next' || word === 'prev') &&
+          !nodeAt(state.graph, args.target);
+        return focus(state, step ? word : args.target);
       },
     },
-    run: (state, args) =>
-      insertPane(
+    {
+      name: 'pane.setRenderer',
+      aliases: ['renderer'],
+      summary: 'Show the same pane as a visual view or as a terminal.',
+      positional: ['renderer'],
+      mutates: true,
+      args: {
+        required: ['renderer'],
+        properties: {
+          renderer: { type: 'string', enum: ['visual', 'terminal'] },
+          target: address,
+        },
+      },
+      run: (state, args) =>
+        setContext(state, args.target, { renderer: args.renderer }),
+    },
+    {
+      name: 'pane.setTerminalMode',
+      aliases: ['mode'],
+      summary:
+        'Set what a terminal pane accepts: workspace commands, or a shell.',
+      positional: ['mode'],
+      mutates: true,
+      args: {
+        required: ['mode'],
+        properties: {
+          mode: { type: 'string', enum: ['command', 'shell'] },
+          target: address,
+        },
+      },
+      run: (state, args) =>
+        setContext(state, args.target, { terminalMode: args.mode }),
+    },
+    {
+      name: 'pane.group',
+      aliases: ['group'],
+      summary: 'Put a pane or a split into a group you can enter.',
+      positional: ['target'],
+      mutates: true,
+      args: { properties: { target: address, name: { type: 'string' } } },
+      run: (state, args) => groupNode(state, args.target, args.name),
+    },
+    {
+      name: 'nav.enter',
+      aliases: ['enter'],
+      summary: 'Go into a group (Enter).',
+      positional: ['target'],
+      mutates: true,
+      args: { properties: { target: address } },
+      run: (state, args) => enter(state, args.target),
+    },
+    {
+      name: 'nav.up',
+      aliases: ['up'],
+      summary: 'Go up to the parent group (U).',
+      mutates: true,
+      args: { properties: {} },
+      run: (state) => up(state),
+    },
+    {
+      name: 'workspace.toggleTerminal',
+      aliases: ['toggle-terminal'],
+      summary: 'Open or close a terminal along the bottom (`).',
+      mutates: true,
+      args: { properties: {} },
+      run: (state) => toggleTerminal(state),
+    },
+    {
+      name: 'workspace.panes',
+      aliases: ['panes'],
+      summary: 'List the panes of the current group.',
+      mutates: false,
+      args: { properties: {} },
+      run: (state) => ({
         state,
-        args.anchor,
-        args.side,
-        newPane(state, args, args.anchor)
-      ),
-  },
-  {
-    name: 'pane.split',
-    aliases: ['split'],
-    summary:
-      'Split a pane in two. The new pane goes right (row) or below (column).',
-    positional: ['direction', 'kind'],
-    mutates: true,
-    args: {
-      properties: {
-        direction: {
-          type: 'string',
-          enum: ['row', 'column'],
-          description: 'Default: row.',
-        },
-        target: {
-          ...address,
-          description: 'Pane to split. Default: the focused pane.',
-        },
-        ...paneArgs,
-      },
+        output: outline(state.graph, state.view.scope).join('\n') || '(empty)',
+      }),
     },
-    run: (state, args) =>
-      insertPane(
-        state,
-        args.target,
-        args.direction === 'column' ? 'down' : 'right',
-        newPane(state, args, args.target)
-      ),
-  },
-  {
-    name: 'pane.close',
-    aliases: ['close'],
-    summary: 'Close a pane, a split or a group.',
-    positional: ['target'],
-    mutates: true,
-    args: { properties: { target: address } },
-    run: (state, args) => closeNode(state, args.target),
-  },
-  {
-    name: 'pane.move',
-    aliases: ['move'],
-    summary: 'Move a pane to one side of another pane.',
-    positional: ['side', 'anchor'],
-    mutates: true,
-    args: {
-      required: ['side', 'anchor'],
-      properties: {
-        side: { type: 'string', enum: SIDES },
-        anchor: address,
-        target: {
-          ...address,
-          description: 'Pane to move. Default: the focused pane.',
-        },
-      },
+    {
+      name: 'history.undo',
+      aliases: ['undo'],
+      summary: 'Undo the last change to the workspace.',
+      mutates: false,
+      effect: 'undo',
+      args: { properties: {} },
     },
-    run: (state, args) => movePane(state, args.target, args.anchor, args.side),
-  },
-  {
-    name: 'pane.resize',
-    aliases: ['resize'],
-    summary:
-      'Set the relative sizes of a split, for example "resize /split1 1,3".',
-    positional: ['split', 'sizes'],
-    mutates: true,
-    args: {
-      required: ['split', 'sizes'],
-      properties: {
-        split: address,
-        sizes: { type: 'array', items: { type: 'number' } },
-      },
+    {
+      name: 'history.redo',
+      aliases: ['redo'],
+      summary: 'Redo the change that undo took back.',
+      mutates: false,
+      effect: 'redo',
+      args: { properties: {} },
     },
-    run: (state, args) => resizeSplit(state, args.split, args.sizes),
-  },
-  {
-    name: 'node.set',
-    aliases: ['set'],
-    summary:
-      'Set one prop of a pane or split, for example "set sizes 1,3 --target /split1" or "set cwd /workspace".',
-    positional: ['prop', 'value'],
-    mutates: true,
-    args: {
-      required: ['prop', 'value'],
-      properties: {
-        prop: { type: 'string' },
-        value: { type: 'json' },
-        target: {
-          ...address,
-          description: 'Pane or split. Default: the focused pane.',
-        },
-      },
+    {
+      name: 'workspace.save',
+      aliases: ['save'],
+      summary: 'Save this workspace under a name.',
+      positional: ['name'],
+      mutates: false,
+      effect: 'save',
+      args: { properties: { name: { type: 'string' } } },
     },
-    run: (state, args) => setProp(state, args.target, args.prop, args.value),
-  },
-  {
-    name: 'pane.focus',
-    aliases: ['focus'],
-    summary: 'Focus a pane by address, or "next" / "prev".',
-    positional: ['target'],
-    mutates: true,
-    args: { required: ['target'], properties: { target: address } },
-    run: (state, args) => {
-      const word = leaf(args.target);
-      const step =
-        (word === 'next' || word === 'prev') &&
-        !nodeAt(state.graph, args.target);
-      return focus(state, step ? word : args.target);
+    {
+      name: 'workspace.load',
+      aliases: ['load'],
+      summary: 'Load a saved workspace.',
+      positional: ['name'],
+      mutates: true,
+      effect: 'load',
+      args: { properties: { name: { type: 'string' } } },
     },
-  },
-  {
-    name: 'pane.setRenderer',
-    aliases: ['renderer'],
-    summary: 'Show the same pane as a visual view or as a terminal.',
-    positional: ['renderer'],
-    mutates: true,
-    args: {
-      required: ['renderer'],
-      properties: {
-        renderer: { type: 'string', enum: ['visual', 'terminal'] },
-        target: address,
-      },
-    },
-    run: (state, args) =>
-      setContext(state, args.target, { renderer: args.renderer }),
-  },
-  {
-    name: 'pane.setTerminalMode',
-    aliases: ['mode'],
-    summary:
-      'Set what a terminal pane accepts: workspace commands, or a shell.',
-    positional: ['mode'],
-    mutates: true,
-    args: {
-      required: ['mode'],
-      properties: {
-        mode: { type: 'string', enum: ['command', 'shell'] },
-        target: address,
-      },
-    },
-    run: (state, args) =>
-      setContext(state, args.target, { terminalMode: args.mode }),
-  },
-  {
-    name: 'pane.group',
-    aliases: ['group'],
-    summary: 'Put a pane or a split into a group you can enter.',
-    positional: ['target'],
-    mutates: true,
-    args: { properties: { target: address, name: { type: 'string' } } },
-    run: (state, args) => groupNode(state, args.target, args.name),
-  },
-  {
-    name: 'nav.enter',
-    aliases: ['enter'],
-    summary: 'Go into a group (Enter).',
-    positional: ['target'],
-    mutates: true,
-    args: { properties: { target: address } },
-    run: (state, args) => enter(state, args.target),
-  },
-  {
-    name: 'nav.up',
-    aliases: ['up'],
-    summary: 'Go up to the parent group (U).',
-    mutates: true,
-    args: { properties: {} },
-    run: (state) => up(state),
-  },
-  {
-    name: 'workspace.toggleTerminal',
-    aliases: ['toggle-terminal'],
-    summary: 'Open or close a terminal along the bottom (`).',
-    mutates: true,
-    args: { properties: {} },
-    run: (state) => toggleTerminal(state),
-  },
-  {
-    name: 'workspace.panes',
-    aliases: ['panes'],
-    summary: 'List the panes of the current group.',
-    mutates: false,
-    args: { properties: {} },
-    run: (state) => ({
-      state,
-      output: outline(state.graph, state.view.scope).join('\n') || '(empty)',
-    }),
-  },
-  {
-    name: 'history.undo',
-    aliases: ['undo'],
-    summary: 'Undo the last change to the workspace.',
-    mutates: false,
-    effect: 'undo',
-    args: { properties: {} },
-  },
-  {
-    name: 'history.redo',
-    aliases: ['redo'],
-    summary: 'Redo the change that undo took back.',
-    mutates: false,
-    effect: 'redo',
-    args: { properties: {} },
-  },
-  {
-    name: 'workspace.save',
-    aliases: ['save'],
-    summary: 'Save this workspace under a name.',
-    positional: ['name'],
-    mutates: false,
-    effect: 'save',
-    args: { properties: { name: { type: 'string' } } },
-  },
-  {
-    name: 'workspace.load',
-    aliases: ['load'],
-    summary: 'Load a saved workspace.',
-    positional: ['name'],
-    mutates: true,
-    effect: 'load',
-    args: { properties: { name: { type: 'string' } } },
-  },
-];
+  ];
+}
+
+export const coreCommands = coreCommandsFor(PANE_KINDS);

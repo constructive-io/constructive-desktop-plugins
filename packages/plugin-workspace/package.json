@@ -4,9 +4,16 @@
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./kit": "./src/kit.ts",
+    "./screen": "./src/workspace-screen.tsx",
+    "./dev.css": "./dev/dev.css"
+  },
   "files": [
     "src",
     "!src/**/__tests__",
+    "dev/dev.css",
     "README.md"
   ],
   "scripts": {

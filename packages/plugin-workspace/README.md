@@ -42,3 +42,21 @@ pnpm --filter @constructive-desktop/plugin-workspace test
 
 To open it in Desktop, add `workspacePlugin` to `src/plugins/installed.ts` as
 Flows is added.
+
+## Extending it from another plugin
+
+Another plugin adds panes, commands and layouts with one `WorkspaceExtension`
+(`@constructive-desktop/plugin-workspace/kit`) and renders the workspace with
+it:
+
+```tsx
+import WorkspaceScreen from '@constructive-desktop/plugin-workspace/screen';
+
+<WorkspaceScreen extensions={[dataExtension]} initialLayout="studio" />;
+```
+
+Pane kinds and commands must be named `<extension id>.*`; a duplicate command
+word, layout or extension id is refused when the workspace starts. The
+extension's pane kinds are accepted by `insert` and `split`, and its commands
+get help, completion, undo and key bindings like the built-in ones.
+`plugin-data-studio` is the worked example.
