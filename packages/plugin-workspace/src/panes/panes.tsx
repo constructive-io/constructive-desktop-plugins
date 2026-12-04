@@ -10,7 +10,12 @@ import {
   ScrollText,
   TerminalSquare,
 } from 'lucide-react';
-import { type ComponentType, type ReactNode, useState } from 'react';
+import {
+  type ComponentType,
+  type ReactNode,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { listDir, readFile } from '../fs.ts';
 import { allPanes, outline, type PaneEntry } from '../model.ts';
@@ -123,20 +128,33 @@ function Explorer({ store, pane }: PaneProps) {
 }
 
 // Unsaved text, one buffer per file, shared by every view of that file.
+// A pane with no file keeps its own buffer.
 const drafts = new Map<string, string>();
-const textOf = (path: string) =>
-  drafts.get(path) ?? readFile(path) ?? `// ${path || 'No file'}\n`;
+const watchers = new Set<() => void>();
+const watch = (notify: () => void) => {
+  watchers.add(notify);
+  return () => {
+    watchers.delete(notify);
+  };
+};
+const bufferOf = (pane: PaneEntry) => pane.context.resource?.id ?? pane.id;
+const textOf = (pane: PaneEntry) =>
+  drafts.get(bufferOf(pane)) ??
+  readFile(pane.context.resource?.id ?? '') ??
+  `// ${pane.context.resource?.id ?? 'No file'}\n`;
 
 function Editor({ pane }: PaneProps) {
-  const path = pane.context.resource?.id ?? '';
+  const text = useSyncExternalStore(watch, () => textOf(pane));
   return (
     <textarea
-      key={path}
-      aria-label={`Editor for ${path}`}
+      aria-label={`Editor for ${pane.context.resource?.id ?? ''}`}
       className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-xs leading-5 outline-none"
       spellCheck={false}
-      defaultValue={textOf(path)}
-      onChange={(event) => drafts.set(path, event.target.value)}
+      value={text}
+      onChange={(event) => {
+        drafts.set(bufferOf(pane), event.target.value);
+        watchers.forEach((notify) => notify());
+      }}
     />
   );
 }
@@ -183,7 +201,6 @@ function Chat() {
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
-          event.stopPropagation();
           if (event.key !== 'Enter' || !draft.trim()) return;
           setMessages((all) => [...all, { from: 'you', text: draft }]);
           setDraft('');
@@ -289,7 +306,7 @@ export const PANES: Record<string, PaneDefinition> = {
     icon: FileCode,
     Visual: Editor,
     text: ({ pane }) =>
-      textOf(pane.context.resource?.id ?? '')
+      textOf(pane)
         .trimEnd()
         .split('\n')
         .map((line, index) => `${String(index + 1).padStart(3)}  ${line}`)

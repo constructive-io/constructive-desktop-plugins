@@ -309,6 +309,21 @@ test('the backtick command opens a bottom terminal in the focused folder and clo
   );
 });
 
+test('the terminal toggle leaves a pane the user named panel alone', () => {
+  const store = workspace([
+    'insert right editor --name panel',
+    'insert right editor --name b',
+  ]);
+  const names = () => allPanes(store.getSnapshot().graph).map((p) => p.name);
+  store.runLine('toggle-terminal');
+  assert.deepEqual(names().sort(), ['b', 'panel', 'panel1']);
+  // Focus the split that closing the terminal removes.
+  assert.equal(store.runLine(`focus /${order(store)[0]}`).ok, true);
+  store.runLine('toggle-terminal');
+  assert.deepEqual(names().sort(), ['b', 'panel']);
+  assert.equal(store.runLine('split column terminal').ok, true);
+});
+
 test('keys are workspace state: bind, undo, save and load', () => {
   const store = workspace(['layout zen']);
   const press = {

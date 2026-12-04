@@ -13,6 +13,8 @@ export type PaneContext = {
   cwd?: string;
   terminalMode?: 'command' | 'shell';
   title?: string;
+  // The bottom terminal that toggle-terminal opens and closes.
+  panel?: boolean;
 };
 export type Direction = 'row' | 'column';
 export type Side = 'left' | 'right' | 'up' | 'down';
@@ -306,12 +308,18 @@ export function firstFocus(graph: Graph, scope: string): string | null {
 
 export type NewPane = { kind: string; context?: PaneContext; name?: string };
 
+// Not crypto.randomUUID: browsers hide it on plain http origins.
+const newId = () =>
+  Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+
 function paneNode(scope: Scope, pane: NewPane): Node {
   return {
     name: nextName(scope, pane.name ?? pane.kind),
     type: `${PANE}${pane.kind}`,
     props: [
-      { name: 'id', type: 'string', value: globalThis.crypto.randomUUID() },
+      { name: 'id', type: 'string', value: newId() },
       { name: 'context', type: 'json', value: (pane.context ?? {}) as Json },
     ],
   };
@@ -419,27 +427,30 @@ export function movePane(
   return { graph, view: { ...state.view, focus: address } };
 }
 
-export const PANEL = 'panel';
-
 // Opens a terminal along the bottom of the group on screen, or closes it.
 export function toggleTerminal(state: WorkspaceState): WorkspaceState {
   const scopePath = state.view.scope;
   const scope = scopeAt(state.graph, scopePath);
-  const address = join(scopePath, PANEL);
-  if (scope.nodes.some((n) => n.name === PANEL)) {
-    const back = state.view.focus === address ? null : state.view.focus;
-    const closed = closeNode(state, address);
-    return back ? { ...closed, view: { ...closed.view, focus: back } } : closed;
+  const open = scope.nodes.find((n) => isPane(n) && contextOf(n).panel);
+  if (open) {
+    const back = state.view.focus;
+    const closed = closeNode(state, join(scopePath, open.name));
+    return back && nodeAt(closed.graph, back)
+      ? { ...closed, view: { ...closed.view, focus: back } }
+      : closed;
   }
   const top = childrenOf(scope, ROOT)[0];
   const focused = state.view.focus && nodeAt(state.graph, state.view.focus);
   const cwd = focused && isPane(focused) ? contextOf(focused).cwd : undefined;
   const next = insertPane(state, top ? join(scopePath, top) : null, 'down', {
     kind: 'terminal',
-    name: PANEL,
-    context: cwd ? { cwd } : {},
+    name: 'panel',
+    context: cwd ? { cwd, panel: true } : { panel: true },
   });
-  const split = parentOf(scopeAt(next.graph, scopePath), PANEL);
+  const split = parentOf(
+    scopeAt(next.graph, scopePath),
+    leaf(next.view.focus ?? '')
+  );
   return split && split !== ROOT
     ? resizeSplit(next, join(scopePath, split), [7, 3])
     : next;

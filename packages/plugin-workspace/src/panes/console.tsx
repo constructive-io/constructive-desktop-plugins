@@ -61,7 +61,6 @@ export function Console({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    event.stopPropagation();
     if (event.key === 'Enter' && value.trim()) {
       run(value);
       setValue('');

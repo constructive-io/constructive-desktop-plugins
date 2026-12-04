@@ -391,7 +391,6 @@ export default function WorkspaceScreen({
           className="w-28 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
           value={saveName}
           onChange={(event) => setSaveName(event.target.value)}
-          onKeyDown={(event) => event.stopPropagation()}
         />
         <button
           type="button"
@@ -452,7 +451,6 @@ export default function WorkspaceScreen({
             value={line}
             onChange={(event) => setLine(event.target.value)}
             onKeyDown={(event) => {
-              event.stopPropagation();
               if (event.key === 'Enter' && line.trim()) {
                 runLine(line);
                 setLine('');
