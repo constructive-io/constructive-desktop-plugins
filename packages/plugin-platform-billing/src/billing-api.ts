@@ -1,6 +1,6 @@
 import type { PluginHost } from '@constructive-desktop/plugin-sdk';
 import type {
-  BillingCustomerOverviewRecord, BillingRevenueSummaryRecord, PlatformComputeUsageSummary,
+  BillingCustomerOverviewRecord, BillingProviderState, BillingRevenueSummaryRecord, PlatformComputeUsageSummary,
   PlatformInferenceUsageSummary, PlatformStorageUsageSummary, PlatformTransferUsageSummary,
 } from '@constructive-io/sdk/usage/orm/input-types';
 import type { usage } from '@constructive-io/sdk';
@@ -15,6 +15,7 @@ const customerSelect = {
   entityId: true, planId: true, lifecycle: true, live: true, customerSince: true,
   planStartedAt: true, reviewReason: true, scheduledState: true, scheduledEffectiveAt: true,
 } as const;
+const providerStateSelect = { entityId: true, providerStatus: true, pastDueSince: true, graceDeadlineAt: true } as const;
 const computeSelect = { databaseId: true, totalCalls: true, failed: true, totalDurationMs: true } as const;
 const inferenceSelect = { databaseId: true, requestCount: true, totalTokens: true } as const;
 const storageSelect = { databaseId: true, date: true, bytesUploaded: true, bytesDownloaded: true, peakBytes: true } as const;
@@ -22,6 +23,7 @@ const transferSelect = { databaseId: true, totalRequests: true, totalBytes: true
 
 export type Revenue = usage.InferSelectResult<BillingRevenueSummaryRecord, typeof revenueSelect>;
 export type Customer = usage.InferSelectResult<BillingCustomerOverviewRecord, typeof customerSelect>;
+export type ProviderState = usage.InferSelectResult<BillingProviderState, typeof providerStateSelect>;
 type Compute = usage.InferSelectResult<PlatformComputeUsageSummary, typeof computeSelect>;
 type Inference = usage.InferSelectResult<PlatformInferenceUsageSummary, typeof inferenceSelect>;
 type Storage = usage.InferSelectResult<PlatformStorageUsageSummary, typeof storageSelect>;
@@ -70,13 +72,27 @@ export function createBillingApi(host: PluginHost) {
       });
     },
 
+    /** Customers with the provider's payment state, which says why an account is in grace. */
     async customers() {
-      return readAll<Customer>(async (after) => {
-        const { billingCustomerOverview } = await db.billingCustomerOverviewRecord
-          .findMany({ select: customerSelect, first: PAGE_SIZE, after })
-          .unwrap();
-        return billingCustomerOverview;
-      });
+      const [customers, states] = await Promise.all([
+        readAll<Customer>(async (after) => {
+          const { billingCustomerOverview } = await db.billingCustomerOverviewRecord
+            .findMany({ select: customerSelect, first: PAGE_SIZE, after })
+            .unwrap();
+          return billingCustomerOverview;
+        }),
+        readAll<ProviderState>(async (after) => {
+          const { billingProviderStates } = await db.billingProviderState
+            .findMany({ select: providerStateSelect, first: PAGE_SIZE, after })
+            .unwrap();
+          return billingProviderStates;
+        }),
+      ]);
+      const stateByEntity = new Map(states.rows.map((state) => [state.entityId, state]));
+      return {
+        rows: customers.rows.map((customer) => ({ ...customer, payment: stateByEntity.get(customer.entityId) })),
+        complete: customers.complete && states.complete,
+      };
     },
 
     /** Platform usage rollups for the last `days` days, across every database the caller may see. */

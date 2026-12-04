@@ -5,7 +5,7 @@ import { nativeSelectClass } from '@constructive-io/ui/workspace-kit';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { createBillingApi } from './billing-api';
-import { big, formatBytes, formatMoney, revenueTotals, usageByDatabase } from './billing-model';
+import { big, formatBytes, formatMoney, paymentReason, revenueOverview, usageByDatabase } from './billing-model';
 
 type Api = ReturnType<typeof createBillingApi>;
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; value: T };
@@ -85,15 +85,20 @@ function Revenue({ api, version }: { api: Api; version: number }) {
   if (load.state === 'error') return <PluginErrorState message={load.message} />;
   const { rows, complete } = load.value;
   if (!rows.length) return <PluginEmptyState title='No customers yet' />;
+  const overview = revenueOverview(rows);
   return (
     <>
       {!complete && <Partial />}
       <div className='grid grid-cols-3 gap-3 p-3'>
-        {revenueTotals(rows).flatMap((total) => [
-          <Stat key={`${total.currency}-mrr`} label='Monthly recurring revenue' value={formatMoney(total.mrrMinor, total.currency)} />,
-          <Stat key={`${total.currency}-customers`} label='Customers' value={count(total.customers)} />,
-          <Stat key={`${total.currency}-paying`} label='Paying' value={count(total.paying)} />,
-        ])}
+        <Stat label='Customers' value={count(overview.customers)} />
+        <Stat label='Paying' value={count(overview.paying)} />
+        {overview.mrr.length ? (
+          overview.mrr.map((total) => (
+            <Stat key={total.currency} label='Monthly recurring revenue' value={formatMoney(total.mrrMinor, total.currency)} />
+          ))
+        ) : (
+          <Stat label='Monthly recurring revenue' value='0' />
+        )}
       </div>
       <Table head={['Plan', 'Lifecycle', 'Customers', 'Paying', 'MRR']}>
         {rows.map((row) => (
@@ -118,7 +123,7 @@ function Customers({ api, version }: { api: Api; version: number }) {
   return (
     <>
       {!load.value.complete && <Partial />}
-      <Table head={['Customer', 'Plan', 'Lifecycle', 'Since', 'Scheduled change', 'Needs review']}>
+      <Table head={['Customer', 'Plan', 'Lifecycle', 'Since', 'Payment', 'Scheduled change', 'Needs review']}>
         {load.value.rows.map((row) => (
           <tr key={row.entityId}>
             <td className='font-mono text-xs'>{row.entityId}</td>
@@ -127,6 +132,7 @@ function Customers({ api, version }: { api: Api; version: number }) {
               {row.lifecycle ?? '—'} {row.live === false && <Badge variant='outline'>Test</Badge>}
             </td>
             <td>{day(row.customerSince)}</td>
+            <td>{paymentReason(row.payment) ?? '—'}</td>
             <td>{row.scheduledState ? `${row.scheduledState} on ${day(row.scheduledEffectiveAt)}` : '—'}</td>
             <td>{row.reviewReason ? <Badge variant='destructive'>{row.reviewReason}</Badge> : '—'}</td>
           </tr>
