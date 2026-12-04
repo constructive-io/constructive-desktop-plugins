@@ -1,4 +1,7 @@
-# Workspace panes (prototype)
+# Workspace panes (experimental)
+
+> Experimental. Its commands, saved format and exports can change without
+> notice, and it is not in Desktop's installed plugins.
 
 A frontend-only prototype of a workspace made of panes, where every change is a
 command. Plan: [constructive-planning#2630](https://github.com/constructive-io/constructive-planning/issues/2630).
