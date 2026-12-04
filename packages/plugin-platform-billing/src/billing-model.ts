@@ -1,0 +1,124 @@
+// Pure shaping of rows the generated SDK returns. Counts and amounts arrive as
+// BigInt strings; they are summed as bigint so large totals stay exact.
+
+export type RevenueRow = {
+  planId?: string | null;
+  lifecycle?: string | null;
+  currency?: string | null;
+  customers?: string | null;
+  paying?: string | null;
+  mrrMinor?: string | null;
+};
+
+export type RevenueTotals = { currency: string; customers: bigint; paying: bigint; mrrMinor: bigint };
+
+export function big(value: string | number | null | undefined): bigint {
+  if (value == null || value === '') return 0n;
+  return BigInt(value);
+}
+
+/** One total per currency: amounts in different currencies are never added. */
+export function revenueTotals(rows: RevenueRow[]): RevenueTotals[] {
+  const totals = new Map<string, RevenueTotals>();
+  for (const row of rows) {
+    const currency = (row.currency ?? '').toLowerCase();
+    const total = totals.get(currency) ?? { currency, customers: 0n, paying: 0n, mrrMinor: 0n };
+    total.customers += big(row.customers);
+    total.paying += big(row.paying);
+    total.mrrMinor += big(row.mrrMinor);
+    totals.set(currency, total);
+  }
+  return [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+const ZERO_DECIMAL = new Set(['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']);
+
+export function formatMoney(minor: bigint, currency: string): string {
+  const code = currency.toUpperCase();
+  if (!code) return minor.toString();
+  if (ZERO_DECIMAL.has(currency.toLowerCase())) return `${minor.toLocaleString('en-US')} ${code}`;
+  const sign = minor < 0n ? '-' : '';
+  const abs = minor < 0n ? -minor : minor;
+  const cents = (abs % 100n).toString().padStart(2, '0');
+  return `${sign}${(abs / 100n).toLocaleString('en-US')}.${cents} ${code}`;
+}
+
+export function formatBytes(bytes: bigint): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let value = Number(bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+}
+
+export type ComputeRow = { databaseId?: string | null; totalCalls?: string | null; failed?: string | null; totalDurationMs?: string | null };
+export type InferenceRow = { databaseId?: string | null; requestCount?: string | null; totalTokens?: string | null };
+export type StorageRow = { databaseId?: string | null; bytesUploaded?: string | null; bytesDownloaded?: string | null; peakBytes?: string | null };
+export type TransferRow = { databaseId?: string | null; totalRequests?: string | null; totalBytes?: string | null };
+
+export type DatabaseUsage = {
+  databaseId: string;
+  computeCalls: bigint;
+  computeFailed: bigint;
+  computeMs: bigint;
+  inferenceRequests: bigint;
+  inferenceTokens: bigint;
+  storagePeakBytes: bigint;
+  storageBytesMoved: bigint;
+  transferRequests: bigint;
+  transferBytes: bigint;
+};
+
+export type UsageRows = { compute: ComputeRow[]; inference: InferenceRow[]; storage: StorageRow[]; transfer: TransferRow[] };
+
+/** Daily summary rows rolled up to one line per database, busiest compute first. */
+export function usageByDatabase(rows: UsageRows): DatabaseUsage[] {
+  const byId = new Map<string, DatabaseUsage>();
+  const line = (databaseId: string | null | undefined) => {
+    const id = databaseId ?? '';
+    let usage = byId.get(id);
+    if (!usage) {
+      usage = {
+        databaseId: id, computeCalls: 0n, computeFailed: 0n, computeMs: 0n, inferenceRequests: 0n,
+        inferenceTokens: 0n, storagePeakBytes: 0n, storageBytesMoved: 0n, transferRequests: 0n, transferBytes: 0n,
+      };
+      byId.set(id, usage);
+    }
+    return usage;
+  };
+  for (const row of rows.compute) {
+    const usage = line(row.databaseId);
+    usage.computeCalls += big(row.totalCalls);
+    usage.computeFailed += big(row.failed);
+    usage.computeMs += big(row.totalDurationMs);
+  }
+  for (const row of rows.inference) {
+    const usage = line(row.databaseId);
+    usage.inferenceRequests += big(row.requestCount);
+    usage.inferenceTokens += big(row.totalTokens);
+  }
+  for (const row of rows.storage) {
+    const usage = line(row.databaseId);
+    // A peak is a high-water mark, not a flow: take the largest day, don't add days.
+    const peak = big(row.peakBytes);
+    if (peak > usage.storagePeakBytes) usage.storagePeakBytes = peak;
+    usage.storageBytesMoved += big(row.bytesUploaded) + big(row.bytesDownloaded);
+  }
+  for (const row of rows.transfer) {
+    const usage = line(row.databaseId);
+    usage.transferRequests += big(row.totalRequests);
+    usage.transferBytes += big(row.totalBytes);
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.computeCalls === b.computeCalls ? a.databaseId.localeCompare(b.databaseId) : a.computeCalls > b.computeCalls ? -1 : 1,
+  );
+}
+
+/** The first day of a window ending today, as the `YYYY-MM-DD` a Date column filters on. */
+export function windowStart(days: number, now = new Date()): string {
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (days - 1)));
+  return start.toISOString().slice(0, 10);
+}

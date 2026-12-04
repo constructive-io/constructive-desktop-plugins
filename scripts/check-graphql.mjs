@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const root = fileURLToPath(new URL('../packages/', import.meta.url));
 const violations = [];
-const approvedAdapters = new Set(['plugin-flows/src/graphql-adapter.ts']);
+const approvedAdapters = new Set(['plugin-flows/src/graphql-adapter.ts', 'plugin-platform-billing/src/graphql-adapter.ts']);
 const operation =
   /^\s*(?:(?:query|mutation|subscription)\b\s*(?:[_A-Za-z]\w*\b\s*)?(?:\(\s*\$|[{@])|fragment\s+[_A-Za-z]\w*\s+on\s+[_A-Za-z]|\{\s*[_A-Za-z]\w*\b\s*(?:[{(}@]|[_A-Za-z]))/;
 
