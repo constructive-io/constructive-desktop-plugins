@@ -63,6 +63,7 @@ import {
   stepsAt,
   wireValues,
 } from './run-model';
+import { rebase } from './version-model';
 
 type Document = OpenFlow & { path: string[] };
 type SheetName = 'node' | 'run' | 'runs' | 'versions' | 'options' | 'preview' | 'shortcuts' | 'database';
@@ -374,18 +375,18 @@ export function FlowWorkspace({
           : store;
       onSaved(destination);
       const snapshot = root.name.trim() ? root : { ...root, name };
-      const commitId = await api.save(destination, flow, snapshot, doc.commitId);
-      const onCommit = (entry: Document) => ({ ...entry, commitId });
+      const base = doc.commitId;
+      const commitId = await api.save(destination, flow, snapshot, base);
       setTimeline((current) => ({
         ...current,
-        past: current.past.map(onCommit),
+        past: rebase(current.past, base, commitId),
         doc: {
           ...current.doc,
           commitId,
           canonical: false,
           graph: current.doc.graph === root ? snapshot : current.doc.graph,
         },
-        future: current.future.map(onCommit),
+        future: rebase(current.future, base, commitId),
         edit: undefined,
       }));
       setSaved({ graph: snapshot, canonical: false, commitId });
@@ -413,6 +414,8 @@ export function FlowWorkspace({
     try {
       const graph =
         saved?.commitId === commit.id ? saved.graph : await api.commitSnapshot(store, commit);
+      // Opening a version is not an edit, so Autosave waits for one.
+      lastAutoSave.current = graph;
       open({ graph, canonical: false, commitId: commit.id, path: [] });
       select(new Set());
       setPreferredOutput(undefined);

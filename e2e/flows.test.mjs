@@ -895,6 +895,42 @@ test('saving from an older version forks its history', options, async () => {
   assert.equal(await field('value').inputValue(), 'start');
 });
 
+test('browsing versions with autosave on keeps the draft', options, async () => {
+  const store = await findStore(historyStoreName);
+  const tip = await draftCommit(store);
+  await toggleAutosave();
+  try {
+    await menu('Versions');
+    await version(tip.parentIds[0]).click();
+    await current(tip.parentIds[0]).waitFor();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal((await draftCommit(store)).id, tip.id, 'opening a version is not an edit');
+    await version(tip.id).click();
+    await current(tip.id).waitFor();
+  } finally {
+    await toggleAutosave();
+  }
+});
+
+test('undoing back to a version after saving another keeps its ancestry', options, async () => {
+  const store = await findStore(historyStoreName);
+  const tip = await draftCommit(store);
+  await menu('Versions');
+  await version(tip.parentIds[0]).click();
+  await current(tip.parentIds[0]).waitFor();
+  await selectNode('text');
+  await field('value').fill('branch');
+  await save(historyStoreName);
+  const branch = await draftCommit(store);
+  assert.deepEqual(branch.parentIds, tip.parentIds);
+  await canvas().press('Control+z');
+  await canvas().press('Control+z');
+  await selectNode('text');
+  await field('value').fill('restored');
+  await save(historyStoreName);
+  assert.deepEqual((await draftCommit(store)).parentIds, [tip.id]);
+});
+
 const debugFlow = {
   name: `${name}-debug`,
   context: 'function',
