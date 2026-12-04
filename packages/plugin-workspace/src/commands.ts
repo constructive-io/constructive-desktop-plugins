@@ -11,6 +11,7 @@ import {
   outline,
   paneKind,
   resizeSplit,
+  setProp,
   setContext,
   toggleTerminal,
   up,
@@ -25,7 +26,8 @@ export type Command = { name: string; args?: Record<string, Json> };
 // A JSON Schema subset, enough to validate arguments and to generate help and
 // completion from one declaration.
 export type ArgSchema = {
-  type: 'string' | 'number' | 'boolean' | 'array' | 'object';
+  // 'json' takes any value.
+  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'json';
   enum?: string[];
   items?: { type: 'string' | 'number' };
   description?: string;
@@ -111,7 +113,7 @@ export function validateArgs(
       : value === null
         ? 'null'
         : typeof value;
-    if (type !== schema.type)
+    if (schema.type !== 'json' && type !== schema.type)
       return `${spec.name}: "${key}" must be ${schema.type}, got ${type}.`;
     if (schema.enum && !schema.enum.includes(value as string))
       return `${spec.name}: "${key}" must be one of ${schema.enum.join(', ')}.`;
@@ -324,6 +326,26 @@ export const coreCommands: CommandSpec[] = [
       },
     },
     run: (state, args) => resizeSplit(state, args.split, args.sizes),
+  },
+  {
+    name: 'node.set',
+    aliases: ['set'],
+    summary:
+      'Set one prop of a pane or split, for example "set sizes 1,3 --target /split1" or "set cwd /workspace".',
+    positional: ['prop', 'value'],
+    mutates: true,
+    args: {
+      required: ['prop', 'value'],
+      properties: {
+        prop: { type: 'string' },
+        value: { type: 'json' },
+        target: {
+          ...address,
+          description: 'Pane or split. Default: the focused pane.',
+        },
+      },
+    },
+    run: (state, args) => setProp(state, args.target, args.prop, args.value),
   },
   {
     name: 'pane.focus',

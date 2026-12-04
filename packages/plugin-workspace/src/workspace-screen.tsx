@@ -65,8 +65,6 @@ function Slot({ host }: { host: HTMLElement }) {
   return <div ref={ref} className="flex min-h-0 min-w-0 flex-1 flex-col" />;
 }
 
-type Drag = { address: string; sizes: number[] } | null;
-
 export default function WorkspaceScreen({
   persistence,
 }: {
@@ -89,7 +87,6 @@ export default function WorkspaceScreen({
   );
   const [line, setLine] = useState('');
   const [saveName, setSaveName] = useState('my-workspace');
-  const [drag, setDrag] = useState<Drag>(null);
   const bar = useRef<HTMLInputElement>(null);
 
   // One DOM host per pane, kept for as long as the pane exists. The layout
@@ -175,6 +172,8 @@ export default function WorkspaceScreen({
     const b = row ? after.offsetWidth : after.offsetHeight;
     const weight = node.sizes[at] + node.sizes[at + 1];
     let sizes = node.sizes;
+    // The drag writes sizes straight to the two frames. Setting the prop at
+    // the end stores what is already on screen, so nothing redraws.
     const move = (moved: globalThis.PointerEvent) => {
       const delta = (row ? moved.clientX : moved.clientY) - start;
       const first = Math.min(a + b - 60, Math.max(60, a + delta));
@@ -185,16 +184,18 @@ export default function WorkspaceScreen({
             ? +((weight * (a + b - first)) / (a + b)).toFixed(4)
             : size
       );
-      setDrag({ address: node.address, sizes });
+      before.style.flex = `${sizes[at]} 1 0%`;
+      after.style.flex = `${sizes[at + 1]} 1 0%`;
     };
     const stop = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', stop);
-      setDrag(null);
-      // One command for the whole drag, so undo takes it back in one step.
       if (sizes !== node.sizes)
         send(
-          { name: 'pane.resize', args: { split: node.address, sizes } },
+          {
+            name: 'node.set',
+            args: { target: node.address, prop: 'sizes', value: sizes },
+          },
           'drag'
         );
     };
@@ -205,7 +206,7 @@ export default function WorkspaceScreen({
   function frame(node: LayoutNode, size: number): ReactNode {
     const style = { flex: `${size} 1 0%` };
     if (node.type === 'split') {
-      const sizes = drag?.address === node.address ? drag.sizes : node.sizes;
+      const sizes = node.sizes;
       const row = node.direction === 'row';
       return (
         <div

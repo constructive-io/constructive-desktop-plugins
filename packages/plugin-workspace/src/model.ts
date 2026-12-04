@@ -476,6 +476,47 @@ export function resizeSplit(
   return { ...state, graph };
 }
 
+const PANE_PROPS = ['cwd', 'renderer', 'terminalMode', 'title'];
+
+// One prop on one node: a split's sizes or direction, or a field of a
+// pane's context. A drag ends by setting what it already shows.
+export function setProp(
+  state: WorkspaceState,
+  target: string | null | undefined,
+  name: string,
+  value: Json
+): WorkspaceState {
+  const address = target ?? state.view.focus;
+  const node = requireNode(state.graph, address);
+  if (node.type === SPLIT && name === 'sizes') {
+    if (!Array.isArray(value) || value.some((v) => typeof v !== 'number'))
+      fail('invalid_args', 'sizes is a list of numbers, for example 1,3.');
+    return resizeSplit(state, address as string, value as number[]);
+  }
+  if (node.type === SPLIT && name === 'direction') {
+    if (value !== 'row' && value !== 'column')
+      fail('invalid_args', 'direction is row or column.');
+    const graph = updateScope(
+      state.graph,
+      parentScope(address as string),
+      (s) => ({
+        edges: s.edges,
+        nodes: s.nodes.map((n) =>
+          n.name === node.name ? withProp(n, 'direction', value) : n
+        ),
+      })
+    );
+    return { ...state, graph };
+  }
+  if (isPane(node) && PANE_PROPS.includes(name) && typeof value === 'string')
+    return setContext(state, address, { [name]: value });
+  const known = node.type === SPLIT ? ['sizes', 'direction'] : PANE_PROPS;
+  return fail(
+    'invalid_args',
+    `${address} has no "${name}" to set to that. It has: ${known.join(', ')}.`
+  );
+}
+
 export function setContext(
   state: WorkspaceState,
   target: string | null | undefined,

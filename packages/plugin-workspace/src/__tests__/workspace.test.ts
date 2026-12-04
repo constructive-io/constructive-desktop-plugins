@@ -324,6 +324,38 @@ test('the terminal toggle leaves a pane the user named panel alone', () => {
   assert.equal(store.runLine('split column terminal').ok, true);
 });
 
+test('set changes one prop of a split or a pane', () => {
+  const store = workspace([
+    'insert right editor --name a',
+    'insert right terminal --name b',
+  ]);
+  const sizes = () => {
+    const root = layoutOf(store.getSnapshot().graph, '/');
+    return root?.type === 'split' ? root.sizes : null;
+  };
+  assert.equal(store.runLine('set sizes 1,3 --target /split1').ok, true);
+  assert.deepEqual(sizes(), [1, 3]);
+  const dragged = store.dispatch({
+    name: 'node.set',
+    args: { target: '/split1', prop: 'sizes', value: [2.5, 1] },
+  });
+  assert.equal(dragged.ok, true);
+  assert.deepEqual(sizes(), [2.5, 1]);
+  store.runLine('undo');
+  assert.deepEqual(sizes(), [1, 3]);
+  assert.equal(
+    store.runLine('set cwd /workspace/apps/api --target /b').ok,
+    true
+  );
+  assert.equal(
+    allPanes(store.getSnapshot().graph).find((p) => p.name === 'b')?.context
+      .cwd,
+    '/workspace/apps/api'
+  );
+  assert.equal(store.runLine('set sizes 1 --target /split1').ok, false);
+  assert.equal(store.runLine('set color red --target /b').ok, false);
+});
+
 test('keys are workspace state: bind, undo, save and load', () => {
   const store = workspace(['layout zen']);
   const press = {

@@ -13,6 +13,9 @@ command. Plan: [constructive-planning#2630](https://github.com/constructive-io/c
 - Layouts are scripts of commands (`src/layouts.ts`).
 - A plugin's commands sit under its own name; the `ide.*` commands give each
   pane its own folder (`src/ide-commands.ts`).
+- `set <prop> <value>` changes one prop of a pane or a split. Dragging a
+  divider writes sizes straight to the two frames, then runs one `set` for
+  the split's `sizes`: the state then matches the screen, so nothing redraws.
 - Keys are state too (`src/keys.ts`): a map from a key to a terminal line,
   kept in the graph's `meta`, changed with `bind`, `unbind` and `keys.reset`,
   listed with `keys`. The backtick key runs `toggle-terminal`, which opens or
