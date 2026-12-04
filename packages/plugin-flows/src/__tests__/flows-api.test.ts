@@ -5,7 +5,7 @@ import type { Graph } from '@fbp/types';
 
 import { createFlowsApi } from '../flows-api.ts';
 
-const store = { id: 'store', scopeId: 'scope', name: 'Store' };
+const store = { id: 'store', databaseId: 'database', name: 'Store' };
 const graph: Graph = { name: 'Greeting', nodes: [], edges: [] };
 const pin = 'ead8f1e3-a1d3-468c-bb40-24b203ec0b65';
 const flow = { id: 'source', name: graph.name, storeId: store.id, context: 'function' };
@@ -16,21 +16,21 @@ function mockCompute(definitionsCommitId: string | null, importedId: string | nu
     project: null,
     async graphql<T>(service: string, document: string, variables?: Record<string, unknown>) {
       assert.equal(service, 'compute');
-      if (/\bfunctionGraphs\s*[{(]/.test(document)) {
+      if (/\bdatabaseFunctionGraphs\s*[{(]/.test(document)) {
         assert.match(document, /\bdefinitionsCommitId\b/);
-        return { functionGraphs: { nodes: [{ ...flow, definitionsCommitId }] } } as T;
+        return { databaseFunctionGraphs: { nodes: [{ ...flow, definitionsCommitId }] } } as T;
       }
-      if (/\bfunctionGraphStores\s*[{(]/.test(document))
-        return { functionGraphStores: { nodes: [] } } as T;
+      if (/\bdatabaseGraphStores\s*[{(]/.test(document))
+        return { databaseGraphStores: { nodes: [] } } as T;
       if (/\bplatformFunctionDefinitions\s*[{(]/.test(document))
         return { platformFunctionDefinitions: { nodes: [] } } as T;
-      if (/\bimportGraphJson\s*\(/.test(document)) {
-        calls.push({ operation: 'importGraphJson', variables });
-        return { importGraphJson: { result: importedId } } as T;
+      if (/\bdatabaseImportGraphJson\s*\(/.test(document)) {
+        calls.push({ operation: 'databaseImportGraphJson', variables });
+        return { databaseImportGraphJson: { result: importedId } } as T;
       }
-      assert.match(document, /\bstartExecution\s*\(/);
-      calls.push({ operation: 'startExecution', variables });
-      return { startExecution: { result: 'execution' } } as T;
+      assert.match(document, /\bdatabaseStartExecution\s*\(/);
+      calls.push({ operation: 'databaseStartExecution', variables });
+      return { databaseStartExecution: { result: 'execution' } } as T;
     },
   });
   return { api, calls };
@@ -46,12 +46,12 @@ test('draft runs import the edited graph with its source pin and execute the cop
     'execution',
   );
   const input = calls[0].variables?.input as Record<string, unknown>;
-  assert.equal(calls[0].operation, 'importGraphJson');
+  assert.equal(calls[0].operation, 'databaseImportGraphJson');
   assert.equal(input.definitionsCommitId, pin);
   assert.equal(input.description, 'Desktop execution source store: store');
   assert.deepEqual(input.graphJson, graph);
   assert.deepEqual(calls[1], {
-    operation: 'startExecution',
+    operation: 'databaseStartExecution',
     variables: { input: { graphId: 'copy', inputPayload: { name: 'Ana' }, outputNode: 'greeting', outputPort: 'value' } },
   });
 });
@@ -63,11 +63,11 @@ test('canonical runs use the original graph; unpinned drafts omit the pin', asyn
   } = await api.catalog();
   await api.run(store, source, { graph, canonical: true }, {});
   assert.deepEqual(calls[0], {
-    operation: 'startExecution',
+    operation: 'databaseStartExecution',
     variables: { input: { graphId: 'source', inputPayload: {} } },
   });
   await api.run(store, source, { graph, canonical: false }, {});
-  assert.equal(calls[1].operation, 'importGraphJson');
+  assert.equal(calls[1].operation, 'databaseImportGraphJson');
   assert.equal(Object.hasOwn(calls[1].variables?.input as object, 'definitionsCommitId'), false);
 });
 
@@ -79,7 +79,7 @@ test('a rejected draft import never starts an execution', async () => {
   await assert.rejects(api.run(store, source, { graph, canonical: false }, {}), /did not import/);
   assert.deepEqual(
     calls.map(({ operation }) => operation),
-    ['importGraphJson'],
+    ['databaseImportGraphJson'],
   );
 });
 
@@ -89,11 +89,11 @@ test('a failed snapshot write without an identical readable object does not crea
     project: null,
     async graphql<T>(service: string, document: string) {
       assert.equal(service, 'compute');
-      if (/\bfunctionGraphRefs\s*\(/.test(document))
-        return { functionGraphRefs: { nodes: [] } } as T;
-      if (/\bcreateFunctionGraphObject\s*\(/.test(document)) throw unavailable;
-      if (/\bfunctionGraphObjects\s*\(/.test(document))
-        return { functionGraphObjects: { nodes: [] } } as T;
+      if (/\bdatabaseGraphRefs\s*\(/.test(document))
+        return { databaseGraphRefs: { nodes: [] } } as T;
+      if (/\bcreateDatabaseGraphObject\s*\(/.test(document)) throw unavailable;
+      if (/\bdatabaseGraphObjects\s*\(/.test(document))
+        return { databaseGraphObjects: { nodes: [] } } as T;
       assert.fail('An unreadable snapshot must not lead to another write');
     },
   });

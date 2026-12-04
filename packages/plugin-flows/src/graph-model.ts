@@ -62,13 +62,16 @@ export function position(node: Node, index: number) {
   };
 }
 
-export function nextNodePosition(nodes: readonly Node[]) {
-  let rightmost: ReturnType<typeof position> | undefined;
-  for (const [index, node] of nodes.entries()) {
-    const point = position(node, index);
-    if (!rightmost || point.x > rightmost.x) rightmost = point;
-  }
-  return rightmost ? { x: rightmost.x + NODE_WIDTH + 64, y: rightmost.y } : { x: 0, y: 0 };
+/** A free place to the right of the named node, or of the rightmost one. */
+export function nextNodePosition(nodes: readonly Node[], after?: string) {
+  if (!nodes.length) return { x: 0, y: 0 };
+  const points = nodes.map(position);
+  const named = nodes.findIndex(({ name }) => name === after);
+  const from = points[named] ?? points.reduce((a, b) => (b.x > a.x ? b : a));
+  const x = from.x + NODE_WIDTH + 64;
+  let { y } = from;
+  while (points.some((point) => Math.abs(point.x - x) < NODE_WIDTH && Math.abs(point.y - y) < 180)) y += 60;
+  return { x, y };
 }
 
 export function moveNode(graph: Graph, name: string, x: number, y: number): Graph {
@@ -259,4 +262,15 @@ export function ports(
     }
   }
   return [...all.values()];
+}
+
+/** The props that a node's function declares. Its other values belong to its inputs. */
+export function declaredProps(graph: Graph, node: Node, fromCatalog?: PropDefinition[]): PropDefinition[] {
+  return (
+    fromCatalog ??
+    graph.definitions?.find(({ category, name }) =>
+      [`${category}:${name}`, `${category}/${name}`].includes(node.type),
+    )?.props ??
+    []
+  );
 }

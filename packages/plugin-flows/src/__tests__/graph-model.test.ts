@@ -131,6 +131,8 @@ test('new nodes start at the origin or to the right of placed and auto-laid-out 
   assert.ok(next.x > 800, 'the auto-laid-out third node ends at x=800');
   const later = nextNodePosition([...nodes, { name: 'new', type: 'const:string', meta: next }]);
   assert.ok(later.x > next.x + 224, 'consecutive additions leave room for the previous one');
+  const below = nextNodePosition([nodes[0], { name: 'taken', type: 'const:string', meta: { x: 688, y: 180 } }], 'moved');
+  assert.deepEqual(below, { x: 688, y: 360 }, 'a taken place moves the new node down');
 });
 
 test('a nested flow loads only when the canvas can read its nodes and wires', () => {
