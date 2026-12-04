@@ -61,6 +61,15 @@ export type Step = {
   children: Invocation[];
 };
 
+export function errorMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes('row-level security'))
+    return "Your account can't change flows in this database. Ask an admin for access.";
+  if (message.includes('unique constraint') || message.includes('already exists'))
+    return 'This database already has a flow with that name. Rename this flow, then save again.';
+  return message;
+}
+
 const RUN_PREFIX = 'desktop-run-';
 const runTag = (id: string) => `Desktop execution source store: ${id}`;
 
@@ -269,6 +278,15 @@ export function createFlowsApi(host: PluginHost) {
       const store = result.createFunctionGraphStore?.functionGraphStore;
       if (!store) throw new Error('The server did not create the flow store.');
       return store;
+    },
+
+    async renameStore(store: Store, name: string) {
+      const result = await db.functionGraphStore.update({
+        select: storeSelect, where: { id: store.id }, data: { name },
+      }).unwrap();
+      const renamed = result.updateFunctionGraphStore?.functionGraphStore;
+      if (!renamed) throw new Error('The server did not rename the flow.');
+      return renamed;
     },
 
     async deleteStore(store: Store) {

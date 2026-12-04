@@ -41,31 +41,31 @@ different CDP port, `FLOWS_E2E_COMPUTE` if you used a different localhost
 Compute endpoint, and `FLOWS_E2E_SCOPE` if the authorized local scope cannot be
 inferred from an existing store. This suite is not run in PR CI.
 
-The canvas tests cover palette search and drag-in, bulk insertion, boundary
+The canvas tests cover node search and drag-in, bulk insertion, boundary
 nodes, quick insert, typed ports, wiring, selection, duplication, layout, and
 subnet navigation. The model operations adapt the original editor's
 [`GraphContext.tsx`](https://github.com/constructive-io/constructive-db/blob/main/fbp/graph-editor/src/context/GraphContext.tsx)
 and [`graphTransform.ts`](https://github.com/constructive-io/constructive-db/blob/main/fbp/graph-editor/src/utils/graphTransform.ts);
 the plugin does not depend on that editor.
 
-For debugging, choose an output target, edit graph input values or their JSON
-overrides, and use **Preview locally** or **Run on server**. Local preview runs
-required-field validation first; platform-only nodes use a payload stand-in,
-so preview is not a substitute for a Compute run. The server run panel shows
-steps, child invocations and canvas execution state. **Execution history**
-reloads an earlier run's state without replacing the current graph.
+**Run** starts the flow on the server, and a chip on the canvas shows its
+progress. Click the chip to see each step and its child invocations. The arrow
+beside **Run** has **Preview locally** and **Inputs and output**, where you
+choose the output and edit the inputs. A local preview checks required fields
+first. It uses a payload stand-in for platform-only nodes, so it does not
+replace a server run. **Past runs** shows an earlier run on the canvas without
+replacing the current graph.
 
 Run and execution inspection adapt the original
 [FlowsPanel.tsx](https://github.com/constructive-io/constructive-db/blob/main/ui/core/src/panels/FlowsPanel.tsx);
 all server operations go through the plugin host's Compute GraphQL endpoint.
 
-The store list follows the Desktop project's database ID when available and
-otherwise uses the current store's scope. With neither available, provide a
-Compute scope UUID when creating a store or saving a new flow. Use **Refresh
-flows** to reload the list.
+The flow list follows the Desktop project's database ID when available and
+otherwise uses the open flow's scope. With neither available, the first save
+asks for a database ID. The list reloads each time you open it.
 
-Turn on **Autosave** for an active store to save edits one second after you
-stop editing. **Commit timeline** opens saved snapshots. **Undo commit**
-(`Ctrl/⌘+Z`) and **Redo commit** (`Ctrl/⌘+Shift+Z` or `Ctrl/⌘+Y`) move through
-saved commits; they do not undo individual edits. Saving an older snapshot
-creates a new commit parented to that snapshot and moves the draft ref to it.
+The **More actions** menu has **Autosave**, which saves one second after you
+stop editing, and **Versions**, which opens saved snapshots. Undo
+(`Ctrl/⌘+Z`) and redo (`Ctrl/⌘+Shift+Z` or `Ctrl/⌘+Y`) step through edits and
+opened versions. Saving from an older version creates a new commit parented to
+that version and moves the draft ref to it.

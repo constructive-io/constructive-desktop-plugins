@@ -1,8 +1,12 @@
+import { cn } from '@constructive-io/ui';
 import { Button } from '@constructive-io/ui/button';
 import { Input } from '@constructive-io/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@constructive-io/ui/select';
+import { Switch } from '@constructive-io/ui/switch';
 import { Textarea } from '@constructive-io/ui/textarea';
-import { nativeSelectClass } from '@constructive-io/ui/workspace-kit';
+import { TooltipIconButton } from '@constructive-io/ui/workspace-kit';
 import type { Graph, Node, PropDefinition } from '@fbp/types';
+import { RefreshCw, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { authoredName, boundaryField, edgeKey } from './graph-model';
@@ -70,17 +74,20 @@ function Property({
   switch (definition.type?.toLowerCase()) {
     case 'boolean':
       return (
-        <input
-          type='checkbox'
+        <Switch
+          aria-label={definition.name}
+          className='justify-self-end'
           checked={value === true}
-          onChange={(event) => onChange(event.target.checked)}
+          onCheckedChange={(checked) => onChange(checked)}
         />
       );
     case 'number':
       return (
         <Input
+          size='sm'
           type='number'
           step='any'
+          aria-label={definition.name}
           value={text}
           onChange={(event) =>
             onChange(
@@ -90,59 +97,61 @@ function Property({
         />
       );
     case 'enum':
-    case 'select': {
-      const options = definition.options ?? [];
+    case 'select':
       return (
-        <select
-          className={nativeSelectClass}
-          aria-label={definition.name}
-          value={text}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {!options.includes(text) && (
-            <option value={text} disabled>
-              {text || 'Choose a value'}
-            </option>
-          )}
-          {options.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
+        <Select value={text} onValueChange={onChange}>
+          <SelectTrigger size='sm' aria-label={definition.name} className='w-full min-w-0'>
+            <SelectValue placeholder='Choose a value' />
+          </SelectTrigger>
+          <SelectContent>
+            {(definition.options ?? []).map((option) => (
+              <SelectItem key={option} value={option}>
+                {option}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       );
-    }
     default:
       return document ? (
         <GraphqlDocument label={definition.name} value={text} onChange={onChange} />
       ) : (
-        <Input value={text} onChange={(event) => onChange(event.target.value)} />
+        <Input
+          size='sm'
+          aria-label={definition.name}
+          value={text}
+          onChange={(event) => onChange(event.target.value)}
+        />
       );
   }
 }
 
-function NameEditor({ node, onRename }: { node: Node; onRename: (name: string) => void }) {
-  const [name, setName] = useState(authoredName(node));
+/** The node's name, edited in place. Enter or leaving the field applies it. */
+export function NodeName({ node, onRename }: { node: Node; onRename: (name: string) => void }) {
+  const saved = authoredName(node);
+  const [name, setName] = useState(saved);
   const field = boundaryField(node);
+  function apply() {
+    if (name !== saved) onRename(name);
+  }
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        onRename(name);
-      }}
-    >
-      <label className='block'>
-        {field === 'portName'
+    <input
+      aria-label={
+        field === 'portName'
           ? 'Boundary port name'
           : field
             ? 'Boundary property name'
-            : 'Node name'}
-        <Input value={name} onChange={(event) => setName(event.target.value)} />
-      </label>
-      <Button type='submit' size='sm' variant='outline'>
-        Rename
-      </Button>
-    </form>
+            : 'Node name'
+      }
+      title={node.type}
+      className='-ml-1.5 h-7 w-full truncate rounded-md bg-transparent px-1.5 outline-none hover:bg-overlay-hover focus:bg-overlay-hover focus-visible:ring-[3px] focus-visible:ring-ring/50'
+      value={name}
+      onChange={(event) => setName(event.target.value)}
+      onBlur={apply}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }}
+    />
   );
 }
 
@@ -151,113 +160,103 @@ export function FlowDetails({
   node,
   definitions,
   outputPreview,
-  disabled,
-  onRename,
   onProperty,
-  onDeleteNode,
   onDeleteEdge,
 }: {
   graph: Graph;
-  node: Node | undefined;
+  node: Node;
   definitions: PropDefinition[];
   outputPreview?: { result?: { value?: unknown; error?: string }; refresh: () => void };
-  disabled: boolean;
-  onRename: (name: string) => void;
   onProperty: (definition: PropDefinition, value: unknown) => void;
-  onDeleteNode: () => void;
   onDeleteEdge: (key: string) => void;
 }) {
-  const edges = node
-    ? graph.edges.filter((edge) => edge.src.node === node.name || edge.dst.node === node.name)
-    : [];
+  const edges = graph.edges.filter(
+    (edge) => edge.src.node === node.name || edge.dst.node === node.name,
+  );
   const properties = new Map<string, PropDefinition>();
-  for (const prop of node?.props ?? []) properties.set(prop.name, prop);
+  for (const prop of node.props ?? []) properties.set(prop.name, prop);
   for (const prop of definitions) properties.set(prop.name, prop);
-  if (node?.type === 'graphInput' && !properties.has('value')) {
+  if (node.type === 'graphInput' && !properties.has('value')) {
     const valueType = node.props?.find(({ name }) => name === 'valueType')?.value;
     properties.set('value', { name: 'value', type: typeof valueType === 'string' ? valueType : 'any' });
   }
-  if (node) properties.delete(boundaryField(node) ?? '');
+  properties.delete(boundaryField(node) ?? '');
   return (
-    <aside className='max-h-44 overflow-auto border-t border-border p-3 text-xs @2xl:max-h-none @2xl:w-52 @2xl:shrink-0 @2xl:border-l @2xl:border-t-0'>
-      {node ? (
-        <fieldset disabled={disabled} className='min-w-0'>
-          <NameEditor
-            key={JSON.stringify([node.name, authoredName(node)])}
-            node={node}
-            onRename={onRename}
-          />
-          <p className='break-words text-muted-foreground'>{node.type}</p>
-          <Button type='button' variant='outline' size='sm' onClick={onDeleteNode}>
-            Delete node
-          </Button>
-          <h3 className='mt-3 font-medium'>Properties</h3>
-          {outputPreview && (
-            <section aria-label='Evaluated output' className='my-2 space-y-1'>
-              <h4 className='font-medium'>Evaluated output</h4>
-              <pre className='max-h-24 overflow-auto whitespace-pre-wrap'>
-                {outputPreview.result
-                  ? outputPreview.result.error ?? (JSON.stringify(outputPreview.result.value, null, 2) ?? 'No output')
-                  : 'Not evaluated'}
-              </pre>
-              <Button type='button' size='sm' variant='outline' onClick={outputPreview.refresh}>
-                Refresh output
-              </Button>
-            </section>
-          )}
-          {properties.size ? (
-            <div className='mt-1 space-y-1'>
-              {[...properties.values()].map((prop) => {
-                const stored = node.props?.find((entry) => entry.name === prop.name);
-                return (
-                  <label key={prop.name} className='block'>
-                    {prop.name}
-                    <Property
-                      definition={prop}
-                      value={stored ? stored.value : prop.default}
-                      document={
-                        ['graphql:request', 'graphql/request'].includes(node.type) &&
-                        prop.name === 'document'
-                      }
-                      onChange={(value) => onProperty(prop, value)}
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          ) : (
-            <p className='text-muted-foreground'>No properties</p>
-          )}
-          <h3 className='mt-3 font-medium'>Connections</h3>
-          {edges.length ? (
-            <ul className='mt-1 space-y-1'>
-              {edges.map((edge) => {
-                const key = edgeKey(edge);
-                const label = `${edge.src.node}.${edge.src.port} → ${edge.dst.node}.${edge.dst.port}`;
-                return (
-                  <li key={key} className='flex items-center gap-1'>
-                    <span className='min-w-0 flex-1 break-words'>{label}</span>
-                    <Button
-                      variant='ghost'
-                      size='sm'
-                      onClick={() => onDeleteEdge(key)}
-                      aria-label={`Delete ${label}`}
-                    >
-                      Delete
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className='text-muted-foreground'>No connections</p>
-          )}
-        </fieldset>
-      ) : (
-        <p className='text-muted-foreground'>
-          Select a node to see its properties and connections.
-        </p>
+    <div className='space-y-4'>
+      {outputPreview && (
+        <section aria-label='Evaluated output' className='flex items-start gap-1 rounded-lg bg-muted py-1 pr-1 pl-3'>
+          <pre className='h-16 min-w-0 flex-1 overflow-auto py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]'>
+            {outputPreview.result
+              ? outputPreview.result.error ?? (JSON.stringify(outputPreview.result.value, null, 2) ?? 'No output')
+              : 'Not evaluated'}
+          </pre>
+          <TooltipIconButton label='Refresh output' extendHitArea={false} onClick={outputPreview.refresh}>
+            <RefreshCw aria-hidden='true' className='size-3.5' />
+          </TooltipIconButton>
+        </section>
       )}
-    </aside>
+      {!!properties.size && (
+        <div className='space-y-1.5'>
+          {[...properties.values()].map((prop) => {
+            const stored = node.props?.find((entry) => entry.name === prop.name);
+            const document =
+              ['graphql:request', 'graphql/request'].includes(node.type) && prop.name === 'document';
+            return (
+              <div
+                key={prop.name}
+                className={cn(
+                  'grid min-h-8 items-center gap-x-3 gap-y-1',
+                  !document && 'grid-cols-[6rem_minmax(0,1fr)]',
+                )}
+              >
+                <span title={prop.name} className='truncate text-muted-foreground'>
+                  {prop.name}
+                </span>
+                <Property
+                  definition={prop}
+                  value={stored ? stored.value : prop.default}
+                  document={document}
+                  onChange={(value) => onProperty(prop, value)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {!!edges.length && (
+        <section aria-label='Connections'>
+          <h3 className='mb-1 text-muted-foreground'>Connections</h3>
+          <ul>
+            {edges.map((edge) => {
+              const key = edgeKey(edge);
+              const label = `${edge.src.node}.${edge.src.port} → ${edge.dst.node}.${edge.dst.port}`;
+              const incoming = edge.dst.node === node.name;
+              const other = incoming ? edge.src : edge.dst;
+              const peer = graph.nodes.find(({ name }) => name === other.node);
+              const target = `${peer ? authoredName(peer) : other.node}.${other.port}`;
+              return (
+                <li key={key} className='flex h-7 items-center gap-1'>
+                  <span title={label} className='min-w-0 flex-1 truncate'>
+                    {incoming ? `${edge.dst.port} ← ${target}` : `${edge.src.port} → ${target}`}
+                  </span>
+                  <Button
+                    size='icon-xs'
+                    variant='ghost'
+                    className='text-muted-foreground'
+                    onClick={() => onDeleteEdge(key)}
+                    aria-label={`Delete ${label}`}
+                  >
+                    <X aria-hidden='true' className='size-3.5' />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {!properties.size && !edges.length && !outputPreview && (
+        <p className='text-muted-foreground'>No settings</p>
+      )}
+    </div>
   );
 }

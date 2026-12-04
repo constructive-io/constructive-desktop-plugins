@@ -9,11 +9,12 @@ import {
   type WirePoint,
 } from '@constructive-io/ui/workspace-kit';
 import type { EdgeEndpoint, Graph } from '@fbp/types';
-import { type PointerEvent, useRef, useState } from 'react';
+import { type PointerEvent, type ReactNode, useRef, useState } from 'react';
 
 import type { FunctionDefinition, Step } from './flows-api';
 import { deriveInterface } from './canvas-model';
 import { NODE_MIME } from './node-palette';
+import { duration, RunIcon } from './run-details';
 import {
   NODE_WIDTH,
   PORT_ROW,
@@ -34,6 +35,9 @@ type CanvasProps = {
   steps?: Map<string, Step>;
   animateFlow: boolean;
   outputTarget?: string;
+  /** Controls that share the floating bar with the zoom buttons. */
+  toolbar: ReactNode;
+  onOpen: (element: HTMLElement) => void;
   onSelect: (nodes: Set<string>) => void;
   onSelectEdge: (key: string) => void;
   onMove: (nodes: Set<string>, dx: number, dy: number) => void;
@@ -43,20 +47,12 @@ type CanvasProps = {
 };
 
 const PORT_COLORS: Record<string, string> = {
-  string: 'text-green-500',
-  number: 'text-blue-500',
-  boolean: 'text-amber-500',
-  json: 'text-violet-500',
-  object: 'text-violet-500',
-  element: 'text-pink-500',
-};
-
-const STATE_COLORS: Record<string, string> = {
-  running: 'text-primary',
-  queued: 'text-primary',
-  waiting: 'text-primary',
-  completed: 'text-foreground',
-  failed: 'text-destructive',
+  string: 'text-chart-5',
+  number: 'text-chart-1',
+  boolean: 'text-chart-4',
+  json: 'text-chart-3',
+  object: 'text-chart-3',
+  element: 'text-chart-2',
 };
 
 export function FlowsCanvas({
@@ -68,6 +64,8 @@ export function FlowsCanvas({
   steps,
   animateFlow,
   outputTarget,
+  toolbar,
+  onOpen,
   onSelect,
   onSelectEdge,
   onMove,
@@ -143,7 +141,7 @@ export function FlowsCanvas({
     contentOrigin: { x: xMin, y: yMin },
     minZoom: 0.2,
     minFitZoom: 0.34,
-    inset: { side: 20, top: 26, bottom: 64 },
+    inset: { side: 20, top: 52, bottom: 64 },
   });
 
   const layout = nodes.map((item) =>
@@ -189,7 +187,7 @@ export function FlowsCanvas({
   return (
     <div
       data-flow-canvas
-      className='min-h-56 min-w-0 flex-1'
+      className='absolute inset-0'
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes(NODE_MIME))
           event.preventDefault();
@@ -297,11 +295,24 @@ export function FlowsCanvas({
         viewport={viewport}
         layerRef={layer}
         label='Flow canvas. Drag empty space to pan or use the zoom controls.'
-        className='min-h-56 min-w-0 flex-1'
+        className='rounded-none bg-transparent p-0 shadow-none!'
         onPaneClick={() => {
           if (!skipPane.current) onSelect(new Set());
         }}
-        overlay={<CanvasZoomControls viewport={viewport} fit />}
+        overlay={
+          <div
+            data-no-pan
+            className='absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 cursor-default items-center gap-0.5 rounded-xl bg-popover p-1 shadow-card-lg'
+          >
+            {toolbar}
+            <span aria-hidden='true' className='mx-0.5 h-4 w-px bg-border' />
+            <CanvasZoomControls
+              viewport={viewport}
+              fit
+              className='static translate-x-0 bg-transparent p-0 shadow-none!'
+            />
+          </div>
+        }
       >
         <svg className='pointer-events-none absolute size-px overflow-visible'>
           {graph.edges.map((edge) => {
@@ -326,11 +337,12 @@ export function FlowsCanvas({
                     d={wirePath(start, end)}
                     fill='none'
                     className={cn(
+                      'transition-[stroke] duration-250 motion-reduce:transition-none',
                       state === 'failed' ? 'stroke-destructive'
-                        : state === 'running' ? 'stroke-amber-500'
-                        : state === 'delivered' ? 'stroke-green-500' : 'stroke-muted-foreground',
+                        : state === 'running' ? 'stroke-primary'
+                        : state === 'delivered' ? 'stroke-success' : 'stroke-border',
                     )}
-                    strokeWidth={3}
+                    strokeWidth={2}
                   >
                     <title>{state}{src?.durationMs != null ? ` · source: ${src.durationMs} ms` : ''}</title>
                   </path>
@@ -340,9 +352,9 @@ export function FlowsCanvas({
                     aria-hidden='true'
                     d={wirePath(start, end)}
                     fill='none'
-                    strokeWidth={3}
+                    strokeWidth={2}
                     strokeDasharray='8 8'
-                    className='stroke-amber-100 motion-reduce:hidden'
+                    className='stroke-background motion-reduce:hidden'
                   >
                     <animate attributeName='stroke-dashoffset' from='16' to='0' dur='0.55s' repeatCount='indefinite' />
                   </path>
@@ -360,7 +372,7 @@ export function FlowsCanvas({
                       ? 'stroke-primary'
                       : 'stroke-transparent',
                   )}
-                  strokeWidth={selectedEdge === key ? 5 : 16}
+                  strokeWidth={selectedEdge === key ? 3 : 16}
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -391,16 +403,17 @@ export function FlowsCanvas({
         {box && (
           <div
             data-selection-box
-            className='pointer-events-none absolute z-10 border border-primary bg-primary/15'
+            className='pointer-events-none absolute z-10 rounded-md border border-primary bg-primary/10'
             style={box}
           />
         )}
-        {layout.map(({ node, x, y, inputs, outputs }) => {
+        {layout.map(({ node, x, y, inputs, outputs, height }) => {
           const step = steps?.get(node.name);
           const state = step?.status;
           return (
             <div
               key={node.name}
+              data-flow-node
               className='absolute'
               style={{ left: x, top: y, width: NODE_WIDTH }}
             >
@@ -410,14 +423,18 @@ export function FlowsCanvas({
                 data-node-execution={state}
                 selected={selected.has(node.name)}
                 tone={state === 'running' || node.name === outputTarget ? 'target' : 'plain'}
+                style={{ height }}
+                cardClassName='flex-1'
               >
                 <button
                   type='button'
-                  className='block h-10 w-full cursor-move truncate px-2 text-left text-sm font-medium'
+                  className='flex h-10 w-full cursor-move items-center gap-2 px-3 text-left text-sm font-medium outline-none'
                   aria-pressed={selected.has(node.name)}
                   title={node.type}
                   onClick={(event) => {
-                    if (event.detail === 0) onSelect(new Set([node.name]));
+                    if (event.detail !== 0) return;
+                    onSelect(new Set([node.name]));
+                    onOpen(event.currentTarget);
                   }}
                   onPointerDown={(event) => {
                     if (event.button !== 0) return;
@@ -448,107 +465,76 @@ export function FlowsCanvas({
                     const next = dragPoint(event);
                     drag.current = null;
                     setMoving(null);
-                    if (next && (next.dx || next.dy))
-                      onMove(next.names, next.dx, next.dy);
+                    if (!next) return;
+                    if (next.dx || next.dy) onMove(next.names, next.dx, next.dy);
+                    else if (!event.shiftKey) {
+                      onSelect(new Set([node.name]));
+                      onOpen(event.currentTarget);
+                    }
                   }}
                   onLostPointerCapture={() => {
                     drag.current = null;
                     setMoving(null);
                   }}
                 >
-                  {authoredName(node)}{' '}
+                  <span className='min-w-0 flex-1 truncate'>{authoredName(node)}</span>
                   {state && (
-                    <span
-                      className={cn(
-                        'ml-1 text-xs',
-                        STATE_COLORS[state] ?? 'text-muted-foreground',
-                      )}
-                    >
-                      · {state}{step?.durationMs != null ? ` · ${step.durationMs} ms` : ''}
-                    </span>
+                    <>
+                      <span className='sr-only'>{state}</span>
+                      <span title={[state, duration(step.durationMs)].filter(Boolean).join(', ')}>
+                        <RunIcon status={state} />
+                      </span>
+                    </>
                   )}
                 </button>
-                <div className='grid grid-cols-2 gap-2 px-1 pb-2'>
-                  {(['inputs', 'outputs'] as const).map((direction) => (
-                    <div
-                      key={direction}
-                      className={cn(
-                        'min-w-0',
-                        direction === 'outputs' && 'text-right',
-                      )}
-                    >
-                      {(direction === 'inputs' ? inputs : outputs).map(
-                        (port) => {
-                          const end = { node: node.name, port: port.name };
-                          const output = direction === 'outputs';
-                          const active =
-                            connecting?.output === output &&
-                            samePort(connecting.end, end);
-                          const type = port.type
-                            ?.toLowerCase()
-                            .replace(/\[\]$/, '');
-                          const dot = (
-                            <span
-                              className={
-                                PORT_COLORS[type] ?? 'text-muted-foreground'
-                              }
-                              aria-hidden='true'
-                            >
-                              {port.optional ? '○' : '●'}
-                            </span>
-                          );
-                          return (
-                            <button
-                              key={port.name}
-                              type='button'
-                              className={cn(
-                                'block w-full truncate rounded px-1 text-xs hover:bg-accent',
-                                output ? 'text-right' : 'text-left',
-                                active && 'bg-accent',
-                              )}
-                              style={{ height: PORT_ROW }}
-                              aria-label={`${node.name} ${output ? 'output' : 'input'} ${port.name}`}
-                              aria-pressed={active}
-                              title={`${port.name}: ${port.type ?? 'any'}${port.optional ? ' (optional)' : ''}`}
-                              data-flow-port={port.name}
-                              data-node={node.name}
-                              data-output={output}
-                              onPointerDown={(event) => {
-                                if (event.button !== 0) return;
-                                wireStart.current = {
-                                  end,
-                                  output,
-                                  x: event.clientX,
-                                  y: event.clientY,
-                                };
-                                setPointer(
-                                  coordinate(event.clientX, event.clientY),
-                                );
-                                event.currentTarget.setPointerCapture(
-                                  event.pointerId,
-                                );
-                              }}
-                              onClick={() => {
-                                if (!skipPane.current) onPort(end, output);
-                              }}
-                            >
-                              {output ? (
-                                <>
-                                  {port.name} {dot}
-                                </>
-                              ) : (
-                                <>
-                                  {dot} {port.name}
-                                </>
-                              )}
-                            </button>
-                          );
-                        },
-                      )}
-                    </div>
-                  ))}
-                </div>
               </NodeShell>
+              {(['inputs', 'outputs'] as const).flatMap((direction) => {
+                const output = direction === 'outputs';
+                return (output ? outputs : inputs).map((port, index) => {
+                  const end = { node: node.name, port: port.name };
+                  const active = connecting?.output === output && samePort(connecting.end, end);
+                  const type = port.type?.toLowerCase().replace(/\[\]$/, '');
+                  return (
+                    <button
+                      key={`${direction}:${port.name}`}
+                      type='button'
+                      className={cn(
+                        'group/port absolute flex w-1/2 cursor-crosshair items-center px-3.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground',
+                        output ? 'right-0 justify-end' : 'left-0',
+                      )}
+                      style={{ height: PORT_ROW, top: PORT_Y + (index - 0.5) * PORT_ROW }}
+                      aria-label={`${node.name} ${output ? 'output' : 'input'} ${port.name}`}
+                      aria-pressed={active}
+                      title={`${port.name}: ${port.type ?? 'any'}${port.optional ? ' (optional)' : ''}`}
+                      data-flow-port={port.name}
+                      data-node={node.name}
+                      data-output={output}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0) return;
+                        wireStart.current = { end, output, x: event.clientX, y: event.clientY };
+                        setPointer(coordinate(event.clientX, event.clientY));
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                      }}
+                      onClick={() => {
+                        if (!skipPane.current) onPort(end, output);
+                      }}
+                    >
+                      <span
+                        aria-hidden='true'
+                        data-port-knob={port.optional ? 'optional' : 'required'}
+                        className={cn(
+                          'absolute top-1/2 size-2.5 -translate-y-1/2 rounded-full border-2 border-current bg-card ring-2 ring-background transition-transform duration-150 ease-out group-hover/port:scale-140 group-focus-visible/port:scale-140 motion-reduce:transition-none',
+                          output ? '-right-[5px]' : '-left-[5px]',
+                          PORT_COLORS[type] ?? 'text-muted-foreground',
+                          !port.optional && 'bg-current',
+                          active && 'scale-140',
+                        )}
+                      />
+                      <span className='truncate'>{port.name}</span>
+                    </button>
+                  );
+                });
+              })}
             </div>
           );
         })}

@@ -1,397 +1,254 @@
+import { PluginErrorState, usePluginHost } from '@constructive-desktop/plugin-sdk';
 import {
-  PluginEmptyState,
-  PluginErrorState,
-  PluginToolbar,
-  usePluginHost,
-} from '@constructive-desktop/plugin-sdk';
-import { Button } from '@constructive-io/ui/button';
-import { nativeSelectClass } from '@constructive-io/ui/workspace-kit';
-import { exampleFlows } from '@fbp/examples';
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@constructive-io/ui/alert-dialog';
+import { buttonVariants } from '@constructive-io/ui/button';
+import { Spinner } from '@constructive-io/ui/spinner';
 import type { Graph } from '@fbp/types';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
-import { FlowWorkspace } from './flow-workspace';
-import { createFlowsApi, type OpenFlow, type Store } from './flows-api';
+import { Notice } from './floating';
+import { FlowActions } from './flow-actions';
+import { FlowPicker } from './flow-picker';
+import { FlowWorkspace, UNTITLED } from './flow-workspace';
+import { createFlowsApi, errorMessage, type Flow, type OpenFlow, type Store } from './flows-api';
 import { readGraph } from './graph-model';
 
 type Catalog = Awaited<ReturnType<ReturnType<typeof createFlowsApi>['catalog']>>;
-type Load<T> =
-  { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; value: T };
-
-const UUID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
-
-function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
+type View = { id: number; store?: Store; flow?: Flow; initial: OpenFlow };
+type Confirmation = { title: string; detail?: string; action: string; run: () => void };
 
 function blank(name = ''): Graph {
   return { name, context: 'function', nodes: [], edges: [] };
 }
 
-function workspaceKey(store: Store | undefined, flowId: string | undefined, version: number) {
-  return JSON.stringify([store?.scopeId, store?.id, flowId, version]);
-}
-
 export default function FlowsScreen() {
   const host = usePluginHost();
   const api = useMemo(() => createFlowsApi(host), [host]);
-  const [catalog, setCatalog] = useState<Load<Catalog>>({ state: 'loading' });
-  const [catalogVersion, setCatalogVersion] = useState(0);
-  const [openVersion, setOpenVersion] = useState(0);
-  const [storeId, setStoreId] = useState('');
-  const [flowId, setFlowId] = useState('');
-  const [snapshot, setSnapshot] = useState<{ key: string; load: Load<OpenFlow | null> } | null>(null);
-  const [exampleId, setExampleId] = useState('');
-  const [scope, setScope] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState('');
-  const [draft, setDraft] = useState<{ version: number; graph: Graph } | null>(null);
-  const [storeName, setStoreName] = useState('');
-  const [showCreate, setShowCreate] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const databaseId = host.project?.databaseId ?? '';
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [failure, setFailure] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [view, setView] = useState<View | null>(null);
+  const [opening, setOpening] = useState('');
+  const [status, setStatus] = useState({ name: '', edited: false });
+  const [error, setError] = useState('');
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const importInput = useRef<HTMLInputElement>(null);
-  const draftVersion = useRef(0);
-  const databaseId =
-    host.project && 'databaseId' in host.project && typeof host.project.databaseId === 'string'
-      ? host.project.databaseId
-      : '';
-  const visibleStores = catalog.state === 'ready' ? catalog.value.stores : [];
-  const selectedByFlow =
-    catalog.state === 'ready' ? catalog.value.flows.find((flow) => flow.id === flowId) : undefined;
-  const candidate =
-    visibleStores.find((store) => store.id === (selectedByFlow?.storeId ?? storeId)) ?? visibleStores[0];
-  const scopeId = databaseId || candidate?.scopeId || scope.trim();
-  const activeScope = UUID.test(scopeId) ? scopeId : undefined;
-  const stores = visibleStores.filter((store) => store.scopeId === activeScope);
-  const store = stores.find((store) => store.id === candidate?.id) ?? stores[0];
-  const flows =
-    catalog.state === 'ready'
-      ? catalog.value.flows.filter((flow) => flow.storeId === store?.id)
-      : [];
-  const flow = flows.find((flow) => flow.id === flowId) ?? flows[0];
-  const key = workspaceKey(store, flow?.id, openVersion);
-  if (snapshot && snapshot.key !== key) setSnapshot(null);
-  const opened = snapshot?.key === key ? snapshot.load : { state: 'loading' as const };
+  const request = useRef(0);
+  const scopeId = databaseId || view?.store?.scopeId || catalog?.stores[0]?.scopeId || '';
+  const stores = catalog?.stores.filter((store) => store.scopeId === scopeId) ?? [];
 
-  useEffect(() => {
-    let ignore = false;
-    api.catalog(activeScope).then(
-      (value) => {
-        if (!ignore) setCatalog({ state: 'ready', value });
-      },
-      (error) => {
-        if (!ignore) setCatalog({ state: 'error', message: message(error) });
-      },
-    );
-    return () => {
-      ignore = true;
-    };
-  }, [api, activeScope, catalogVersion]);
-
-  useEffect(() => {
-    if (!store || draft) return;
-    let ignore = false;
-    api.open(store, flow).then(
-      (value) => {
-        if (!ignore) setSnapshot({ key, load: { state: 'ready', value } });
-      },
-      (error) => {
-        if (!ignore) setSnapshot({ key, load: { state: 'error', message: message(error) } });
-      },
-    );
-    return () => {
-      ignore = true;
-    };
-  }, [api, store, flow, key, draft]);
-
-  function refresh() {
-    setCatalogVersion((version) => version + 1);
+  async function open(store: Store, flow?: Flow) {
+    const id = ++request.current;
+    setError('');
+    setOpening(flow?.name ?? store.name);
+    try {
+      const initial = await api.open(store, flow);
+      if (id !== request.current) return;
+      setView({
+        id,
+        store,
+        flow,
+        initial: initial ?? { graph: blank(store.name), canonical: false },
+      });
+      setOpening('');
+    } catch (error) {
+      if (id !== request.current) return;
+      setOpening('');
+      setError(`Could not open this flow. ${errorMessage(error)}`);
+    }
   }
 
   function openDraft(graph: Graph) {
-    setActionError('');
-    setDraft({ version: ++draftVersion.current, graph });
+    setError('');
+    setOpening('');
+    setView({ id: ++request.current, initial: { graph, canonical: false } });
   }
 
-  function tryExample() {
-    const example = exampleFlows.find(({ id }) => id === exampleId);
-    if (!example) return;
-    openDraft(structuredClone(example.graph));
-    setExampleId('');
+  function openFirst({ stores, flows }: Catalog) {
+    const [store] = stores;
+    if (store) void open(store, flows.find((flow) => flow.storeId === store.id));
+    else openDraft(blank());
+  }
+
+  const onCatalog = useEffectEvent((next: Catalog) => {
+    setCatalog(next);
+    openFirst(next);
+  });
+
+  useEffect(() => {
+    let ignore = false;
+    api.catalog(databaseId || undefined).then(
+      (next) => {
+        if (!ignore) onCatalog(next);
+      },
+      (error) => {
+        if (!ignore) setFailure(errorMessage(error));
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [api, databaseId, attempt]);
+
+  function refresh() {
+    api.catalog(scopeId || undefined).then(setCatalog, (error) => setError(errorMessage(error)));
+  }
+
+  function confirm(next: Confirmation) {
+    setConfirmation(next);
+    setConfirming(true);
+  }
+
+  /** Leaving a flow drops its unsaved edits, so ask first. */
+  function leave(run: () => void) {
+    if (status.edited)
+      confirm({ title: `Discard your changes to ${status.name}?`, action: 'Discard', run });
+    else run();
   }
 
   async function importFile(file: File) {
     try {
       const graph = readGraph(JSON.parse(await file.text()));
-      if (!graph)
-        throw new Error('Choose a JSON file containing a named flow with nodes and edges.');
-      openDraft(graph);
+      if (!graph) throw new Error('The file has no flow with a name, nodes and edges.');
+      leave(() => openDraft(graph));
     } catch (error) {
-      setActionError(`Could not import flow: ${message(error)}`);
+      setError(`Could not import this file. ${errorMessage(error)}`);
     }
   }
 
-  function selectStore(id: string) {
-    setStoreId(id);
-    setFlowId('');
-    setDraft(null);
-    setOpenVersion((version) => version + 1);
-    setConfirmDelete(false);
-    setActionError('');
-  }
-
-  async function createStore() {
-    setBusy(true);
-    setActionError('');
+  async function deleteStore(store: Store) {
+    setError('');
     try {
-      const created = await api.createStore(scopeId, storeName.trim());
-      selectStore(created.id);
-      setStoreName('');
-      setShowCreate(false);
-      refresh();
+      await api.deleteStore(store);
+      const next = await api.catalog(databaseId || undefined);
+      setCatalog(next);
+      openFirst(next);
     } catch (error) {
-      setActionError(message(error));
-    } finally {
-      setBusy(false);
+      setError(errorMessage(error));
     }
   }
 
-  async function deleteStore(target: Store) {
-    setBusy(true);
-    setActionError('');
-    try {
-      await api.deleteStore(target);
-      selectStore('');
-      refresh();
-    } catch (error) {
-      setActionError(message(error));
-    } finally {
-      setBusy(false);
-    }
-  }
+  if (failure)
+    return (
+      <PluginErrorState
+        message={failure}
+        onRetry={() => {
+          setFailure('');
+          setAttempt(attempt + 1);
+        }}
+      />
+    );
 
-  if (catalog.state === 'error') {
-    return <PluginErrorState message={catalog.message} onRetry={refresh} />;
-  }
-  if (catalog.state === 'loading') {
-    return <PluginEmptyState title='Loading flows…' />;
-  }
-
+  const loading = !view || !!opening;
   return (
-    <section aria-label='Flows' className='flex min-h-0 flex-1 flex-col overflow-hidden'>
-      <PluginToolbar>
-        <label className='flex min-w-0 items-center gap-2 text-xs'>
-          Store
-          <select
-            className={nativeSelectClass}
-            aria-label='Store'
-            value={draft ? '' : (store?.id ?? '')}
-            disabled={!stores.length || busy}
-            onChange={(event) => selectStore(event.target.value)}
-          >
-            {(draft || !stores.length) && (
-              <option value='' disabled>
-                {draft ? 'New flow draft' : 'No stores'}
-              </option>
-            )}
-            {stores.map((store) => (
-              <option key={store.id} value={store.id}>
-                {store.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className='flex min-w-0 items-center gap-2 text-xs'>
-          Flow
-          <select
-            className={nativeSelectClass}
-            aria-label='Flow'
-            value={draft ? '' : (flow?.id ?? '')}
-            disabled={!!draft || !flows.length || busy}
-            onChange={(event) => setFlowId(event.target.value)}
-          >
-            {(!flows.length || draft) && <option value=''>No published flows</option>}
-            {flows.map((flow) => (
-              <option key={flow.id} value={flow.id}>
-                {flow.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className='flex min-w-0 items-center gap-2 text-xs'>
-          Examples
-          <select
-            className={nativeSelectClass}
-            aria-label='Examples'
-            value={exampleId}
-            disabled={busy}
-            onChange={(event) => setExampleId(event.target.value)}
-          >
-            <option value=''>Choose an example</option>
-            {exampleFlows.map((example) => (
-              <option key={example.id} value={example.id}>
-                {example.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button size='sm' variant='outline' disabled={!exampleId || busy} onClick={tryExample}>
-          Try example
-        </Button>
-      </PluginToolbar>
-      <PluginToolbar>
-        <Button size='sm' variant='outline' disabled={busy} onClick={() => openDraft(blank())}>
-          New flow
-        </Button>
-        <Button
-          size='sm'
-          variant='outline'
-          disabled={busy}
-          onClick={() => setShowCreate(!showCreate)}
-        >
-          Create store
-        </Button>
-        <Button
-          size='sm'
-          variant='outline'
-          disabled={busy || !store || !!draft}
-          onClick={() => setConfirmDelete(!confirmDelete)}
-        >
-          Delete store
-        </Button>
-        <Button size='sm' variant='outline' disabled={busy} onClick={refresh}>
-          Refresh flows
-        </Button>
-        <Button
-          size='sm'
-          variant='outline'
-          disabled={busy}
-          onClick={() => importInput.current?.click()}
-        >
-          Import JSON
-        </Button>
-        <input
-          ref={importInput}
-          type='file'
-          aria-label='Import flow file'
-          accept='.json,application/json'
-          hidden
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void importFile(file);
-            event.target.value = '';
+    <section
+      aria-label='Flows'
+      aria-busy={loading}
+      className='relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[2.5rem_minmax(0,1fr)]'
+    >
+      <div className='col-start-1 row-start-1 flex min-w-0 items-center pl-1.5'>
+        <FlowPicker
+          name={opening || status.name || UNTITLED}
+          stores={stores}
+          flows={catalog?.flows ?? []}
+          current={{ storeId: view?.store?.id, flowId: view?.flow?.id }}
+          onOpenList={refresh}
+          onPick={(store, flow) => {
+            if (view?.store?.id === store.id && view.flow?.id === flow?.id) {
+              request.current++;
+              setOpening('');
+            } else leave(() => void open(store, flow));
           }}
+          onDraft={(graph) => leave(() => openDraft(graph))}
+          onImport={() => importInput.current?.click()}
         />
-      </PluginToolbar>
-      {(draft || showCreate) && (
-        <PluginToolbar>
-          {!databaseId && !store && (
-            <label className='flex min-w-0 items-center gap-2 text-xs'>
-              Compute scope UUID
-              <input
-                className='min-w-0 rounded border border-input bg-background px-2 py-1'
-                value={scope}
-                onChange={(event) => setScope(event.target.value)}
-              />
-            </label>
-          )}
-          {showCreate && (
-            <form
-              className='flex items-center gap-2'
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (UUID.test(scopeId) && storeName.trim()) void createStore();
-              }}
-            >
-              <label className='flex items-center gap-2 text-xs'>
-                Store name
-                <input
-                  className='min-w-0 rounded border border-input bg-background px-2 py-1'
-                  value={storeName}
-                  onChange={(event) => setStoreName(event.target.value)}
-                />
-              </label>
-              <Button
-                size='sm'
-                type='submit'
-                disabled={busy || !UUID.test(scopeId) || !storeName.trim()}
-              >
-                Save store
-              </Button>
-            </form>
-          )}
-        </PluginToolbar>
-      )}
-      {confirmDelete && store && !draft && (
-        <PluginToolbar>
-          <span>Delete {store.name} and its saved flows?</span>
-          <Button
-            size='sm'
-            variant='destructive'
-            disabled={busy}
-            onClick={() => void deleteStore(store)}
-          >
-            Confirm delete store
-          </Button>
-          <Button size='sm' variant='ghost' disabled={busy} onClick={() => setConfirmDelete(false)}>
-            Cancel
-          </Button>
-        </PluginToolbar>
-      )}
-      {actionError && <PluginErrorState message={actionError} />}
-      {draft ? (
+      </div>
+      <input
+        ref={importInput}
+        type='file'
+        aria-label='Import flow file'
+        accept='.json,application/json'
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void importFile(file);
+          event.target.value = '';
+        }}
+      />
+      {view && catalog ? (
         <FlowWorkspace
-          key={`draft:${draft.version}`}
+          key={view.id}
           api={api}
-          scopeId={UUID.test(scopeId) ? scopeId : ''}
-          initial={{ graph: draft.graph, canonical: false }}
-          functions={catalog.value.functions}
-          onSaved={(destination, saved) => {
-            setCatalog((current) =>
-              current.state === 'ready' &&
-              !current.value.stores.some((entry) => entry.id === destination.id)
-                ? {
-                    state: 'ready',
-                    value: {
-                      ...current.value,
-                      stores: [...current.value.stores, destination],
-                    },
-                  }
-                : current,
-            );
-            setStoreId(destination.id);
-            setFlowId('');
-            setSnapshot({
-              key: workspaceKey(destination, undefined, openVersion),
-              load: { state: 'ready', value: saved },
-            });
-            setDraft(null);
+          store={view.store}
+          scopeId={scopeId}
+          flow={view.flow}
+          initial={view.initial}
+          functions={catalog.functions}
+          onStatus={setStatus}
+          onSaved={(store) => {
+            setView((shown) => (shown?.id === view.id ? { ...shown, store } : shown));
             refresh();
           }}
+          onDelete={() => {
+            const { store } = view;
+            if (!store) return;
+            const published = catalog.flows.filter((flow) => flow.storeId === store.id);
+            confirm({
+              title: `Delete ${store.name}?`,
+              detail:
+                published.length > 1
+                  ? `This deletes ${published.map(({ name }) => name).join(', ')} and their saved versions.`
+                  : 'This deletes its saved versions too.',
+              action: 'Delete',
+              run: () => void deleteStore(store),
+            });
+          }}
         />
-      ) : !store ? (
-        <PluginEmptyState title='No flow stores yet'>
-          Start a new flow or try an example.
-        </PluginEmptyState>
-      ) : opened.state === 'error' ? (
-        <PluginErrorState
-          message={opened.message}
-          onRetry={() => setOpenVersion((version) => version + 1)}
-        />
-      ) : opened.state === 'loading' ? (
-        <PluginEmptyState title='Opening flow…' />
       ) : (
-        <FlowWorkspace
-          key={key}
-          api={api}
-          store={store}
-          scopeId={store.scopeId}
-          flow={flow}
-          initial={opened.value ?? { graph: blank(store.name), canonical: false }}
-          functions={catalog.value.functions}
-          onSaved={refresh}
-        />
+        <div inert className='col-start-2 row-start-1 flex items-center gap-0.5 pr-1.5'>
+          <FlowActions save='saved' empty />
+        </div>
       )}
+      <div
+        aria-hidden={!loading}
+        className={`col-span-full row-start-2 z-20 grid place-items-center bg-background/70 transition-opacity motion-reduce:transition-none ${
+          loading ? 'opacity-100 delay-150 duration-250' : 'pointer-events-none opacity-0 duration-150'
+        }`}
+      >
+        {loading && <Spinner label='Opening flow' className='size-5 text-muted-foreground' />}
+      </div>
+      <div className='pointer-events-none absolute inset-x-0 top-10 z-30 *:pointer-events-auto'>
+        <Notice message={error} onClose={() => setError('')} />
+      </div>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmation?.title}</AlertDialogTitle>
+            {confirmation?.detail && (
+              <AlertDialogDescription>{confirmation.detail}</AlertDialogDescription>
+            )}
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: 'destructive', wrap: true })}
+              onClick={() => confirmation?.run()}
+            >
+              {confirmation?.action}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }
