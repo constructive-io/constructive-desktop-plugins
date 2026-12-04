@@ -925,6 +925,13 @@ test('undoing back to a version after saving another keeps its ancestry', option
   assert.deepEqual(branch.parentIds, tip.parentIds);
   await canvas().press('Control+z');
   await canvas().press('Control+z');
+  await toggleAutosave();
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal((await draftCommit(store)).id, branch.id, 'undoing back to a version is not an edit');
+  } finally {
+    await toggleAutosave();
+  }
   await selectNode('text');
   await field('value').fill('restored');
   await save(historyStoreName);

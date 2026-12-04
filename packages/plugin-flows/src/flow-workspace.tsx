@@ -119,6 +119,8 @@ export function FlowWorkspace({
   const [saving, setSaving] = useState(false);
   const [autoSave, setAutoSave] = useState(false);
   const lastAutoSave = useRef<Graph>(null);
+  /** Graphs that are a stored version as it is. Showing one, also by undo, is not an edit. */
+  const [stored] = useState(() => new WeakSet<Graph>(store ? [initial.graph] : []));
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [source, setSource] = useState<{ end: EdgeEndpoint; output: boolean } | null>(null);
@@ -389,6 +391,7 @@ export function FlowWorkspace({
         future: rebase(current.future, base, commitId),
         edit: undefined,
       }));
+      stored.add(snapshot);
       setSaved({ graph: snapshot, canonical: false, commitId });
     } catch (error) {
       setError(errorMessage(error));
@@ -403,7 +406,7 @@ export function FlowWorkspace({
   });
 
   useEffect(() => {
-    if (!autoSave || !unsaved || saving || lastAutoSave.current === root) return;
+    if (!autoSave || !unsaved || saving || stored.has(root) || lastAutoSave.current === root) return;
     const timer = setTimeout(autoSaveGraph, 1000);
     return () => clearTimeout(timer);
   }, [autoSave, unsaved, saving, root]);
@@ -414,8 +417,7 @@ export function FlowWorkspace({
     try {
       const graph =
         saved?.commitId === commit.id ? saved.graph : await api.commitSnapshot(store, commit);
-      // Opening a version is not an edit, so Autosave waits for one.
-      lastAutoSave.current = graph;
+      stored.add(graph);
       open({ graph, canonical: false, commitId: commit.id, path: [] });
       select(new Set());
       setPreferredOutput(undefined);
