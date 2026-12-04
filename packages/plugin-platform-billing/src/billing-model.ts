@@ -10,25 +10,38 @@ export type RevenueRow = {
   mrrMinor?: string | null;
 };
 
-export type RevenueTotals = { currency: string; customers: bigint; paying: bigint; mrrMinor: bigint };
+export type RevenueOverview = { customers: bigint; paying: bigint; mrr: { currency: string; mrrMinor: bigint }[] };
 
 export function big(value: string | number | null | undefined): bigint {
   if (value == null || value === '') return 0n;
   return BigInt(value);
 }
 
-/** One total per currency: amounts in different currencies are never added. */
-export function revenueTotals(rows: RevenueRow[]): RevenueTotals[] {
-  const totals = new Map<string, RevenueTotals>();
+/**
+ * Customers and paying customers are counted once across every row. MRR is one
+ * amount per currency, because amounts in different currencies are never added;
+ * rows without a currency (customers with no plan) carry no revenue.
+ */
+export function revenueOverview(rows: RevenueRow[]): RevenueOverview {
+  const overview: RevenueOverview = { customers: 0n, paying: 0n, mrr: [] };
+  const mrr = new Map<string, bigint>();
   for (const row of rows) {
+    overview.customers += big(row.customers);
+    overview.paying += big(row.paying);
     const currency = (row.currency ?? '').toLowerCase();
-    const total = totals.get(currency) ?? { currency, customers: 0n, paying: 0n, mrrMinor: 0n };
-    total.customers += big(row.customers);
-    total.paying += big(row.paying);
-    total.mrrMinor += big(row.mrrMinor);
-    totals.set(currency, total);
+    if (currency) mrr.set(currency, (mrr.get(currency) ?? 0n) + big(row.mrrMinor));
   }
-  return [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+  overview.mrr = [...mrr].map(([currency, mrrMinor]) => ({ currency, mrrMinor })).sort((a, b) => a.currency.localeCompare(b.currency));
+  return overview;
+}
+
+export type PaymentState = { providerStatus?: string | null; pastDueSince?: string | null; graceDeadlineAt?: string | null };
+
+/** Why an account is not simply active, from the provider's payment state. */
+export function paymentReason(payment: PaymentState | undefined): string | null {
+  if (!payment?.pastDueSince) return null;
+  const since = `Payment past due since ${payment.pastDueSince.slice(0, 10)}`;
+  return payment.graceDeadlineAt ? `${since}, grace ends ${payment.graceDeadlineAt.slice(0, 10)}` : since;
 }
 
 // Amounts are in the billing provider's minor units, so the digits follow the
