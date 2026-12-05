@@ -89,3 +89,10 @@ word, layout or extension id is refused when the workspace starts. The
 extension's pane kinds are accepted by `insert` and `split`, and its commands
 get help, completion, undo and key bindings like the built-in ones.
 `plugin-data-studio` is the worked example.
+
+An extension can name the Workspace version it was built for:
+`workspaceVersion: 1` (`WORKSPACE_VERSION` in the kit when it was written). A
+Desktop plugin offered as a pane can set the same field. Workspace does not
+load one built for a version it is not compatible with, and shows the reason
+above the toolbar instead of failing when the plugin is used. A plugin that
+names no version loads as before.
