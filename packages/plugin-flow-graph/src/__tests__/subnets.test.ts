@@ -525,3 +525,38 @@ test('a port that is wired outside keeps its name', () => {
     /disconnect it there/
   );
 });
+
+test('a node of another type keeps the value it computed with when demoted', () => {
+  // Text "3" promoted from the label, and read by a number node as 3.
+  const store = flow([
+    ...SUBNET,
+    'dive pricing',
+    'param suffix 3 --node label',
+    'promote label.suffix --as places',
+    'refer rate.value prop_places',
+    'demote label.suffix',
+  ]);
+  const { graph } = store.getSnapshot();
+  assert.deepEqual(nodeAt(graph, '/graph/pricing/rate')?.props, [
+    { name: 'value', type: 'number', value: 3 },
+  ]);
+  assert.equal(nodeAt(graph, '/graph/pricing/prop_places'), undefined);
+});
+
+test('options cleared on a parameter node are no options', () => {
+  const store = flow([
+    ...SUBNET,
+    'dive pricing',
+    'promote tax.op --as op',
+    'param options [] --node prop_op',
+    'surface',
+    'select-node pricing',
+    // Any text is taken once there is no list to pick from.
+    'param op anything',
+  ]);
+  assert.equal(
+    graphSelection(store.getSnapshot())?.params.find((p) => p.name === 'op')
+      ?.options,
+    undefined
+  );
+});

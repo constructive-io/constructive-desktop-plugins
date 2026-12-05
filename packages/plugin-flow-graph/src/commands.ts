@@ -1,4 +1,5 @@
 import {
+  checkProp,
   type CommandSpec,
   derivePropDefinitions,
   folder,
@@ -617,16 +618,38 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         `/${doc.scope}`,
         propNameOf(boundary)
       );
-      const level = subnetAt(root, doc.scope) as Node;
-      return setAt(
-        change(state, {
-          ...doc.graph,
-          nodes: level.nodes ?? [],
-          edges: level.edges ?? [],
+      const demoted = subnetAt(root, doc.scope) as Node;
+      // A reader of another type took the value as its own type (a number
+      // node reading text "3" computed 3): the value it keeps is that one.
+      const level = {
+        ...demoted,
+        nodes: (demoted.nodes ?? []).map((node) => {
+          const was = doc.graph.nodes.find((n) => n.name === node.name);
+          const read = (was?.props ?? []).filter(
+            (p) => refOf(p.value) === `./${boundary.name}`
+          );
+          return read.reduce((kept, { name }) => {
+            const own = typeOf(node).props.find((p) => p.name === name);
+            const left = kept.props?.find((p) => p.name === name)?.value;
+            return own && left !== undefined
+              ? {
+                  ...kept,
+                  props: kept.props?.map((p) =>
+                    p.name === name
+                      ? { ...p, value: checkProp(own, left as Json) }
+                      : p
+                  ),
+                }
+              : kept;
+          }, node);
         }),
+      };
+      const next = setAt(
+        state,
         `/${ID}`,
-        folder(ID, root)
+        folder(ID, within(root, doc.scope, level as Scope))
       );
+      return change(next, flowOf(next).graph);
     },
   },
 ];
