@@ -594,6 +594,52 @@ test('a node of another type keeps the value it computed with when demoted', () 
   assert.equal(nodeAt(graph, '/graph/pricing/prop_places'), undefined);
 });
 
+test('JSON shaped like a reference is data: it runs, promotes and demotes as given', () => {
+  const remove = registerNodeType({
+    context: 'js',
+    category: 'shop',
+    name: 'keep',
+    description: 'The JSON it is set to.',
+    inputs: [],
+    outputs: [{ name: 'value', type: 'json' }],
+    props: [{ name: 'data', type: 'json' }],
+    impl: (_, props) => ({ value: props.data }),
+  });
+  try {
+    const data = { ref: '/graph/price' };
+    const store = flow([
+      ...SUBNET,
+      'dive pricing',
+      'add-node shop:keep --name kept',
+    ]);
+    // As the parameter window sets it: the terminal gives text.
+    store.dispatch({
+      name: 'graph.set',
+      args: { key: 'data', value: data, node: 'kept' },
+    });
+    const kept = () =>
+      nodeAt(store.getSnapshot().graph, '/graph/pricing/kept')?.props;
+    const saved = [{ name: 'data', type: 'json', value: { literal: data } }];
+    assert.deepEqual(kept(), saved);
+    // No wire is drawn from it, and it is not shown as fed by another node.
+    assert.deepEqual(
+      graphSelection(store.getSnapshot())?.params.find((p) => p.name === 'data')
+        ?.value,
+      data
+    );
+    assert.deepEqual(values(store)['pricing/kept'], data);
+    store.runLine('promote kept.data --as data');
+    store.runLine('surface');
+    assert.deepEqual(values(store)['pricing/kept'], data);
+    store.runLine('dive pricing');
+    store.runLine('demote kept.data');
+    assert.deepEqual(kept()?.[0].value, { literal: data });
+    assert.deepEqual(values(store)['pricing/kept'], data);
+  } finally {
+    remove();
+  }
+});
+
 test('options cleared on a parameter node are no options', () => {
   const store = flow([
     ...SUBNET,

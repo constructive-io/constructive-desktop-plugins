@@ -1,4 +1,4 @@
-import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP } from '@fbp/spec';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP, storedValue } from '@fbp/spec';
 import type { Edge, PortRef as EdgeEndpoint, Graph, Node, PortDef as Port, PropDef as PropDefinition } from '@fbp/spec';
 
 export const NODE_WIDTH = 224;
@@ -96,8 +96,10 @@ export function setNodeProperty(
   graph: Graph,
   name: string,
   definition: PropDefinition,
-  value: unknown,
+  given: unknown,
 ): Graph {
+  // A value shaped like a reference or a literal is saved as a literal, as in FBP.
+  const value = storedValue(given);
   return {
     ...graph,
     nodes: graph.nodes.map((node) => {

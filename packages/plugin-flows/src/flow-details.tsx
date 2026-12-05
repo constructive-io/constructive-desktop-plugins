@@ -7,7 +7,7 @@ import { Switch } from '@constructive-io/ui/switch';
 import { Textarea } from '@constructive-io/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@constructive-io/ui/tooltip';
 import { TooltipIconButton } from '@constructive-io/ui/workspace-kit';
-import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP } from '@fbp/spec';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP, plainValue } from '@fbp/spec';
 import type { Edge, PortRef as EdgeEndpoint, Graph, Node, PortDef as Port, PropDef as PropDefinition } from '@fbp/spec';
 import { RefreshCw, X } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
@@ -380,7 +380,7 @@ export function FlowDetails({
   function lastValue({ node: name, port }: EdgeEndpoint) {
     const source = graph.nodes.find((other) => other.name === name);
     if (source?.type === GRAPH_INPUT) return received[authoredName(source)];
-    const typed = source?.props?.find((prop) => prop.name === port)?.value;
+    const typed = plainValue(source?.props?.find((prop) => prop.name === port)?.value);
     if (typed != null && (source.type === GRAPH_PROP || source.type.startsWith('const:'))) return typed;
     return (steps?.get(name)?.output as Record<string, unknown> | undefined)?.[port];
   }
@@ -423,7 +423,7 @@ export function FlowDetails({
             if (hidden.includes(field.name)) return null;
             const wires = wiresTo(field.name);
             const stored = node.props?.find(({ name }) => name === field.name);
-            const value = stored ? stored.value : field.default;
+            const value = stored ? plainValue(stored.value) : field.default;
             // An empty input is not sent. An empty setting is.
             const isSetting = settings.some(({ name }) => name === field.name);
             const set = (next: unknown) =>

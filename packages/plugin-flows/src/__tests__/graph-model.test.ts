@@ -104,6 +104,14 @@ test('renaming boundary nodes updates the graph interface without breaking inter
   assert.deepEqual(interfaceOf(removeNode(prop, prop.nodes[0])).inputs, []);
 });
 
+test('a typed value shaped like a reference or a literal is saved as a literal', () => {
+  const graph: Graph = { name: 'test', nodes: [{ name: 'a', type: 'example' }], edges: [] };
+  const set = setNodeProperty(graph, 'a', { name: 'body', type: 'json' }, { literal: 1 });
+  assert.deepEqual(set.nodes[0].props, [{ name: 'body', type: 'json', value: { literal: { literal: 1 } } }]);
+  const ref = setNodeProperty(set, 'a', { name: 'body', type: 'json' }, { ref: '/x' });
+  assert.deepEqual(ref.nodes[0].props, [{ name: 'body', type: 'json', value: { literal: { ref: '/x' } } }]);
+});
+
 test('property edits add undeclared values and preserve typed false, zero and empty strings', () => {
   const graph: Graph = {
     name: 'test',

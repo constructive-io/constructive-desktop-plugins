@@ -1,3 +1,4 @@
+import { plainValue, storedValue } from '@fbp/spec';
 import type { Edge, Node, PropDef as Definition } from '@fbp/spec';
 
 import { type Json, leaf, parentScope, WorkspaceError } from './model.ts';
@@ -51,8 +52,14 @@ export function refOf(value: unknown): string | null {
     : null;
 }
 
+// What a node stores for a property, as it is saved: a value, a reference
+// ({ ref }) or a value kept apart from those ({ literal }).
+export const storedOf = (node: Node, name: string): unknown =>
+  node.props?.find((p) => p.name === name)?.value;
+
 // The value of each property: what the node stores, or the default. With
-// `resolve`, a property that refers to another node takes that node's value.
+// `resolve`, a property that refers to another node takes that node's value;
+// without, it is null here and `storedOf` tells where it comes from.
 export function propsOf<const D extends readonly PropDefinition[]>(
   node: Node,
   definitions: D,
@@ -60,13 +67,15 @@ export function propsOf<const D extends readonly PropDefinition[]>(
 ): PropsOf<D> {
   return Object.fromEntries(
     definitions.map((def) => {
-      const stored = node.props?.find((p) => p.name === def.name)?.value;
+      const stored = storedOf(node, def.name);
       const ref = refOf(stored);
       return [
         def.name,
-        ref && resolve
-          ? checkProp(def, resolve(ref))
-          : ((stored ?? def.default ?? null) as Json),
+        ref
+          ? resolve
+            ? checkProp(def, resolve(ref))
+            : null
+          : ((plainValue(stored) ?? def.default ?? null) as Json),
       ];
     })
   ) as PropsOf<D>;
@@ -76,7 +85,7 @@ export function propsOf<const D extends readonly PropDefinition[]>(
 export function paramsOf(node: Node, definitions: readonly PropDefinition[]) {
   const values: Record<string, Json> = propsOf(node, definitions);
   return definitions.map((def) => {
-    const ref = refOf(values[def.name]);
+    const ref = refOf(storedOf(node, def.name));
     return ref
       ? { name: def.name, value: `@${ref}` }
       : { name: def.name, value: values[def.name], options: def.options };
@@ -148,7 +157,10 @@ export function withProp(node: Node, def: PropDefinition, value: Json): Node {
     return { ...node, props };
   return {
     ...node,
-    props: [...props, { name: def.name, type: def.type, value: checked }],
+    props: [
+      ...props,
+      { name: def.name, type: def.type, value: storedValue(checked) },
+    ],
   };
 }
 

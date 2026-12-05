@@ -12,7 +12,6 @@ import {
   promoteParam,
   portNameOf,
   propNameOf,
-  propsOf,
   refOf,
   resolveRef,
   type Scope,
@@ -22,6 +21,7 @@ import {
   type Selected,
   setAt,
   shown,
+  storedOf,
   valueAt,
   viewOf,
   withProp,
@@ -33,6 +33,7 @@ import {
   instanceToSubnet,
   setDefinitions,
 } from '@constructive-desktop/plugin-workspace/kit';
+import { plainValue, storedValue } from '@fbp/spec';
 import type { Graph, Node, NodeDefinition } from '@fbp/types';
 
 import {
@@ -665,8 +666,7 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         (n) => n.type === GRAPH_PROP && ref === `./${n.name}`
       );
       if (!boundary) return fail(`${args.param} is not a promoted parameter.`);
-      const defs = derivePropDefinitions(subnet);
-      const value = propsOf(subnet, defs)[propNameOf(boundary)];
+      const value = storedOf(subnet, propNameOf(boundary));
       // Fed from outside (promoted again one level up, or referred to another
       // node there), it has no value of its own to leave with the node.
       if (refOf(value))
@@ -704,7 +704,12 @@ const SUBNET_COMMANDS: CommandSpec[] = [
                   ...kept,
                   props: kept.props?.map((p) =>
                     p.name === name
-                      ? { ...p, value: checkProp(own, left as Json) }
+                      ? {
+                          ...p,
+                          value: storedValue(
+                            checkProp(own, plainValue(left) as Json)
+                          ),
+                        }
                       : p
                   ),
                 }
