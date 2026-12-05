@@ -1,15 +1,22 @@
 import type { PaneProps } from '@constructive-desktop/plugin-workspace/kit';
 import { Play, Trash2 } from 'lucide-react';
 import { type PointerEvent, useRef, useState } from 'react';
+import { Button } from '@constructive-io/ui/button';
+import {
+  EmptyState,
+  SurfaceBody,
+  surfaceInsetClass,
+} from '@constructive-io/ui/workspace-kit';
+import { Workflow } from 'lucide-react';
 
 import { flowOf } from './commands.ts';
 import { NODE_TYPES } from './nodes.ts';
 
 const WIDTH = 140;
-const HEAD = 24;
-const ROW = 18;
+const HEAD = 32;
+const ROW = 22;
 const BUTTON =
-  'rounded border border-border px-1.5 py-0.5 hover:bg-muted disabled:opacity-40';
+  'inline-flex h-7 items-center justify-center rounded-md border border-border bg-card px-2 shadow-2xs transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40';
 
 const inputY = (index: number) => HEAD + ROW * index + ROW / 2;
 
@@ -56,8 +63,8 @@ export function Canvas({ store, pane }: PaneProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs">
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-2 py-1">
-        <span className="text-muted-foreground">Add</span>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-dashed border-border bg-card px-3 py-2">
+        <span className="mr-1 text-muted-foreground">Add node</span>
         {Object.entries(NODE_TYPES).map(([type, { summary }]) => (
           <button
             key={type}
@@ -81,7 +88,7 @@ export function Canvas({ store, pane }: PaneProps) {
         </button>
         <button
           type="button"
-          className={`${BUTTON} flex items-center gap-1`}
+          className={`${BUTTON} gap-1.5 border-primary/20 bg-primary/10 text-primary hover:bg-primary/15`}
           onClick={() => run('run')}
         >
           <Play className="size-3" /> Run
@@ -100,7 +107,7 @@ export function Canvas({ store, pane }: PaneProps) {
         </p>
       )}
       <div
-        className="relative min-h-0 flex-1 overflow-auto"
+        className="relative min-h-0 flex-1 overflow-auto bg-muted/20 [background-image:radial-gradient(var(--border)_1px,transparent_1px)] [background-size:16px_16px]"
         onPointerMove={move}
         onPointerUp={drop}
         onPointerLeave={drop}
@@ -138,80 +145,94 @@ export function Canvas({ store, pane }: PaneProps) {
             <div
               key={node.name}
               data-node={node.name}
-              className={`absolute rounded border bg-background shadow-sm ${
-                node.name === selected
-                  ? 'border-primary ring-1 ring-primary'
-                  : 'border-border'
+              className={`${surfaceInsetClass} absolute rounded-xl bg-card shadow-card ${
+                node.name === selected ? 'ring-2 ring-primary/50' : ''
               }`}
               style={{ left: x, top: y, width: WIDTH }}
               onClick={(event) => event.stopPropagation()}
             >
-              <div
-                className="flex cursor-grab items-center gap-1 border-b border-border px-1.5"
-                style={{ height: HEAD }}
-                onPointerDown={(event) => {
-                  moved.current = false;
-                  drag.current = {
-                    name: node.name,
-                    dx: event.clientX - x,
-                    dy: event.clientY - y,
-                  };
-                }}
-              >
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 truncate text-left font-medium"
-                  onClick={(event) => {
-                    // A keyboard press has no pointer and always selects.
-                    const ended = moved.current && event.detail > 0;
-                    moved.current = false;
-                    if (!ended) run(`select-node ${node.name}`);
-                  }}
-                >
-                  {node.name}
-                </button>
-                <span className="text-muted-foreground">{node.type}</span>
-                <button
-                  type="button"
-                  aria-label={`Wire from ${node.name}`}
-                  title="Wire this node into an input"
-                  className={`-mr-3 size-3 shrink-0 rounded-full border border-border ${
-                    wire === node.name ? 'bg-primary' : 'bg-background'
-                  }`}
-                  onClick={() => setWire(wire === node.name ? null : node.name)}
-                />
-              </div>
-              {type.inputs.map((input) => (
+              <SurfaceBody>
                 <div
-                  key={input}
-                  className="flex items-center gap-1"
-                  style={{ height: ROW }}
+                  className="flex cursor-grab items-center gap-1 border-b border-dashed border-border bg-muted/40 px-2"
+                  style={{ height: HEAD }}
+                  onPointerDown={(event) => {
+                    moved.current = false;
+                    drag.current = {
+                      name: node.name,
+                      dx: event.clientX - x,
+                      dy: event.clientY - y,
+                    };
+                  }}
                 >
                   <button
                     type="button"
-                    aria-label={`Input ${input} of ${node.name}`}
-                    className="-ml-1.5 size-3 shrink-0 rounded-full border border-border bg-background hover:bg-primary"
-                    onClick={() => {
-                      if (!wire) return;
-                      run(`connect ${wire} ${node.name}.${input}`);
-                      setWire(null);
+                    className="min-w-0 flex-1 truncate text-left font-medium"
+                    onClick={(event) => {
+                      // A keyboard press has no pointer and always selects.
+                      const ended = moved.current && event.detail > 0;
+                      moved.current = false;
+                      if (!ended) run(`select-node ${node.name}`);
                     }}
+                  >
+                    {node.name}
+                  </button>
+                  <span className="text-muted-foreground">{node.type}</span>
+                  <button
+                    type="button"
+                    aria-label={`Wire from ${node.name}`}
+                    title="Wire this node into an input"
+                    className={`-mr-3 size-3 shrink-0 rounded-full border border-border ${
+                      wire === node.name ? 'bg-primary' : 'bg-background'
+                    }`}
+                    onClick={() =>
+                      setWire(wire === node.name ? null : node.name)
+                    }
                   />
-                  <span className="text-muted-foreground">{input}</span>
                 </div>
-              ))}
-              {values && node.name in values && (
-                <div className="truncate border-t border-border px-1.5 py-0.5 font-mono text-[11px] text-primary">
-                  {JSON.stringify(values[node.name])}
-                </div>
-              )}
+                {type.inputs.map((input) => (
+                  <div
+                    key={input}
+                    className="flex items-center gap-1"
+                    style={{ height: ROW }}
+                  >
+                    <button
+                      type="button"
+                      aria-label={`Input ${input} of ${node.name}`}
+                      className="-ml-1.5 size-3 shrink-0 rounded-full border border-border bg-background hover:bg-primary"
+                      onClick={() => {
+                        if (!wire) return;
+                        run(`connect ${wire} ${node.name}.${input}`);
+                        setWire(null);
+                      }}
+                    />
+                    <span className="text-muted-foreground">{input}</span>
+                  </div>
+                ))}
+                {values && node.name in values && (
+                  <div className="truncate border-t border-dashed border-border bg-primary/5 px-2 py-1.5 font-mono text-[11px] text-primary">
+                    {JSON.stringify(values[node.name])}
+                  </div>
+                )}
+              </SurfaceBody>
             </div>
           );
         })}
         {graph.nodes.length === 0 && (
-          <p className="p-3 text-muted-foreground">
-            The flow is empty. Add a node above, or type "add-node number".
-          </p>
+          <EmptyState
+            icon={Workflow}
+            title="Build your first flow"
+            description="Start with a number, then connect nodes to transform it."
+            className="m-auto max-w-md pt-16"
+            action={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => run('add-node number')}
+              >
+                Add a number
+              </Button>
+            }
+          />
         )}
       </div>
     </div>

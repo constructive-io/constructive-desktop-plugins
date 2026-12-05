@@ -18,7 +18,13 @@ export type PaneContext = {
 };
 export type Direction = 'row' | 'column';
 export type Side = 'left' | 'right' | 'up' | 'down';
-export type View = { scope: string; focus: string | null };
+export type View = {
+  scope: string;
+  focus: string | null;
+  // What each extension shows of its data: a selection, the last results.
+  // It is not saved and is not an undo step.
+  docs?: Record<string, Json>;
+};
 export type WorkspaceState = { graph: Graph; view: View };
 
 export type LayoutNode =
@@ -44,9 +50,11 @@ export const ROOT = 'root';
 export const SPLIT = 'layout/split';
 // A group is an FBP subnet: a node that holds its own nodes and edges.
 export const GROUP = 'subnet';
+// An extension's data: a folder of nodes that is not on screen.
+export const FOLDER = 'folder';
 const PANE = 'pane/';
 
-type Scope = { nodes: Node[]; edges: Edge[] };
+export type Scope = { nodes: Node[]; edges: Edge[] };
 
 export class WorkspaceError extends Error {
   code: string;
@@ -69,25 +77,60 @@ export function emptyState(): WorkspaceState {
   };
 }
 
-// A document an extension keeps in the workspace, under its own id. It is part
-// of the graph, so it undoes, saves and loads with the panes.
-export function docOf<T extends Json>(state: WorkspaceState, id: string): T {
-  return (state.graph.meta?.docs as Record<string, T> | undefined)?.[id];
+// The data an extension keeps in the workspace: a folder of nodes under its
+// own id, so each one has a path (/graph/price) and its values are props. It
+// is part of the graph, so it undoes, saves and loads with the panes.
+export function folderOf(state: WorkspaceState, id: string): Scope {
+  const folder = state.graph.nodes.find(
+    (node) => node.name === id && node.type === FOLDER
+  );
+  return { nodes: folder?.nodes ?? [], edges: folder?.edges ?? [] };
 }
 
-export function setDoc(
+export function setFolder(
   state: WorkspaceState,
   id: string,
-  doc: Json
+  { nodes, edges }: Scope
 ): WorkspaceState {
-  const docs = (state.graph.meta?.docs ?? {}) as Record<string, Json>;
+  const taken = state.graph.nodes.find((node) => node.name === id);
+  if (taken && taken.type !== FOLDER)
+    fail('name_taken', `/${id} is in use, so ${id} cannot keep its data.`);
+  const folder: Node = { name: id, type: FOLDER, nodes, edges };
   return {
     ...state,
     graph: {
       ...state.graph,
-      meta: { ...state.graph.meta, docs: { ...docs, [id]: doc } },
+      nodes: taken
+        ? state.graph.nodes.map((node) => (node === taken ? folder : node))
+        : [...state.graph.nodes, folder],
     },
   };
+}
+
+// What an extension shows of its data, under its own id.
+export function viewOf<T extends Json>(
+  state: WorkspaceState,
+  id: string
+): T | undefined {
+  return state.view.docs?.[id] as T | undefined;
+}
+
+export function setView(
+  state: WorkspaceState,
+  id: string,
+  doc: Json
+): WorkspaceState {
+  return {
+    ...state,
+    view: { ...state.view, docs: { ...state.view.docs, [id]: doc } },
+  };
+}
+
+// The part of the workspace that is saved, and the workspace it loads as.
+export const stored = (state: WorkspaceState): Graph => state.graph;
+
+export function restored(graph: Graph): WorkspaceState {
+  return { graph, view: { scope: '/', focus: firstFocus(graph, '/') } };
 }
 
 export const isPane = (node: Node) => node.type.startsWith(PANE);
@@ -124,11 +167,12 @@ export function contextOf(node: Node): PaneContext {
   return prop<PaneContext>(node, 'context', {});
 }
 
-function scopeAt(graph: Graph, scope: string): Scope {
+// Panes live in groups. Only a lookup may also read inside a folder.
+function scopeAt(graph: Graph, scope: string, folders = false): Scope {
   let current: Scope = graph;
   for (const name of segments(scope)) {
     const node = current.nodes.find((n) => n.name === name);
-    if (!node || node.type !== GROUP)
+    if (!node || (node.type !== GROUP && !(folders && node.type === FOLDER)))
       fail('not_found', `No group at ${scope}.`);
     current = { nodes: node.nodes ?? [], edges: node.edges ?? [] };
   }
@@ -161,7 +205,7 @@ function updateScope(
 
 export function nodeAt(graph: Graph, address: string): Node | undefined {
   try {
-    return scopeAt(graph, parentScope(address)).nodes.find(
+    return scopeAt(graph, parentScope(address), true).nodes.find(
       (n) => n.name === leaf(address)
     );
   } catch {
@@ -173,6 +217,9 @@ function requireNode(graph: Graph, address: string | null | undefined): Node {
   if (!address) fail('no_target', 'No pane is focused. Name a target.');
   const node = nodeAt(graph, address);
   if (!node || node.name === ROOT) fail('not_found', `Nothing at ${address}.`);
+  // An extension's data changes by its own commands, not the pane ones.
+  if (nodeAt(graph, `/${segments(address)[0]}`).type === FOLDER)
+    fail('not_found', `${address} is not a pane, split or group.`);
   return node;
 }
 
@@ -406,6 +453,7 @@ export function closeNode(
   return {
     graph,
     view: {
+      ...state.view,
       scope: viewScope,
       focus: focusKept ? state.view.focus : firstFocus(graph, viewScope),
     },
@@ -621,8 +669,8 @@ export function groupNode(
     graph,
     view:
       viewScope === state.view.scope
-        ? { scope: viewScope, focus: groupAddress }
-        : { scope: viewScope, focus: moved(state.view.focus) },
+        ? { ...state.view, scope: viewScope, focus: groupAddress }
+        : { ...state.view, scope: viewScope, focus: moved(state.view.focus) },
   };
 }
 
@@ -639,7 +687,11 @@ export function enter(
     );
   return {
     ...state,
-    view: { scope: address, focus: firstFocus(state.graph, address) },
+    view: {
+      ...state.view,
+      scope: address,
+      focus: firstFocus(state.graph, address),
+    },
   };
 }
 
@@ -648,7 +700,11 @@ export function up(state: WorkspaceState): WorkspaceState {
     fail('at_root', 'Already at the top of the workspace.');
   return {
     ...state,
-    view: { scope: parentScope(state.view.scope), focus: state.view.scope },
+    view: {
+      ...state.view,
+      scope: parentScope(state.view.scope),
+      focus: state.view.scope,
+    },
   };
 }
 
@@ -667,7 +723,10 @@ export function focus(state: WorkspaceState, target: string): WorkspaceState {
     };
   }
   requireNode(state.graph, target);
-  return { ...state, view: { scope: parentScope(target), focus: target } };
+  return {
+    ...state,
+    view: { ...state.view, scope: parentScope(target), focus: target },
+  };
 }
 
 export function layoutOf(graph: Graph, scopePath: string): LayoutNode | null {

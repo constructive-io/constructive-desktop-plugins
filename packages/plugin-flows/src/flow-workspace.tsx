@@ -3,9 +3,9 @@ import { Input } from '@constructive-io/ui/input';
 import { Kbd } from '@constructive-io/ui/kbd';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@constructive-io/ui/select';
 import { Textarea } from '@constructive-io/ui/textarea';
-import { TooltipIconButton } from '@constructive-io/ui/workspace-kit';
+import { EmptyState, TooltipIconButton } from '@constructive-io/ui/workspace-kit';
 import type { EdgeEndpoint, Graph, Node } from '@fbp/types';
-import { ChevronRight, CornerDownRight, History, Play, Plus, Redo2, Square, Trash2, Undo2, X } from 'lucide-react';
+import { ChevronRight, CornerDownRight, History, Play, Plus, Redo2, Square, Trash2, Undo2, Workflow, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
@@ -983,11 +983,12 @@ export function FlowWorkspace({
             {...floatFrom(8)}
             className='pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 pb-10'
           >
-            <p className='text-sm text-muted-foreground'>This flow is empty</p>
-            <Button size='sm' variant='outline' className='pointer-events-auto' onClick={() => setAdding(true)}>
-              <Plus aria-hidden='true' />
-              Add a node
-            </Button>
+            <EmptyState icon={Workflow} title='Create your first flow' description='Add a node, then connect inputs and outputs to build your workflow.' action={
+              <Button size='sm' variant='outline' className='pointer-events-auto' onClick={() => setAdding(true)}>
+                <Plus aria-hidden='true' />
+                Add a node
+              </Button>
+            } />
           </motion.div>
         )}
 

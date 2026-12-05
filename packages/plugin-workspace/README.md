@@ -110,3 +110,11 @@ property definitions (`PropDefinition`: a type, a default, `options`, a
 its definition and returns the node with it set. A node stores only the values
 that differ from their defaults, so a saved workspace holds what was set and
 nothing else. `plugin-flow-graph` is the worked example.
+
+### Data and view
+
+An extension keeps its data as a folder of nodes under its own id
+(`folderOf`, `setFolder`), so every node has a path such as `/graph/price` and
+its values are props. What it shows of that data (a selection, the last
+results) goes in the view (`viewOf`, `setView`). `save` writes the graph
+alone; the view is not saved and a change to it is not an undo step.
