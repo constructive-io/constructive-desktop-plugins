@@ -14,6 +14,11 @@ import {
   createWorkspaceStore,
   memoryPersistence,
 } from '../store.ts';
+import {
+  checkVersions,
+  OLDEST_SUPPORTED_VERSION,
+  WORKSPACE_VERSION,
+} from '../version.ts';
 
 function workspace(lines: string[] = []) {
   const store = createWorkspaceStore();
@@ -450,4 +455,69 @@ test('a registered plugin pane opens by its own word and is reused', async () =>
     1
   );
   assert.equal(store.getSnapshot().view.focus, open[0].address);
+});
+
+test('a plugin built for a compatible Workspace version loads', () => {
+  const reports: WorkspaceExtension = {
+    id: 'reports',
+    workspaceVersion: WORKSPACE_VERSION,
+    commands: [
+      {
+        name: 'reports.refresh',
+        summary: 'Refresh.',
+        mutates: false,
+        args: { properties: {} },
+        run: (state) => state,
+      },
+    ],
+  };
+  const oldest = { id: 'oldest', workspaceVersion: OLDEST_SUPPORTED_VERSION };
+  // A plugin that names no version is taken as it is.
+  const plain: WorkspaceExtension = { id: 'plain' };
+  const { accepted, refused } = checkVersions([reports, oldest, plain]);
+  assert.deepEqual(accepted, [reports, oldest, plain]);
+  assert.deepEqual(refused, []);
+  const store = createWorkspaceStore({ extensions: accepted });
+  assert.equal(store.runLine('reports.refresh').ok, true);
+});
+
+test('a plugin built for an incompatible Workspace version is refused with the reason', () => {
+  const run = () => {
+    throw new Error('ran a plugin built for another Workspace');
+  };
+  const newer: WorkspaceExtension = {
+    id: 'newer',
+    workspaceVersion: WORKSPACE_VERSION + 1,
+    commands: [
+      {
+        name: 'newer.go',
+        summary: 'Go.',
+        mutates: false,
+        args: { properties: {} },
+        run,
+      },
+    ],
+  };
+  const older = { id: 'older', workspaceVersion: OLDEST_SUPPORTED_VERSION - 1 };
+  const broken = { id: 'broken', workspaceVersion: '1' as unknown as number };
+  const fine: WorkspaceExtension = {
+    id: 'fine',
+    workspaceVersion: WORKSPACE_VERSION,
+  };
+  const { accepted, refused } = checkVersions([newer, older, broken, fine]);
+  assert.deepEqual(accepted, [fine]);
+  assert.deepEqual(
+    refused.map(({ id }) => id),
+    ['newer', 'older', 'broken']
+  );
+  assert.equal(
+    refused[0].reason,
+    `newer was built for Workspace version ${WORKSPACE_VERSION + 1}, and this is version ${WORKSPACE_VERSION}. Update Workspace to use it.`
+  );
+  assert.match(refused[1].reason, /Update older to use it\./);
+  assert.match(refused[2].reason, /not a version number/);
+  // What was refused added nothing, so it cannot fail when used.
+  const store = createWorkspaceStore({ extensions: accepted });
+  const result = store.runLine('newer.go');
+  assert.equal(result.ok, false);
 });

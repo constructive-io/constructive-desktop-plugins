@@ -31,10 +31,12 @@ import type {
 import { keyOf, keysOf } from './keys.ts';
 import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
 import { CommandPalette } from './palette.tsx';
+import { PaneBoundary } from './pane-boundary.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
 import { PaneHost, pluginExtension } from './plugin-pane.tsx';
 import { workspaceOffers } from './registry.ts';
+import { checkVersions } from './version.ts';
 import {
   createWorkspaceStore,
   type Result,
@@ -42,9 +44,9 @@ import {
   type WorkspaceStore,
 } from './store.ts';
 
-const PREFIX = 'workspace-panes:';
-
-function browserPersistence(): WorkspacePersistence {
+// Saved workspaces are kept per project, so two projects can use one name.
+function browserPersistence(projectId?: string): WorkspacePersistence {
+  const PREFIX = `workspace-panes:${projectId ? `${projectId}:` : ''}`;
   return {
     save: (name, json) => localStorage.setItem(PREFIX + name, json),
     load: (name) => localStorage.getItem(PREFIX + name),
@@ -87,7 +89,7 @@ export default function WorkspaceScreen({
   // The layout the workspace opens with.
   initialLayout?: string;
 }) {
-  const [extensions] = useState(() => {
+  const [{ accepted: extensions, refused }] = useState(() => {
     const byId = new Map<string, WorkspaceExtension>();
     const offered = workspaceOffers().map((offer) =>
       'Screen' in offer
@@ -96,11 +98,11 @@ export default function WorkspaceScreen({
     );
     for (const extension of [...offered, ...(given ?? [])])
       byId.set(extension.id, extension);
-    return [...byId.values()];
+    return checkVersions([...byId.values()]);
   });
   const [store] = useState<WorkspaceStore>(() => {
     const created = createWorkspaceStore({
-      persistence: persistence ?? browserPersistence(),
+      persistence: persistence ?? browserPersistence(host?.project?.id),
       extensions,
     });
     created.runLine(`layout ${initialLayout}`);
@@ -392,6 +394,16 @@ export default function WorkspaceScreen({
         ref={root}
         tabIndex={0}
       >
+        {refused.length > 0 && (
+          <ul
+            role="alert"
+            className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-destructive"
+          >
+            {refused.map(({ id, reason }) => (
+              <li key={id}>Not loaded: {reason}</li>
+            ))}
+          </ul>
+        )}
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
           <button
             type="button"
@@ -574,7 +586,20 @@ export default function WorkspaceScreen({
                 send({ name: 'pane.focus', args: { target: pane.address } })
               }
             >
-              <PaneBody store={store} pane={pane} definitions={definitions} />
+              <PaneBoundary
+                // Switching between a pane's visual and its text form clears a
+                // failure of the other one.
+                key={
+                  pane.context.renderer === 'terminal' &&
+                  pane.kind !== 'terminal' &&
+                  definitions[pane.kind]?.text
+                    ? 'text'
+                    : 'visual'
+                }
+                title={definitions[pane.kind]?.title ?? pane.name}
+              >
+                <PaneBody store={store} pane={pane} definitions={definitions} />
+              </PaneBoundary>
             </div>,
             hostOf(pane.id),
             pane.id
