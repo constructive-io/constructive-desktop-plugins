@@ -32,6 +32,7 @@ test('a moved node and reconnected wire round-trip without losing graph metadata
   };
   const edited = disconnect(moveNode(graph, 'text', 80, 25), edgeKey(graph.edges[0]));
   assert.deepEqual(edited.edges, []);
+  assert.ok(ports(edited, edited.nodes[1], 'inputs').some((port) => port.name === 'message'));
   const reloaded = readGraph(JSON.parse(JSON.stringify(connect(edited, src, dst))));
   assert.deepEqual(reloaded?.nodes[0].meta, {
     description: 'Welcome',
@@ -153,4 +154,17 @@ test('adding a boundary does not reuse an authored name in a gap between node ID
   const renamed = renameNode(graph, graph.nodes[0], 'graphInput2');
   assert.equal(nextName(renamed, GRAPH_INPUT), 'graphInput4');
   assert.equal(nextName(renamed, GRAPH_OUTPUT), 'graphOutput1');
+});
+
+test('a group input keeps that it is optional or takes many', () => {
+  const nodes: Node[] = [
+    { name: 'a', type: GRAPH_INPUT, props: [{ name: 'optional', value: true }] },
+    { name: 'b', type: GRAPH_INPUT, props: [{ name: 'multi', value: true }] },
+    { name: 'c', type: GRAPH_INPUT },
+  ];
+  assert.deepEqual(interfaceOf({ nodes }).inputs, [
+    { name: 'a', type: 'any', optional: true },
+    { name: 'b', type: 'any', multi: true },
+    { name: 'c', type: 'any' },
+  ]);
 });

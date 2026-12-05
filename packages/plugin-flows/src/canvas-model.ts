@@ -30,6 +30,11 @@ export function interfaceOf(graph: Pick<Graph, 'nodes'>) {
           name: authoredName(node),
           type: typeof valueType === 'string' ? valueType : 'any',
           ...(fallback != null && { default: fallback }),
+          ...Object.fromEntries(
+            (node.props ?? [])
+              .filter((prop) => ['optional', 'multi'].includes(prop.name) && prop.value === true)
+              .map((prop) => [prop.name, true]),
+          ),
         };
       });
   return {
