@@ -120,3 +120,10 @@ test('keys are shown the way the keyboard names them', () => {
   assert.equal(formatKey('mod++'), 'Ctrl++');
   assert.equal(formatKey('shift'), 'Shift');
 });
+
+test('putting the default keys back leaves a pane named keys alone', () => {
+  const { store } = palette(['insert right editor --name keys']);
+  const before = store.getSnapshot().graph;
+  assert.equal(store.runLine('keys.reset').ok, true);
+  assert.deepEqual(store.getSnapshot().graph, before);
+});

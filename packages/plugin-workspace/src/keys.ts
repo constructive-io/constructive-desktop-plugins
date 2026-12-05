@@ -85,7 +85,10 @@ export function keyOf(event: KeyPress): string {
 }
 
 const withKeys = (state: WorkspaceState, keys: KeyMap | null) =>
-  setAt(
+  // Only the folder of keys is taken away: a pane may be named keys too.
+  !keys && !state.graph.nodes.some((n) => n.name === KEYS && n.type === FOLDER)
+    ? state
+    : setAt(
     state,
     `/${KEYS}`,
     keys && {
