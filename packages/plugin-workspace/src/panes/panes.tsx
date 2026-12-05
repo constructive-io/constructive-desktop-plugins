@@ -34,6 +34,8 @@ export type PaneDefinition = {
   // At most one in the workspace: opened by its extension's command, not by
   // insert or split.
   single?: boolean;
+  // A live host surface supplies its own header in full-window mode.
+  surfaceId?: string;
 };
 
 const CHANGES = [

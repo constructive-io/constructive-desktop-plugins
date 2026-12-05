@@ -59,12 +59,25 @@ const BUTTON =
 const ICON_BUTTON =
   'rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground';
 
-function Slot({ host }: { host: HTMLElement }) {
+function Slot({
+  host,
+  onActivate,
+}: {
+  host: HTMLElement;
+  onActivate?: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const activate = useRef(onActivate);
+  activate.current = onActivate;
   useLayoutEffect(() => {
     const slot = ref.current;
     slot.appendChild(host);
+    // A host surface may itself be a portal with a different React parent.
+    // Listen on the DOM slot so clicking it still focuses this workspace pane.
+    const focus = () => activate.current?.();
+    slot.addEventListener('pointerdown', focus, true);
     return () => {
+      slot.removeEventListener('pointerdown', focus, true);
       if (host.parentNode === slot) slot.removeChild(host);
     };
   }, [host]);
@@ -76,6 +89,7 @@ export default function WorkspaceScreen({
   host,
   extensions: given,
   initialLayout = 'ide',
+  presentation = 'tab',
 }: {
   persistence?: WorkspacePersistence;
   host?: PluginHost;
@@ -84,7 +98,10 @@ export default function WorkspaceScreen({
   extensions?: WorkspaceExtension[];
   // The layout the workspace opens with.
   initialLayout?: string;
+  presentation?: 'tab' | 'window';
 }) {
+  const shell = presentation === 'window' ? host?.shell : undefined;
+  const controls = !shell || shell.controls;
   const [extensions] = useState(() => {
     const byId = new Map<string, WorkspaceExtension>();
     const offered = workspaceOffers().map((offer) =>
@@ -153,6 +170,9 @@ export default function WorkspaceScreen({
   }
 
   function onKeyDown(event: globalThis.KeyboardEvent) {
+    // Normal Desktop shortcuts belong to the live chat/sidebar, not the
+    // experimental workspace command map. Enable it only while customizing.
+    if (shell && !controls) return;
     const target = event.target as HTMLElement;
     const typing = target.closest?.(
       'input, textarea, select, [contenteditable]'
@@ -245,7 +265,59 @@ export default function WorkspaceScreen({
     window.addEventListener('pointerup', stop);
   }
 
-  function frame(node: LayoutNode, size: number): ReactNode {
+  function frame(node: LayoutNode, size: number, bodyOnly = false): ReactNode {
+    if (shell && !bodyOnly) {
+      const { Pane, Split } = shell;
+      const total =
+        node.type === 'split' ? node.sizes.reduce((a, b) => a + b, 0) : 1;
+      const body =
+        node.type === 'split' ? (
+          <Split
+            id={node.address}
+            direction={node.direction}
+            paneIds={node.children.map((child) =>
+              child.type === 'pane' ? child.id : child.address
+            )}
+            sizes={node.sizes.map((weight) => (weight / total) * 100)}
+            onResize={(sizes) => {
+              // Collapse is host UI state, not a zero-sized workspace pane.
+              if (sizes.some((value) => value <= 0)) return;
+              if (
+                sizes.every(
+                  (value, index) =>
+                    Math.abs(value - (node.sizes[index] / total) * 100) < 0.1
+                )
+              )
+                return;
+              send(
+                {
+                  name: 'node.set',
+                  args: { target: node.address, prop: 'sizes', value: sizes },
+                },
+                'drag'
+              );
+            }}
+          >
+            {node.children.map((child, index) =>
+              frame(child, (node.sizes[index] / total) * 100)
+            )}
+          </Split>
+        ) : (
+          frame(node, 100, true)
+        );
+      return (
+        <Pane
+          key={node.type === 'pane' ? node.id : node.address}
+          id={node.type === 'pane' ? node.id : node.address}
+          size={size}
+          surfaceId={
+            node.type === 'pane' ? definitions[node.kind]?.surfaceId : undefined
+          }
+        >
+          {body}
+        </Pane>
+      );
+    }
     const style = { flex: `${size} 1 0%` };
     if (node.type === 'split') {
       const sizes = node.sizes;
@@ -295,6 +367,8 @@ export default function WorkspaceScreen({
         </div>
       );
     const definition = definitions[node.kind];
+    if (shell && definition?.surfaceId && !controls)
+      return <Slot host={hostOf(node.id)} onActivate={focusIt} />;
     const Icon = definition?.icon ?? Boxes;
     const terminal = node.context.renderer === 'terminal';
     const at = { target: node.address };
@@ -385,91 +459,117 @@ export default function WorkspaceScreen({
         ref={root}
         tabIndex={0}
       >
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={state.view.scope === '/'}
-            onClick={() => send({ name: 'nav.up' })}
-          >
-            <ArrowUp className="size-3.5" /> Up
-          </button>
-          <span
-            className="font-mono text-xs text-muted-foreground"
-            title="The group on screen"
-          >
-            {state.view.scope}
-          </span>
-          <span className="mx-1 h-4 w-px bg-border" />
-          <span className="text-xs text-muted-foreground">Layouts</span>
-          {Object.entries(store.layouts).map(([name, { summary }]) => (
+        {controls && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
+            {shell && (
+              <button type="button" className={BUTTON} onClick={shell.exit}>
+                Return to Desktop
+              </button>
+            )}
             <button
-              key={name}
               type="button"
               className={BUTTON}
-              title={summary}
-              onClick={() => send({ name: 'workspace.layout', args: { name } })}
+              disabled={state.view.scope === '/'}
+              onClick={() => send({ name: 'nav.up' })}
             >
-              {name}
+              <ArrowUp className="size-3.5" /> Up
             </button>
-          ))}
-          <span className="flex-1" />
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={!store.canUndo()}
-            onClick={() => send({ name: 'history.undo' })}
-          >
-            <Undo2 className="size-3.5" /> Undo
-          </button>
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={!store.canRedo()}
-            onClick={() => send({ name: 'history.redo' })}
-          >
-            <Redo2 className="size-3.5" /> Redo
-          </button>
-          <input
-            aria-label="Name to save the workspace under"
-            className="w-28 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
-            value={saveName}
-            onChange={(event) => setSaveName(event.target.value)}
-          />
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={!saveName.trim()}
-            onClick={() =>
-              send({ name: 'workspace.save', args: { name: saveName.trim() } })
-            }
-          >
-            <Save className="size-3.5" /> Save
-          </button>
-          <select
-            aria-label="Load a saved workspace"
-            className="rounded border border-input bg-background px-1 py-1 text-xs"
-            value=""
-            onChange={(event) =>
-              event.target.value &&
-              send({
-                name: 'workspace.load',
-                args: { name: event.target.value },
-              })
-            }
-          >
-            <option value="">Load…</option>
-            {store.saved().map((name) => (
-              <option key={name} value={name}>
+            <span
+              className="font-mono text-xs text-muted-foreground"
+              title="The group on screen"
+            >
+              {state.view.scope}
+            </span>
+            <span className="mx-1 h-4 w-px bg-border" />
+            <span className="text-xs text-muted-foreground">Layouts</span>
+            {Object.entries(store.layouts).map(([name, { summary }]) => (
+              <button
+                key={name}
+                type="button"
+                className={BUTTON}
+                title={summary}
+                onClick={() =>
+                  send({ name: 'workspace.layout', args: { name } })
+                }
+              >
                 {name}
-              </option>
+              </button>
             ))}
-          </select>
-        </div>
+            <span className="flex-1" />
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={!store.canUndo()}
+              onClick={() => send({ name: 'history.undo' })}
+            >
+              <Undo2 className="size-3.5" /> Undo
+            </button>
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={!store.canRedo()}
+              onClick={() => send({ name: 'history.redo' })}
+            >
+              <Redo2 className="size-3.5" /> Redo
+            </button>
+            <input
+              aria-label="Name to save the workspace under"
+              className="w-28 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
+              value={saveName}
+              onChange={(event) => setSaveName(event.target.value)}
+            />
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={!saveName.trim()}
+              onClick={() =>
+                send({
+                  name: 'workspace.save',
+                  args: { name: saveName.trim() },
+                })
+              }
+            >
+              <Save className="size-3.5" /> Save
+            </button>
+            <select
+              aria-label="Load a saved workspace"
+              className="rounded border border-input bg-background px-1 py-1 text-xs"
+              value=""
+              onChange={(event) =>
+                event.target.value &&
+                send({
+                  name: 'workspace.load',
+                  args: { name: event.target.value },
+                })
+              }
+            >
+              <option value="">Load…</option>
+              {store.saved().map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
-        <div className="flex min-h-0 flex-1 p-1">
+        <div
+          className={shell ? 'flex min-h-0 flex-1' : 'flex min-h-0 flex-1 p-1'}
+        >
           {layout ? (
-            frame(layout, 1)
+            shell ? (
+              <shell.Split
+                id="workspace-root"
+                direction="row"
+                paneIds={[layout.type === 'pane' ? layout.id : layout.address]}
+                sizes={[100]}
+                onResize={() => {}}
+              >
+                {[frame(layout, 100)]}
+              </shell.Split>
+            ) : (
+              frame(layout, 1)
+            )
           ) : (
             <p className="m-auto text-sm text-muted-foreground">
               This group is empty. Type "insert right terminal".
@@ -477,55 +577,57 @@ export default function WorkspaceScreen({
           )}
         </div>
 
-        <div className="shrink-0 border-t border-border px-2 py-1.5 font-mono text-xs">
-          {hints.length > 0 && (
-            <p className="mb-1 flex flex-wrap gap-x-3 text-primary">
-              {hints.map((hint) => (
-                <span key={hint.value}>{hint.value}</span>
-              ))}
-            </p>
-          )}
-          <label className="flex items-center gap-2">
-            <span className="text-primary">
-              {state.view.focus ?? state.view.scope} &gt;
-            </span>
-            <input
-              ref={bar}
-              aria-label="Workspace command line"
-              className="min-w-0 flex-1 bg-transparent outline-none"
-              placeholder='split column terminal --cwd /workspace/apps/api    (Tab completes, try "help")'
-              spellCheck={false}
-              value={line}
-              onChange={(event) => setLine(event.target.value)}
-              onKeyDown={(event) => {
-                // Only the bare key: mod+enter may be bound to a command.
-                if (keyOf(event) === 'enter' && line.trim()) {
-                  runLine(line);
-                  setLine('');
-                } else if (event.key === 'Tab') {
-                  event.preventDefault();
-                  if (hints.length === 1)
-                    setLine(`${line.replace(/\S*$/, '')}${hints[0].value} `);
-                } else if (event.key === 'Escape') event.currentTarget.blur();
-              }}
-            />
-            {focusedGroup && (
-              <span className="text-muted-foreground">
-                Enter: go into the group
-              </span>
+        {controls && (
+          <div className="shrink-0 border-t border-border px-2 py-1.5 font-mono text-xs">
+            {hints.length > 0 && (
+              <p className="mb-1 flex flex-wrap gap-x-3 text-primary">
+                {hints.map((hint) => (
+                  <span key={hint.value}>{hint.value}</span>
+                ))}
+              </p>
             )}
-          </label>
-          {result && (
-            <pre
-              className={`mt-1 max-h-32 overflow-auto whitespace-pre-wrap ${result.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
-            >
-              {result.ok === false
-                ? result.error.message
-                : (result.output ??
-                  (status.command ? JSON.stringify(status.command) : ''))}
-            </pre>
-          )}
-        </div>
+            <label className="flex items-center gap-2">
+              <span className="text-primary">
+                {state.view.focus ?? state.view.scope} &gt;
+              </span>
+              <input
+                ref={bar}
+                aria-label="Workspace command line"
+                className="min-w-0 flex-1 bg-transparent outline-none"
+                placeholder='split column terminal --cwd /workspace/apps/api    (Tab completes, try "help")'
+                spellCheck={false}
+                value={line}
+                onChange={(event) => setLine(event.target.value)}
+                onKeyDown={(event) => {
+                  // Only the bare key: mod+enter may be bound to a command.
+                  if (keyOf(event) === 'enter' && line.trim()) {
+                    runLine(line);
+                    setLine('');
+                  } else if (event.key === 'Tab') {
+                    event.preventDefault();
+                    if (hints.length === 1)
+                      setLine(`${line.replace(/\S*$/, '')}${hints[0].value} `);
+                  } else if (event.key === 'Escape') event.currentTarget.blur();
+                }}
+              />
+              {focusedGroup && (
+                <span className="text-muted-foreground">
+                  Enter: go into the group
+                </span>
+              )}
+            </label>
+            {result && (
+              <pre
+                className={`mt-1 max-h-32 overflow-auto whitespace-pre-wrap ${result.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
+              >
+                {result.ok === false
+                  ? result.error.message
+                  : (result.output ??
+                    (status.command ? JSON.stringify(status.command) : ''))}
+              </pre>
+            )}
+          </div>
+        )}
 
         {panes.map((pane) =>
           createPortal(
