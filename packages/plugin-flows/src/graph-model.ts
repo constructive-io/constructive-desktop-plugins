@@ -204,13 +204,22 @@ export function ports(
   node: Node,
   direction: 'inputs' | 'outputs',
   fromCatalog?: Port[],
+  props?: PropDefinition[],
 ): Port[] {
   const definition = graph.definitions?.find((def) => `${def.category}:${def.name}` === node.type);
   const declared = [...(fromCatalog ?? []), ...(definition?.[direction] ?? [])];
   const all = new Map(declared.map((port) => [port.name, port]));
+  // A value of a node that is not one of its function's props is an input's:
+  // the input stays when its wire is replaced by a typed value or taken away.
   if (direction === 'inputs' && !node.nodes && !boundaryField(node)) {
+    const known = fromCatalog || definition;
+    const settings = declaredProps(graph, node, props);
     for (const prop of node.props ?? []) {
-      if (prop.value === undefined && !all.has(prop.name)) {
+      if (
+        (known || prop.value === undefined) &&
+        !all.has(prop.name) &&
+        !settings.some((setting) => setting.name === prop.name)
+      ) {
         all.set(prop.name, { name: prop.name, type: 'json' });
       }
     }

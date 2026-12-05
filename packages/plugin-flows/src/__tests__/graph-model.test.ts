@@ -33,6 +33,13 @@ test('a moved node and reconnected wire round-trip without losing graph metadata
   const edited = disconnect(moveNode(graph, 'text', 80, 25), edgeKey(graph.edges[0]));
   assert.deepEqual(edited.edges, []);
   assert.ok(ports(edited, edited.nodes[1], 'inputs').some((port) => port.name === 'message'));
+  // A value typed in place of the wire keeps the input, so a run is given it.
+  const typed = setNodeProperty(edited, 'template', { name: 'message', type: 'json' }, 'Hi');
+  assert.ok(
+    ports(typed, typed.nodes[1], 'inputs', [], [{ name: 'template', type: 'string' }]).some(
+      (port) => port.name === 'message',
+    ),
+  );
   const reloaded = readGraph(JSON.parse(JSON.stringify(connect(edited, src, dst))));
   assert.deepEqual(reloaded?.nodes[0].meta, {
     description: 'Welcome',

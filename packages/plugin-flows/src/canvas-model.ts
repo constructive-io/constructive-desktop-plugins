@@ -54,7 +54,7 @@ export function nodePorts(graph: Graph, node: Node, fn?: FunctionDefinition) {
       ? entries.map((port) => (port.name === 'value' ? { ...port, type: valueType } : port))
       : entries;
   return {
-    inputs: typed(ports(graph, node, 'inputs', inside?.inputs ?? fn?.inputs)),
+    inputs: typed(ports(graph, node, 'inputs', inside?.inputs ?? fn?.inputs, fn?.props)),
     outputs: typed(ports(graph, node, 'outputs', inside?.outputs ?? fn?.outputs)),
   };
 }
