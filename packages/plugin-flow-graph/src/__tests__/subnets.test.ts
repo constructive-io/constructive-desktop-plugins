@@ -28,7 +28,13 @@ import {
   graphSelection,
   ID,
 } from '../commands.ts';
-import { nodeDefinitions, registerNodeType, typeId } from '../nodes.ts';
+import { kitchenSink } from '../../../plugin-flows/src/kitchen-sink.ts';
+import {
+  evaluate as valuesOf,
+  nodeDefinitions,
+  registerNodeType,
+  typeId,
+} from '../nodes.ts';
 
 // A node type a plugin adds, of its own category: one with a menu, which
 // none of FBP's has.
@@ -926,4 +932,131 @@ test('a wire is named by the port FBP gives the value on', async () => {
     }),
     all.result
   );
+});
+
+test('a flow of the Flows editor gives one answer in FBP and in Workspace', async () => {
+  // The price of the kitchen sink: its operands are typed on the nodes, not
+  // wired. 4 orders: (4 x 120 - 15) x 1.08.
+  const price = kitchenSink.nodes.find((node) => node.name === 'price')!;
+  const graph = {
+    name: 'priced',
+    context: 'js',
+    nodes: [
+      {
+        name: 'orders',
+        type: 'const:number',
+        props: [{ name: 'value', value: 4 }],
+      },
+      price,
+    ],
+    edges: [
+      {
+        src: { node: 'orders', port: 'value' },
+        dst: { node: 'price', port: 'count' },
+      },
+    ],
+  };
+  const definitions = nodeDefinitions();
+  assert.deepEqual(validateGraph(graph, { definitions }), []);
+  const here = valuesOf(graph).price as number;
+  assert.equal(here.toFixed(2), '502.20');
+  assert.equal(
+    await evaluate(graph, {
+      definitions,
+      outputNode: 'price',
+      outputPort: 'total',
+    }),
+    here
+  );
+});
+
+test('an input with no wire and no prop takes the default of its type', async () => {
+  const remove = registerNodeType({
+    context: 'js',
+    category: 'shop',
+    name: 'taxed',
+    description: 'A number with tax.',
+    inputs: [
+      { name: 'in', type: 'number' },
+      { name: 'rate', type: 'number' },
+    ],
+    outputs: [{ name: 'value', type: 'number' }],
+    props: [{ name: 'rate', type: 'number', default: 2 }],
+    impl: (inputs) => ({ value: Number(inputs.in) * Number(inputs.rate) }),
+  });
+  try {
+    const graph = {
+      name: 'taxes',
+      context: 'js',
+      nodes: [
+        {
+          name: 'price',
+          type: 'const:number',
+          props: [{ name: 'value', value: 5 }],
+        },
+        { name: 'total', type: 'shop:taxed' },
+      ],
+      edges: [
+        {
+          src: { node: 'price', port: 'value' },
+          dst: { node: 'total', port: 'in' },
+        },
+      ],
+    };
+    const definitions = nodeDefinitions();
+    assert.deepEqual(validateGraph(graph, { definitions }), []);
+    assert.equal(valuesOf(graph).total, 10);
+    assert.equal(
+      await evaluate(graph, {
+        definitions,
+        outputNode: 'total',
+        outputPort: 'value',
+      }),
+      10
+    );
+  } finally {
+    remove();
+  }
+});
+
+test('a value kept as a literal is given as the JSON it holds', async () => {
+  // A default that reads as a reference is not one: FBP keeps it wrapped.
+  const remove = registerNodeType({
+    context: 'js',
+    category: 'shop',
+    name: 'pick',
+    description: 'What it is given.',
+    inputs: [{ name: 'in', type: 'json' }],
+    outputs: [{ name: 'value', type: 'json' }],
+    props: [{ name: 'in', type: 'json', default: { ref: 'nowhere' } }],
+    impl: (inputs) => ({ value: inputs.in }),
+  });
+  try {
+    const graph = (props?: Node['props']) => ({
+      name: 'picks',
+      context: 'js',
+      nodes: [{ name: 'picked', type: 'shop:pick', props }],
+      edges: [],
+    });
+    const definitions = nodeDefinitions();
+    for (const [props, expected] of [
+      [undefined, { ref: 'nowhere' }],
+      [[{ name: 'in', value: { literal: { literal: 1 } } }], { literal: 1 }],
+    ] as const) {
+      assert.deepEqual(
+        valuesOf(graph(props as Node['props'])).picked,
+        expected
+      );
+      assert.deepEqual(
+        await evaluate(graph(props as Node['props']), {
+          definitions,
+          outputNode: 'picked',
+          outputPort: 'value',
+        }),
+        expected
+      );
+    }
+  } finally {
+    remove();
+  }
 });

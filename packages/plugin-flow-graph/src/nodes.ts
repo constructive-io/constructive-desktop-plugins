@@ -20,6 +20,7 @@ import {
   valueAt,
 } from '@constructive-desktop/plugin-workspace/kit';
 import { mathDefinitions, type NodeDefinitionWithImpl } from '@fbp/evaluator';
+import { isRef, plainValue, unwiredInput } from '@fbp/spec';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
 export const ID = 'graph';
@@ -316,12 +317,7 @@ export function evaluate(
         throw new Error(
           `${key} is a ${definition.name} inside a ${definition.name}.`
         );
-      const inputs: Record<string, Json> = {};
-      for (const port of type.inputs) {
-        const from = sourceOf(scope, name, port);
-        if (from) inputs[port] = visit(from, [...path, name]);
-      }
-      const params: Record<string, Json> = propsOf(node, type.props, (ref) => {
+      const resolve = (ref: string): Json => {
         const full = resolveRef(ref, pathOf(at));
         if (refs.some((r) => r.dst.node === name && r.src.node === leaf(full)))
           return parentScope(full) === pathOf(at) &&
@@ -335,7 +331,21 @@ export function evaluate(
             ? valueAt({ name: ID, ...held.graph }, full.slice(inside.length))
             : read(full);
         return value === undefined ? fail(key, ref) : value;
-      });
+      };
+      const inputs: Record<string, Json> = {};
+      for (const port of type.inputs) {
+        const from = sourceOf(scope, name, port);
+        // An input with no wire takes the node's prop of its name, as in FBP.
+        if (from) inputs[port] = visit(from, [...path, name]);
+        else {
+          const value = unwiredInput(node, port, found?.props) as Json;
+          if (value !== undefined)
+            inputs[port] = isRef(value)
+              ? resolve(value.ref)
+              : (plainValue(value) as Json);
+        }
+      }
+      const params: Record<string, Json> = propsOf(node, type.props, resolve);
       const value =
         node.type === SUBNET
           ? within(
