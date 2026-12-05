@@ -63,7 +63,9 @@ export function ParamForm({
         : null;
   };
   const key = `${JSON.stringify(values)}:${refused}`;
+  const sent = useRef('');
   useEffect(() => {
+    sent.current = '';
     const held = place.current;
     if (!held) return;
     root.current
@@ -87,14 +89,23 @@ export function ParamForm({
         document={document}
         registry={registry}
         initialValues={values}
-        onChange={(next) => {
-          for (const def of definitions) {
-            const value = next[def.name] as Json;
-            if (JSON.stringify(value) === JSON.stringify(values[def.name]))
-              continue;
-            if (!onSet(def.name, value)) setRefused((n) => n + 1);
-          }
-        }}
+        // The renderer gives a change while React is rendering, when no other
+        // component may be updated, so it is taken up right after, once.
+        onChange={(next) =>
+          queueMicrotask(() => {
+            for (const def of definitions) {
+              const value = next[def.name] as Json;
+              const given = JSON.stringify([def.name, value]);
+              if (
+                given === sent.current ||
+                JSON.stringify(value) === JSON.stringify(values[def.name])
+              )
+                continue;
+              sent.current = given;
+              if (!onSet(def.name, value)) setRefused((n) => n + 1);
+            }
+          })
+        }
       />
     </div>
   );
