@@ -1,6 +1,4 @@
 import { defineDesktopPlugin } from '@constructive-desktop/plugin-sdk';
-import { pluginExtension } from '@constructive-desktop/plugin-workspace/plugin';
-import { registerWorkspaceExtension } from '@constructive-desktop/plugin-workspace/registry';
 import { Workflow } from 'lucide-react';
 import { lazy } from 'react';
 
@@ -12,5 +10,7 @@ export const flowsPlugin = defineDesktopPlugin({
   Screen: lazy(() => import('./flows-screen')),
 });
 
-// Also offered as a pane inside the Workspace plugin.
-registerWorkspaceExtension(pluginExtension(flowsPlugin));
+// Offered to the Workspace plugin as a pane, if that plugin is installed. The
+// list is shared through globalThis so this package does not depend on it.
+const offers = Symbol.for('constructive-desktop.workspace-offers');
+((globalThis as { [offers]?: unknown[] })[offers] ??= []).push(flowsPlugin);

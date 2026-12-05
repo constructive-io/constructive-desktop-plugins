@@ -23,11 +23,13 @@ import { createPortal } from 'react-dom';
 
 import type { Command } from './commands.ts';
 import type { WorkspaceExtension } from './extension.ts';
+import type { DesktopPlugin } from '@constructive-desktop/plugin-sdk';
 import { keyOf, keysOf } from './keys.ts';
 import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
-import { registeredExtensions } from './registry.ts';
+import { pluginExtension } from './plugin-pane.tsx';
+import { workspaceOffers } from './registry.ts';
 import {
   createWorkspaceStore,
   type Result,
@@ -81,7 +83,12 @@ export default function WorkspaceScreen({
 }) {
   const [extensions] = useState(() => {
     const byId = new Map<string, WorkspaceExtension>();
-    for (const extension of [...registeredExtensions(), ...(given ?? [])])
+    const offered = workspaceOffers().map((offer) =>
+      'Screen' in offer
+        ? pluginExtension(offer as DesktopPlugin)
+        : (offer as WorkspaceExtension)
+    );
+    for (const extension of [...offered, ...(given ?? [])])
       byId.set(extension.id, extension);
     return [...byId.values()];
   });
@@ -174,6 +181,8 @@ export default function WorkspaceScreen({
   useEffect(() => {
     const listen = (event: globalThis.KeyboardEvent) => {
       const target = event.target as Node;
+      // A pane that handled the key itself (an editor's own undo) keeps it.
+      if (event.defaultPrevented) return;
       if (target === document.body || root.current?.contains(target))
         keys.current(event);
     };
@@ -306,7 +315,7 @@ export default function WorkspaceScreen({
             </span>
           )}
           <span className="flex-1" />
-          {node.kind !== 'terminal' && (
+          {node.kind !== 'terminal' && definition?.text && (
             <button
               type="button"
               className={ICON_BUTTON}

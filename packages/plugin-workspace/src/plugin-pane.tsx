@@ -54,6 +54,5 @@ export function pluginExtension(plugin: DesktopPlugin): WorkspaceExtension {
     title,
     icon,
     Visual,
-    text: () => `${title} has no text view. Switch this pane to visual.`,
   });
 }

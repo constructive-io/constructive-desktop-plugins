@@ -30,6 +30,7 @@ export {
 } from './store.ts';
 export {
   paneExtension,
-  registeredExtensions,
   registerWorkspaceExtension,
+  type WorkspaceOffer,
+  workspaceOffers,
 } from './registry.ts';

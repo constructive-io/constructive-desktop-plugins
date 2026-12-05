@@ -90,12 +90,12 @@ export function createRegistryWithPlugins(
   for (const extension of extensions) {
     if (plugins[extension.id])
       throw new Error(`Extension "${extension.id}" is registered twice.`);
-    for (const kind of Object.keys(extension.panes ?? {})) {
+    for (const [kind, pane] of Object.entries(extension.panes ?? {})) {
       if (!kind.startsWith(`${extension.id}.`))
         throw new Error(
           `Extension ${extension.id} may only add ${extension.id}.* panes, not ${kind}.`
         );
-      kinds.push(kind);
+      if (!pane.single) kinds.push(kind);
     }
     plugins[extension.id] = extension.commands ?? [];
   }

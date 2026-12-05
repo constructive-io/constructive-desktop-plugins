@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { coreCommands, createRegistry } from '../commands.ts';
+import type { WorkspaceExtension } from '../extension.ts';
 import { LAYOUTS } from '../layouts.ts';
 import { keyOf, keysOf } from '../keys.ts';
 import { allPanes, emptyState, layoutOf, outline } from '../model.ts';
@@ -416,7 +417,7 @@ test('a saved workspace is a graph the FBP packages read', () => {
 });
 
 test('a registered plugin pane opens by its own word and is reused', async () => {
-  const { paneExtension, registerWorkspaceExtension, registeredExtensions } =
+  const { paneExtension, registerWorkspaceExtension, workspaceOffers } =
     await import('../registry.ts');
   const pane = {
     title: 'Reports',
@@ -426,7 +427,9 @@ test('a registered plugin pane opens by its own word and is reused', async () =>
   registerWorkspaceExtension(
     paneExtension('reports', { ...pane, text: () => 'reports' })
   );
-  const store = createWorkspaceStore({ extensions: registeredExtensions() });
+  const store = createWorkspaceStore({
+    extensions: workspaceOffers() as WorkspaceExtension[],
+  });
   for (const line of ['layout ide', 'reports', 'focus /explorer', 'reports'])
     assert.equal(store.runLine(line).ok, true, line);
   const open = allPanes(store.getSnapshot().graph).filter(
@@ -434,12 +437,15 @@ test('a registered plugin pane opens by its own word and is reused', async () =>
   );
   assert.equal(open.length, 1);
   assert.equal(store.getSnapshot().view.focus, open[0].address);
-  assert.equal(store.runLine('reports --name again --side left').ok, true);
+  // Only its own word opens it, and only once.
+  assert.equal(store.runLine('insert left reports.screen').ok, false);
+  assert.equal(store.runLine('focus /explorer').ok, true);
+  assert.equal(store.runLine('reports').ok, true);
   assert.equal(
     allPanes(store.getSnapshot().graph).filter(
       (entry) => entry.kind === 'reports.screen'
     ).length,
-    2
+    1
   );
-  assert.equal(store.runLine('undo').ok, true);
+  assert.equal(store.getSnapshot().view.focus, open[0].address);
 });
