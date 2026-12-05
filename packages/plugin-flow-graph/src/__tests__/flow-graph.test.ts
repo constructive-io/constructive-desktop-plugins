@@ -196,6 +196,13 @@ test('selecting and running are not undo steps, and pane commands leave the flow
   assert.equal(flowOf(store.getSnapshot()).graph.edges.length, 1);
   assert.match(refused(store, 'close /graph/price'), /not a pane/);
   assert.match(refused(store, 'enter /graph'), /not a pane/);
+  assert.match(
+    refused(store, 'insert right terminal --anchor /graph/price'),
+    /No group/
+  );
+  // Another layout replaces the panes and keeps the flow.
+  store.runLine('layout grid');
+  assert.equal(flowOf(store.getSnapshot()).graph.nodes.length, 3);
   // A pane asked to take the folder's name gets another one.
   store.runLine('insert right terminal --name graph');
   assert.equal(nodeAt(store.getSnapshot().graph, '/graph').type, 'folder');

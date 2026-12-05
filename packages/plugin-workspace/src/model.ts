@@ -167,11 +167,12 @@ export function contextOf(node: Node): PaneContext {
   return prop<PaneContext>(node, 'context', {});
 }
 
-function scopeAt(graph: Graph, scope: string): Scope {
+// Panes live in groups. Only a lookup may also read inside a folder.
+function scopeAt(graph: Graph, scope: string, folders = false): Scope {
   let current: Scope = graph;
   for (const name of segments(scope)) {
     const node = current.nodes.find((n) => n.name === name);
-    if (!node || (node.type !== GROUP && node.type !== FOLDER))
+    if (!node || (node.type !== GROUP && !(folders && node.type === FOLDER)))
       fail('not_found', `No group at ${scope}.`);
     current = { nodes: node.nodes ?? [], edges: node.edges ?? [] };
   }
@@ -204,7 +205,7 @@ function updateScope(
 
 export function nodeAt(graph: Graph, address: string): Node | undefined {
   try {
-    return scopeAt(graph, parentScope(address)).nodes.find(
+    return scopeAt(graph, parentScope(address), true).nodes.find(
       (n) => n.name === leaf(address)
     );
   } catch {
