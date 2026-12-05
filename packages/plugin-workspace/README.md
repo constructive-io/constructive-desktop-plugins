@@ -89,3 +89,12 @@ An extension keeps its data as a folder of nodes under its own id
 its values are props. What it shows of that data (a selection, the last
 results) goes in the view (`viewOf`, `setView`). `save` writes the graph
 alone; the view is not saved and a change to it is not an undo step.
+
+### References
+
+A property can take its value from another node instead of holding one:
+`{ ref: '/graph/price' }` (`withRef`, `refOf`). No wire is stored for it.
+`linksOf` works the wires out from the nodes when they are needed, to run the
+flow, refuse a loop or draw the line, and `propsOf` with a resolver gives each
+property the value of the node it names, checked like a typed one. In the flow
+graph, `refer label.prefix price` sets one.

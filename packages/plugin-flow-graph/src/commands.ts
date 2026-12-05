@@ -3,20 +3,22 @@ import {
   folderOf,
   type Json,
   paramsOf,
+  refOf,
   type Layout,
   type Selected,
   setFolder,
   setView,
   viewOf,
   withProp,
+  withRef,
   WorkspaceError,
   type WorkspaceState,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Graph, Node } from '@fbp/types';
 
-import { evaluate, NODE_TYPES, sourceOf } from './nodes.ts';
+import { evaluate, ID, NODE_TYPES, refsIn, sourceOf } from './nodes.ts';
 
-export const ID = 'graph';
+export { ID };
 export const CANVAS = 'graph.canvas';
 
 // The flow the canvas shows. Its nodes and wires are a folder of the
@@ -72,6 +74,19 @@ function nodeOf(state: WorkspaceState, name?: string): Node {
     doc.graph.nodes.find((node) => node.name === wanted) ??
     fail(`The flow has no node "${wanted}".`)
   );
+}
+
+// Whether a value would come back into the node it leaves, by a wire or by
+// a parameter that refers to another node.
+function loops(graph: Graph, from: string, to: string): boolean {
+  const all = [...graph.edges, ...refsIn(graph)];
+  const seen = new Set<string>();
+  const reaches = (name: string): boolean =>
+    name === from ||
+    (!seen.has(name) &&
+      Boolean(seen.add(name)) &&
+      all.some((e) => e.src.node === name && reaches(e.dst.node)));
+  return reaches(to);
 }
 
 const nodes = (_: string, state: WorkspaceState) =>
@@ -161,7 +176,19 @@ export const graphCommands: CommandSpec[] = [
         state,
         {
           ...doc.graph,
-          nodes: doc.graph.nodes.filter((n) => n.name !== name),
+          // A parameter that referred to it goes back to its default.
+          nodes: doc.graph.nodes
+            .filter((n) => n.name !== name)
+            .map((n) =>
+              n.props?.some((p) => refOf(p.value) === `/${ID}/${name}`)
+                ? {
+                    ...n,
+                    props: n.props.filter(
+                      (p) => refOf(p.value) !== `/${ID}/${name}`
+                    ),
+                  }
+                : n
+            ),
           edges: doc.graph.edges.filter(
             (edge) => edge.src.node !== name && edge.dst.node !== name
           ),
@@ -195,14 +222,8 @@ export const graphCommands: CommandSpec[] = [
         ),
         { src, dst },
       ];
-      // A wire that leads back into the node it comes from is a loop.
-      const seen = new Set<string>();
-      const reaches = (name: string): boolean =>
-        name === src.node ||
-        (!seen.has(name) &&
-          Boolean(seen.add(name)) &&
-          edges.some((e) => e.src.node === name && reaches(e.dst.node)));
-      if (reaches(dst.node)) fail(`${src.node} -> ${dst.node} is a loop.`);
+      if (loops({ ...graph, edges }, src.node, dst.node))
+        fail(`${src.node} -> ${dst.node} is a loop.`);
       return change(state, { ...graph, edges });
     },
   },
@@ -268,6 +289,47 @@ export const graphCommands: CommandSpec[] = [
         ...graph,
         nodes: graph.nodes.map((n) => (n === target ? set : n)),
       });
+    },
+  },
+  {
+    name: 'graph.refer',
+    aliases: ['refer'],
+    summary:
+      'Take a parameter from another node, for example "refer label.prefix price".',
+    positional: ['to', 'from'],
+    mutates: true,
+    args: {
+      required: ['to', 'from'],
+      properties: {
+        to: { type: 'string', description: 'node.parameter.' },
+        from: { type: 'string', description: 'The node the value comes from.' },
+      },
+    },
+    // The first word is a parameter of a node, the second a node.
+    complete: (arg, state) =>
+      arg === 'to'
+        ? flowOf(state).graph.nodes.flatMap((n) =>
+            NODE_TYPES[n.type].props.map((prop) => ({
+              value: `${n.name}.${prop.name}`,
+              detail: prop.type,
+            }))
+          )
+        : nodes(arg, state),
+    run: (state, args) => {
+      const [name, key, ...rest] = String(args.to).split('.');
+      if (!key || rest.length) fail(`"${args.to}" is not node.parameter.`);
+      const target = nodeOf(state, name);
+      const def = NODE_TYPES[target.type].props.find((p) => p.name === key);
+      if (!def) fail(`A ${target.type} node has no parameter "${key}".`);
+      const from = nodeOf(state, args.from).name;
+      const bound = withRef(target, def, `/${ID}/${from}`);
+      const { graph } = flowOf(state);
+      const next = {
+        ...graph,
+        nodes: graph.nodes.map((n) => (n === target ? bound : n)),
+      };
+      if (loops(next, from, name)) fail(`${from} -> ${name} is a loop.`);
+      return change(state, next);
     },
   },
   {
@@ -348,10 +410,16 @@ export function graphSelection(state: WorkspaceState): Selected | null {
     title: selected.name,
     type: selected.type,
     params: paramsOf(selected, type.props),
-    inputs: type.inputs.map((name) => ({
-      name,
-      from: sourceOf(doc.graph, selected.name, name),
-    })),
+    // A parameter fed by another node is listed with the wired inputs.
+    inputs: [
+      ...type.inputs.map((name) => ({
+        name,
+        from: sourceOf(doc.graph, selected.name, name),
+      })),
+      ...refsIn(doc.graph)
+        .filter((link) => link.dst.node === selected.name)
+        .map((link) => ({ name: link.dst.port, from: link.src.node })),
+    ],
     output: doc.values?.[selected.name] ?? null,
     source: selected as unknown as Json,
     set: (key, value) => ({

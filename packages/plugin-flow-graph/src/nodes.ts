@@ -1,9 +1,13 @@
 import {
   type Json,
+  leaf,
+  linksOf,
   type PropDefinition,
   propsOf,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
+
+export const ID = 'graph';
 
 // The node types of the sample flow: what goes in, what can be set, and what
 // comes out.
@@ -95,22 +99,32 @@ export const sourceOf = (graph: Graph, node: string, port: string) =>
     (edge: Edge) => edge.dst.node === node && edge.dst.port === port
   )?.src.node ?? null;
 
+// The wires the flow does not store: a parameter that refers to another node
+// (/graph/price) is fed by it, as if wired.
+export const refsIn = (graph: Graph) => linksOf(graph.nodes, `/${ID}`);
 // The value of every node, each computed once from the nodes wired into it.
 // Throws when the flow has a loop or a node gives no usable number.
 export function evaluate(graph: Graph): Record<string, Json> {
   const values = new Map<string, Json>();
+  const refs = refsIn(graph);
   const visit = (name: string, path: string[]): Json => {
     if (values.has(name)) return values.get(name);
     if (path.includes(name))
       throw new Error(`${[...path, name].join(' -> ')} is a loop.`);
     const node = graph.nodes.find((n) => n.name === name);
+    if (!node) throw new Error(`The flow has no node "${name}".`);
     const type = NODE_TYPES[node.type];
     const inputs: Record<string, Json> = {};
     for (const port of type.inputs) {
       const from = sourceOf(graph, name, port);
       if (from) inputs[port] = visit(from, [...path, name]);
     }
-    const value = type.run(inputs, propsOf(node, type.props));
+    const params = propsOf(node, type.props, (ref) => {
+      if (!refs.some((r) => r.dst.node === name && r.src.node === leaf(ref)))
+        throw new Error(`${name} refers to ${ref}, which is not in the flow.`);
+      return visit(leaf(ref), [...path, name]);
+    });
+    const value = type.run(inputs, params);
     if (typeof value === 'number' && !Number.isFinite(value))
       throw new Error(`${name} has no finite result.`);
     values.set(name, value);
