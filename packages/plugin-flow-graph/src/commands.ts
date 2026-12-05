@@ -24,7 +24,8 @@ export const CANVAS = 'graph.canvas';
 // The flow the canvas shows. Its nodes and wires are a folder of the
 // workspace graph (/graph/price), so only commands change them and they undo,
 // save and load with the panes. What is selected and the last results are how
-// it is shown, so they are kept with the view and are not saved.
+// it is shown, so they are kept in the workspace context (/workspace/graph):
+// saved with the rest, and not an undo step.
 export type FlowDoc = {
   graph: Graph;
   selected: string | null;
