@@ -54,12 +54,40 @@ const named = (node: NodeLike, prop: string): string => {
 export const portNameOf = (node: NodeLike) => named(node, 'portName');
 export const propNameOf = (node: NodeLike) => named(node, 'propName');
 
-// The parameters of a subnet as Workspace reads them: each has a type.
+// The parameters of a subnet as Workspace reads them, in the order their
+// fields are shown (by `order`, then as they come). A boundary node is edited
+// like any node, so what is on it is only taken when it is what a definition
+// can hold: options that were cleared are no options.
 export const derivePropDefinitions = (scope: ScopeLike): ParamDefinition[] =>
-  specPropDefinitions(scope).map((def) => ({
-    ...def,
-    type: def.type ?? 'json',
-  }));
+  specPropDefinitions(scope)
+    .map((from, index) => {
+      const def: ParamDefinition = {
+        name: from.name,
+        type: typeof from.type === 'string' && from.type ? from.type : 'json',
+      };
+      if (from.default !== undefined) def.default = from.default;
+      if (Array.isArray(from.options) && from.options.length)
+        def.options = from.options.map(String);
+      if (
+        from.schema &&
+        typeof from.schema === 'object' &&
+        !Array.isArray(from.schema)
+      )
+        def.schema = from.schema;
+      if (from.required === true) def.required = true;
+      for (const key of ['label', 'description', 'group', 'row'] as const) {
+        const value = from[key];
+        if (typeof value === 'string' && value) def[key] = value;
+      }
+      if (typeof from.order === 'number') def.order = from.order;
+      return { def, index };
+    })
+    .sort(
+      (a, b) =>
+        (a.def.order ?? Infinity) - (b.def.order ?? Infinity) ||
+        a.index - b.index
+    )
+    .map(({ def }) => def);
 
 // A reference written from where it stands (./prop_rate is the node beside
 // this one) as the full path, so a subnet keeps working when it is renamed.
