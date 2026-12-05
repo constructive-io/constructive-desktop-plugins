@@ -302,3 +302,22 @@ test('a reference cannot loop, fit the wrong type or outlive its node', () => {
   store.runLine('run');
   assert.equal(flowOf(store.getSnapshot()).values.label, '0.00');
 });
+
+test('a parameter can refer to a value kept outside the flow', () => {
+  const store = flow([
+    'layout graph',
+    'add-node format --name where',
+    'refer where.prefix /workspace.focus',
+    'run',
+  ]);
+  // The flow reads the pane in use from the workspace context.
+  assert.equal(flowOf(store.getSnapshot()).values.where, '/canvas');
+  assert.deepEqual(flowOf(store.getSnapshot()).graph.edges.length, 4);
+  store.runLine('focus /commands');
+  store.runLine('run');
+  assert.equal(flowOf(store.getSnapshot()).values.where, '/commands');
+  assert.match(refused(store, 'refer where.prefix /nowhere.focus'), /no value/);
+  // A value of the wrong type is refused when the flow runs.
+  store.runLine('refer where.decimals /workspace.focus');
+  assert.match(refused(store, 'run'), /decimals must be a number/);
+});

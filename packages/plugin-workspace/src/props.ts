@@ -1,4 +1,4 @@
-import type { Edge, Node, PropDefinition } from '@fbp/types';
+import type { Edge, Node, PropDefinition as Definition } from '@fbp/types';
 
 import { type Json, leaf, parentScope, WorkspaceError } from './model.ts';
 
@@ -6,7 +6,35 @@ import { type Json, leaf, parentScope, WorkspaceError } from './model.ts';
 // to (a type, a default, the options or the range allowed); the node stores
 // only the values that differ from it. Every extension that keeps nodes reads
 // and sets them through here, so they save, check and show the same way.
-export type { PropDefinition };
+// The options may be a fixed list, so their values can be known as types.
+export type PropDefinition = Omit<Definition, 'options'> & {
+  options?: readonly string[];
+};
+
+// Definitions written once, with the type of each value known from them:
+// `propsOf(node, defineProps([{ name: 'size', type: 'number' }])).size` is a
+// number. Definitions that are only known as a list give Json values.
+export const defineProps = <const D extends readonly PropDefinition[]>(
+  definitions: D
+): D => definitions;
+
+type Kinds = {
+  number: number;
+  integer: number;
+  string: string;
+  boolean: boolean;
+};
+
+type ValueOf<P> = P extends { options: readonly (infer O)[] }
+  ? O
+  : P extends { type: infer T extends keyof Kinds }
+    ? Kinds[T]
+    : Json;
+
+export type PropsOf<D extends readonly PropDefinition[]> =
+  string extends D[number]['name']
+    ? Record<string, Json>
+    : { [P in D[number] as P['name']]: ValueOf<P> };
 
 const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -20,11 +48,11 @@ export function refOf(value: unknown): string | null {
 
 // The value of each property: what the node stores, or the default. With
 // `resolve`, a property that refers to another node takes that node's value.
-export function propsOf(
+export function propsOf<const D extends readonly PropDefinition[]>(
   node: Node,
-  definitions: PropDefinition[],
+  definitions: D,
   resolve?: (path: string) => Json
-): Record<string, Json> {
+): PropsOf<D> {
   return Object.fromEntries(
     definitions.map((def) => {
       const stored = node.props?.find((p) => p.name === def.name)?.value;
@@ -36,12 +64,12 @@ export function propsOf(
           : ((stored ?? def.default ?? null) as Json),
       ];
     })
-  );
+  ) as PropsOf<D>;
 }
 
 // A property that refers to another node shows as @ and the path, as text.
-export function paramsOf(node: Node, definitions: PropDefinition[]) {
-  const values = propsOf(node, definitions);
+export function paramsOf(node: Node, definitions: readonly PropDefinition[]) {
+  const values: Record<string, Json> = propsOf(node, definitions);
   return definitions.map((def) => {
     const ref = refOf(values[def.name]);
     return ref

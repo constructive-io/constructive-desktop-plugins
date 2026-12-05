@@ -11,6 +11,7 @@ export { changedPaths, hashOf } from './hash.ts';
 export type { Layout } from './layouts.ts';
 export {
   allPanes,
+  folder,
   folderOf,
   insertPane,
   type Json,
@@ -22,17 +23,20 @@ export {
   parentScope,
   type ResourceRef,
   setContext,
-  setFolder,
-  setView,
+  setAt,
+  shown,
+  valueAt,
   viewOf,
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';
 export {
   checkProp,
+  defineProps,
   linksOf,
   paramsOf,
   type PropDefinition,
+  type PropsOf,
   propsOf,
   refOf,
   withProp,

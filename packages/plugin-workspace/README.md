@@ -82,18 +82,28 @@ its definition and returns the node with it set. A node stores only the values
 that differ from their defaults, so a saved workspace holds what was set and
 nothing else. `plugin-flow-graph` is the worked example.
 
+Definitions written with `defineProps` give `propsOf` the type of each value,
+so `propsOf(node, definitions).size` is a number and a property with `options`
+is one of them, with no cast.
+
 ### Data and context
 
 The graph is the whole workspace: `save` writes it and nothing else.
 
 An extension keeps its data as a folder of nodes under its own id
-(`folderOf`, `setFolder`), so every node has a path such as `/graph/price` and
+(`folderOf`), so every node has a path such as `/graph/price` and
 its values are props.
+
+`setAt(state, path, node)` is the one way to write the tree: it puts a node at
+a path, in place of the one there or as a new one, and takes it away for
+`null`. An extension's data and what it shows are set the same way:
+`setAt(state, '/graph', folder('graph', flow))` and
+`setAt(state, '/workspace/graph', shown('graph', { selected }))`.
 
 What the workspace shows is in the graph too, in a context node that is not
 on screen. `/workspace` holds the pane in use (`focus`) and the group it is in
 (`scope`); `/workspace/<id>` holds what an extension shows of its data, such as
-a selection or the last results (`viewOf`, `setView`). A press or a key in a
+a selection or the last results (`viewOf`). A press or a key in a
 pane makes it the pane in use, and a command with no target, from the bar or
 the palette, acts on it. A saved workspace opens where it was left. A change
 to the context alone is not an undo step.
@@ -119,3 +129,8 @@ A property can take its value from another node instead of holding one:
 flow, refuse a loop or draw the line, and `propsOf` with a resolver gives each
 property the value of the node it names, checked like a typed one. In the flow
 graph, `refer label.prefix price` sets one.
+
+A reference can also name a value anywhere in the workspace, as a node's path
+and a prop: `/workspace.focus` is the pane in use (`valueAt`).
+`refer label.prefix /workspace.focus` makes a flow node read it when the flow
+runs.

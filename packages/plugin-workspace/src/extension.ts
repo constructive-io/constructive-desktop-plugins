@@ -22,7 +22,7 @@ export type WorkspaceExtension = {
 export type Selected = {
   title: string;
   type: string;
-  params: { name: string; value: Json; options?: string[] }[];
+  params: { name: string; value: Json; options?: readonly string[] }[];
   inputs: { name: string; from: string | null }[];
   // What it last produced, or null when it has not run.
   output: Json | null;
