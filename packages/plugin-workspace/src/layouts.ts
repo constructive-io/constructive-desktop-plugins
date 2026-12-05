@@ -91,8 +91,8 @@ export const layoutCommandFor = (
       throw new WorkspaceError('not_found', `No layout "${args.name}".`);
     return layout.script.reduce<WorkspaceState>(
       (state, line) => ctx.run(state, line),
-      // A layout replaces the panes and keeps the rest: the keys and what
-      // the extensions keep and show.
+      // A layout replaces the panes and keeps the rest: the keys, the types
+      // and what the extensions keep and show.
       {
         graph: {
           ...emptyState().graph,
@@ -100,7 +100,9 @@ export const layoutCommandFor = (
             ...emptyState().graph.nodes,
             ...current.graph.nodes.filter((node) => node.type === FOLDER),
           ],
-          meta: current.graph.meta,
+          ...(current.graph.definitions
+            ? { definitions: current.graph.definitions }
+            : {}),
         },
         view: { ...current.view, ...emptyState().view },
       }

@@ -4,7 +4,8 @@ import { Kbd } from '@constructive-io/ui/kbd';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@constructive-io/ui/select';
 import { Textarea } from '@constructive-io/ui/textarea';
 import { EmptyState, TooltipIconButton } from '@constructive-io/ui/workspace-kit';
-import type { EdgeEndpoint, Graph, Node } from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP } from '@fbp/spec';
+import type { PortRef as EdgeEndpoint, Graph, Node } from '@fbp/spec';
 import { ChevronRight, CornerDownRight, History, Play, Plus, Redo2, Square, Trash2, Undo2, Workflow, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
@@ -12,7 +13,6 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   collapseSelection,
   copySelection,
-  deriveInterface,
   graphAtPath,
   layoutSelection,
   moveSelection,
@@ -160,8 +160,8 @@ export function FlowWorkspace({
   const edited = unsaved && !!timeline.past.length;
   const targetDatabase = store?.databaseId || databaseId || (UUID.test(database.trim()) ? database.trim() : '');
   const output = outputTarget(root, preferredOutput);
-  const outputs = root.nodes.filter(({ type }) => type === 'graphOutput');
-  const hasInputs = root.nodes.some(({ type }) => type === 'graphInput') || !!root.inputs?.length;
+  const outputs = root.nodes.filter(({ type }) => type === GRAPH_OUTPUT);
+  const hasInputs = root.nodes.some(({ type }) => type === GRAPH_INPUT);
   const running = starting || (!!runId && !(run && RUN_FINISHED.has(run.status)));
   const lookup = useMemo(() => paletteFunctions(functions), [functions]);
   const selectedNode =
@@ -196,7 +196,7 @@ export function FlowWorkspace({
   function change(next: Graph, edit?: string) {
     if (next === graph) return;
     open(
-      { ...doc, graph: replaceAtPath(root, path, deriveInterface(next, graph)), canonical: false },
+      { ...doc, graph: replaceAtPath(root, path, next), canonical: false },
       edit,
     );
   }
@@ -283,17 +283,15 @@ export function FlowWorkspace({
       const meta = at ?? nextNodePosition(nodes, last);
       last = name;
       const field =
-        type === 'graphProp'
+        type === GRAPH_PROP
           ? 'propName'
-          : ['graphInput', 'graphOutput'].includes(type)
+          : [GRAPH_INPUT, GRAPH_OUTPUT].includes(type)
             ? 'portName'
             : null;
       nodes.push({
         name,
         type,
         meta,
-        inputs: fn.inputs,
-        outputs: fn.outputs,
         props: [
           ...fn.props
             .filter((prop) => prop.name !== field)
@@ -688,7 +686,7 @@ export function FlowWorkspace({
             : graphInputs(root)
         }
         outputPreview={
-          !path.length && selectedNode.type === 'graphOutput'
+          !path.length && selectedNode.type === GRAPH_OUTPUT
             ? {
                 result: preview?.node === selectedNode.name ? preview : undefined,
                 refresh: () => void evaluateOutput(selectedNode.name),

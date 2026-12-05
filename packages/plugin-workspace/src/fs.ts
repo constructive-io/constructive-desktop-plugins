@@ -46,7 +46,7 @@ const TREE: Dir = {
     },
     flows: {
       'onboarding.flow.json':
-        '{\n  "name": "onboarding",\n  "nodes": [\n    { "name": "signup", "type": "graphInput" },\n    { "name": "welcome", "type": "email:send" }\n  ],\n  "edges": []\n}\n',
+        '{\n  "name": "onboarding",\n  "nodes": [\n    { "name": "signup", "type": "core:graphInput" },\n    { "name": "welcome", "type": "email:send" }\n  ],\n  "edges": []\n}\n',
     },
   },
 };

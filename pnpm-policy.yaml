@@ -78,6 +78,8 @@ scopes:
 # then it is claimed by hand so a fresh scaffold installs on the day it is made.
 packages:
   - "@agentic-kit/metering"
+  - "@fbp/examples"
+  - "@fbp/tree"
   - graphile-scoped-introspection
   - graphile-storage-registry
 inventory:

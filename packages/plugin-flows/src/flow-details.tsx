@@ -7,7 +7,8 @@ import { Switch } from '@constructive-io/ui/switch';
 import { Textarea } from '@constructive-io/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@constructive-io/ui/tooltip';
 import { TooltipIconButton } from '@constructive-io/ui/workspace-kit';
-import type { Edge, EdgeEndpoint, Graph, Node, Port, PropDefinition } from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP } from '@fbp/spec';
+import type { Edge, PortRef as EdgeEndpoint, Graph, Node, PortDef as Port, PropDef as PropDefinition } from '@fbp/spec';
 import { RefreshCw, X } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 
@@ -66,7 +67,7 @@ function GraphqlDocument({ label, value, onChange }: {
 
 /** A value that a person can type into a node: one of its inputs, or a prop of its function. */
 type Field = Pick<Port, 'name' | 'description' | 'optional' | 'schema'> &
-  Partial<Pick<PropDefinition, 'type' | 'options' | 'default'>>;
+  Pick<PropDefinition, 'type' | 'options' | 'default'>;
 
 function text(value: unknown) {
   return value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value);
@@ -79,7 +80,8 @@ function summary(value: unknown) {
   return text(value).slice(0, 120) || 'Empty';
 }
 
-function problem({ type, schema, description }: Field, value: unknown) {
+function problem({ type, schema: given, description }: Field, value: unknown) {
+  const schema = given as Record<string, any> | undefined;
   if (value == null || value === '') return;
   if (typeof value === 'number') {
     if (type === 'integer' && !Number.isInteger(value)) return 'Enter a whole number.';
@@ -149,7 +151,7 @@ function JsonField({ field, value, onChange }: { field: Field; value: unknown; o
 function ValueField({ field, value, onChange }: { field: Field; value: unknown; onChange: (value: unknown) => void }) {
   const [editing, setEditing] = useState(false);
   const type = field.type?.toLowerCase();
-  const options: string[] | undefined = field.options ?? field.schema?.enum;
+  const options: string[] | undefined = field.options ?? (field.schema?.enum as string[] | undefined);
   const placeholder = field.optional ? 'Optional' : undefined;
   if (type === 'boolean')
     return (
@@ -351,13 +353,13 @@ export function FlowDetails({
   const settings = declaredProps(graph, node, fn?.props);
   for (const prop of settings)
     fields.set(prop.name, { ...fields.get(prop.name), ...prop });
-  if (node.type === 'graphInput') {
+  if (node.type === GRAPH_INPUT) {
     const valueType = node.props?.find(({ name }) => name === 'valueType')?.value;
     fields.set('value', { name: 'value', type: typeof valueType === 'string' ? valueType : 'any' });
   }
   fields.delete(boundary ?? '');
   // A graphOutput only passes on what its wire brings.
-  if (node.type === 'graphOutput') fields.set('value', { name: 'value' });
+  if (node.type === GRAPH_OUTPUT) fields.set('value', { name: 'value' });
 
   const wiresTo = (port: string) =>
     graph.edges.filter(({ dst }) => dst.node === node.name && dst.port === port);
@@ -377,9 +379,9 @@ export function FlowDetails({
 
   function lastValue({ node: name, port }: EdgeEndpoint) {
     const source = graph.nodes.find((other) => other.name === name);
-    if (source?.type === 'graphInput') return received[authoredName(source)];
+    if (source?.type === GRAPH_INPUT) return received[authoredName(source)];
     const typed = source?.props?.find((prop) => prop.name === port)?.value;
-    if (typed != null && (source.type === 'graphProp' || source.type.startsWith('const:'))) return typed;
+    if (typed != null && (source.type === GRAPH_PROP || source.type.startsWith('const:'))) return typed;
     return (steps?.get(name)?.output as Record<string, unknown> | undefined)?.[port];
   }
 
@@ -445,7 +447,7 @@ export function FlowDetails({
                   <div className='space-y-1'>
                     {wires.map((edge) => wire(edge, edge.src, lastValue(edge.src)))}
                   </div>
-                ) : node.type === 'graphOutput' && field.name === 'value' ? (
+                ) : node.type === GRAPH_OUTPUT && field.name === 'value' ? (
                   <span className='leading-7 text-muted-foreground'>Not connected</span>
                 ) : (
                   <ValueField field={field} value={value} onChange={set} />

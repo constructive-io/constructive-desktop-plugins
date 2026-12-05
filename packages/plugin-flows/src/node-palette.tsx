@@ -1,3 +1,4 @@
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP } from '@fbp/spec';
 import {
   coreDefinitions,
   mathDefinitions,
@@ -27,7 +28,7 @@ export function paletteFunctions(platform: FunctionDefinition[]) {
     ...netDefinitions,
     ...uiDefinitions,
   ]) {
-    const boundary = ['graphInput', 'graphOutput', 'graphProp'].includes(
+    const boundary = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP].includes(
       definition.name,
     );
     const type = boundary

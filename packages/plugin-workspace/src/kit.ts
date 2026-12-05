@@ -11,6 +11,7 @@ export { changedPaths, hashOf } from './hash.ts';
 export type { Layout } from './layouts.ts';
 export {
   allPanes,
+  definitionsOf,
   folder,
   folderOf,
   insertPane,
@@ -25,6 +26,7 @@ export {
   type Scope,
   setContext,
   setAt,
+  setDefinitions,
   shown,
   valueAt,
   viewOf,

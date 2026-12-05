@@ -27,7 +27,7 @@ const graph = {
   nodes: [
     {
       name: 'source',
-      type: 'graphInput',
+      type: 'core:graphInput',
       props: [{ name: 'portName', type: 'string', value: 'original' }],
     },
     {
@@ -47,7 +47,7 @@ const graph = {
     },
     {
       name: 'setting',
-      type: 'graphProp',
+      type: 'core:graphProp',
       props: [{ name: 'propName', type: 'string', value: 'option' }],
     },
   ],
@@ -577,7 +577,7 @@ test('a new node is in view, also when the flow is wider than the canvas', optio
 
 test('the node list adds graph input, output and property boundaries', options, async () => {
   await importGraph(fixture);
-  for (const kind of ['graphInput', 'graphOutput', 'graphProp']) {
+  for (const kind of ['core:graphInput', 'core:graphOutput', 'core:graphProp']) {
     await button('Add').click();
     await nodeList().getByRole('button', { name: new RegExp(`^${kind} `) }).click();
     await node(`${kind}1`).waitFor();
@@ -587,8 +587,8 @@ test('the node list adds graph input, output and property boundaries', options, 
 
 test('ports show matching type color, optionality, and child-derived interfaces', options, async () => {
   await importGraph({ ...fixture, nodes: [...fixture.nodes, {
-    name: 'nested', type: 'subnet', nodes: [
-      { name: 'in', type: 'graphInput', props: [{ name: 'portName', value: 'text' }, { name: 'valueType', value: 'number' }] },
+    name: 'nested', type: 'core:subnet', nodes: [
+      { name: 'in', type: 'core:graphInput', props: [{ name: 'portName', value: 'text' }, { name: 'valueType', value: 'number' }] },
     ],
   }] });
   const input = port('right', 'input', 'value');
@@ -965,17 +965,17 @@ const debugFlow = {
   name: `${name}-debug`,
   context: 'function',
   nodes: [
-    { name: 'leftInput', type: 'graphInput', props: [
+    { name: 'leftInput', type: 'core:graphInput', props: [
       { name: 'portName', type: 'string', value: 'left' },
       { name: 'value', type: 'number', value: 2 },
     ] },
-    { name: 'rightInput', type: 'graphInput', props: [
+    { name: 'rightInput', type: 'core:graphInput', props: [
       { name: 'portName', type: 'string', value: 'right' },
       { name: 'value', type: 'number', value: 3 },
     ] },
     { name: 'sumStep', type: 'math:add', props: [] },
-    { name: 'firstOutput', type: 'graphOutput', props: [] },
-    { name: 'secondOutput', type: 'graphOutput', props: [] },
+    { name: 'firstOutput', type: 'core:graphOutput', props: [] },
+    { name: 'secondOutput', type: 'core:graphOutput', props: [] },
   ],
   edges: [
     { src: { node: 'leftInput', port: 'value' }, dst: { node: 'sumStep', port: 'a' } },

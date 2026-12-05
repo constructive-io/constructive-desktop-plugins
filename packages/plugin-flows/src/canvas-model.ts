@@ -1,11 +1,5 @@
-import type {
-  Edge,
-  EdgeEndpoint,
-  Graph,
-  Node,
-  Port,
-  PropDefinition,
-} from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP, SUBNET } from '@fbp/spec';
+import type { Edge, PortRef as EdgeEndpoint, Graph, Node, PortDef as Port, PropDef as PropDefinition } from '@fbp/spec';
 
 import type { FunctionDefinition } from './flows-api.ts';
 import {
@@ -19,58 +13,40 @@ import {
   position,
 } from './graph-model.ts';
 
-export function deriveInterface<T extends Graph>(
-  graph: T,
-  previous?: Graph,
-): T {
-  function derive<T extends Port | PropDefinition>(
-    entries: T[],
-    kind: string,
-  ): T[] {
-    const nodes = graph.nodes.filter((node) => node.type === kind);
-    const oldNames = new Set(
-      previous?.nodes.filter((node) => node.type === kind).map(authoredName),
-    );
-    const names = new Set(nodes.map(authoredName));
-    const retained = (entries ?? []).filter(
-      (port) => !oldNames.has(port.name) && !names.has(port.name),
-    );
-    return [
-      ...retained,
-      ...nodes.map((node) => {
-        const name = authoredName(node);
-        const existing = entries?.find((port) => port.name === name);
+/**
+ * What a graph takes, gives and lets be set. Nothing of it is stored: it is
+ * read from the boundary nodes inside the graph.
+ */
+export function interfaceOf(graph: Pick<Graph, 'nodes'>) {
+  const derive = (kind: string) =>
+    graph.nodes
+      .filter((node) => node.type === kind)
+      .map((node) => {
         const valueType = node.props?.find((prop) =>
           ['valueType', 'portType', 'propType'].includes(prop.name),
         )?.value;
-        const fallback = node.props?.find(
-          (prop) => prop.name === 'default',
-        )?.value;
+        const fallback = node.props?.find((prop) => prop.name === 'default')?.value;
         return {
-          ...existing,
-          name,
-          type:
-            typeof valueType === 'string'
-              ? valueType
-              : (existing?.type ?? 'any'),
+          name: authoredName(node),
+          type: typeof valueType === 'string' ? valueType : 'any',
           ...(fallback != null && { default: fallback }),
-        } as T;
-      }),
-    ];
-  }
+          ...Object.fromEntries(
+            (node.props ?? [])
+              .filter((prop) => ['optional', 'multi'].includes(prop.name) && prop.value === true)
+              .map((prop) => [prop.name, true]),
+          ),
+        };
+      });
   return {
-    ...graph,
-    inputs: derive(graph.inputs, 'graphInput'),
-    outputs: derive(graph.outputs, 'graphOutput'),
-    props: derive(graph.props, 'graphProp'),
+    inputs: derive(GRAPH_INPUT) as Port[],
+    outputs: derive(GRAPH_OUTPUT) as Port[],
+    props: derive(GRAPH_PROP) as PropDefinition[],
   };
 }
 
 /** The inputs and outputs to show on a node. A group takes them from what is inside it. */
 export function nodePorts(graph: Graph, node: Node, fn?: FunctionDefinition) {
-  const source = node.nodes
-    ? deriveInterface({ ...node, nodes: node.nodes, edges: node.edges ?? [] })
-    : node;
+  const inside = node.nodes ? interfaceOf({ nodes: node.nodes }) : undefined;
   const valueType =
     boundaryField(node) && node.props?.find(({ name }) => name === 'valueType')?.value;
   const typed = (entries: Port[]) =>
@@ -78,8 +54,8 @@ export function nodePorts(graph: Graph, node: Node, fn?: FunctionDefinition) {
       ? entries.map((port) => (port.name === 'value' ? { ...port, type: valueType } : port))
       : entries;
   return {
-    inputs: typed(ports(graph, source, 'inputs', fn?.inputs)),
-    outputs: typed(ports(graph, source, 'outputs', fn?.outputs)),
+    inputs: typed(ports(graph, node, 'inputs', inside?.inputs ?? fn?.inputs, fn?.props)),
+    outputs: typed(ports(graph, node, 'outputs', inside?.outputs ?? fn?.outputs)),
   };
 }
 
@@ -136,8 +112,7 @@ export function pasteSelection(
   }
   const remap = (end: EdgeEndpoint) => ({ ...end, node: names.get(end.node) });
   return {
-    graph: deriveInterface(
-      {
+    graph: {
         ...graph,
         nodes,
         edges: [
@@ -149,8 +124,6 @@ export function pasteSelection(
           })),
         ],
       },
-      graph,
-    ),
     selected: new Set(names.values()),
   };
 }
@@ -180,7 +153,7 @@ export function nodeHeight({ inputs, outputs }: ReturnType<typeof nodePorts>) {
 export function layoutGraph(graph: Graph, functions: Functions): Graph {
   const remaining = new Set(graph.nodes.map(({ name }) => name));
   const sources = new Set(
-    graph.nodes.filter(({ type }) => ['graphInput', 'graphProp'].includes(type)).map(({ name }) => name),
+    graph.nodes.filter(({ type }) => [GRAPH_INPUT, GRAPH_PROP].includes(type)).map(({ name }) => name),
   );
   const layers = new Map<string, number>();
   const edges = graph.edges.filter(
@@ -211,7 +184,7 @@ export function layoutGraph(graph: Graph, functions: Functions): Graph {
   return {
     ...graph,
     nodes: graph.nodes.map((node) => {
-      const col = node.type === 'graphOutput' ? last : layers.get(node.name);
+      const col = node.type === GRAPH_OUTPUT ? last : layers.get(node.name);
       const y = rowBottom.get(col) ?? 40;
       rowBottom.set(
         col,
@@ -253,7 +226,7 @@ export function graphAtPath(graph: Graph, path: string[]): Graph {
   const node = graph.nodes.find((node) => node.name === name);
   if (!node?.nodes) return graph;
   return graphAtPath(
-    { ...node, nodes: node.nodes, edges: node.edges ?? [], props: node.props },
+    { name: node.name, nodes: node.nodes, edges: node.edges ?? [] },
     rest,
   );
 }
@@ -269,7 +242,7 @@ export function replaceAtPath(root: Graph, path: string[], next: Graph): Graph {
     next,
   );
   const previous = { ...old, nodes: old.nodes, edges: old.edges ?? [] };
-  const derived = deriveInterface(contents, previous);
+  const derived = interfaceOf(contents);
   const edges = root.edges.flatMap((edge) => {
     function endpoint(end: EdgeEndpoint, kind: string, ports: Port[]) {
       if (end.node !== name) return end;
@@ -286,15 +259,17 @@ export function replaceAtPath(root: Graph, path: string[], next: Graph): Graph {
         ? { ...end, port }
         : null;
     }
-    const src = endpoint(edge.src, 'graphOutput', derived.outputs);
-    const dst = endpoint(edge.dst, 'graphInput', derived.inputs);
+    const src = endpoint(edge.src, GRAPH_OUTPUT, derived.outputs);
+    const dst = endpoint(edge.dst, GRAPH_INPUT, derived.inputs);
     return src && dst ? [{ ...edge, src, dst }] : [];
   });
   return {
     ...root,
     edges,
     nodes: root.nodes.map((node) =>
-      node === old ? { ...node, ...derived } : node,
+      node === old
+        ? { ...node, nodes: contents.nodes, edges: contents.edges }
+        : node,
     ),
   };
 }
@@ -316,7 +291,7 @@ export function collapseSelection(graph: Graph, selected: ReadonlySet<string>, f
       continue;
     }
     const end = a ? edge.src : edge.dst;
-    const kind = a ? 'graphOutput' : 'graphInput';
+    const kind = a ? GRAPH_OUTPUT : GRAPH_INPUT;
     const key = JSON.stringify([kind, end.node, end.port]);
     let port = boundary.get(key);
     if (!port) {
@@ -329,9 +304,11 @@ export function collapseSelection(graph: Graph, selected: ReadonlySet<string>, f
       const alias = `${prefix}${i}`;
       const target = picked.nodes.find((node) => node.name === end.node);
       const type =
-        target?.[a ? 'outputs' : 'inputs']?.find(
-          (port) => port.name === end.port,
-        )?.type ?? 'any';
+        (target &&
+          nodePorts(graph, target, functions.get(target.type))[
+            a ? 'outputs' : 'inputs'
+          ].find((port) => port.name === end.port)?.type) ??
+        'any';
       port = {
         name: nextName({ ...graph, nodes }, kind),
         type: kind,
@@ -352,7 +329,7 @@ export function collapseSelection(graph: Graph, selected: ReadonlySet<string>, f
       dst: b ? outer : edge.dst,
     });
   }
-  const subnet = deriveInterface(layoutGraph({ name, nodes, edges }, functions));
+  const subnet = layoutGraph({ name, nodes, edges }, functions);
   const center = {
     x: Math.round(
       picked.nodes.reduce((sum, node) => sum + node.meta.x, 0) /
@@ -365,28 +342,15 @@ export function collapseSelection(graph: Graph, selected: ReadonlySet<string>, f
   };
   return {
     name,
-    graph: deriveInterface(
-      {
+    graph: {
         ...graph,
         nodes: [
           ...graph.nodes.filter((node) => !selected.has(node.name)),
-          { ...subnet, type: 'subnet', meta: center },
+          { name, type: SUBNET, meta: center, nodes: subnet.nodes, edges: subnet.edges },
         ],
         edges: [
           ...new Map(outside.map((edge) => [edgeKey(edge), edge])).values(),
         ],
-        groups: graph.groups?.map((group) => ({
-          ...group,
-          nodes: [
-            ...new Set(
-              group.nodes.map((member) =>
-                selected.has(member) ? name : member,
-              ),
-            ),
-          ],
-        })),
       },
-      graph,
-    ),
   };
 }

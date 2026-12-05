@@ -1,4 +1,5 @@
-import type { Edge, EdgeEndpoint, Graph, Node, Port, PropDefinition } from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP } from '@fbp/spec';
+import type { Edge, PortRef as EdgeEndpoint, Graph, Node, PortDef as Port, PropDef as PropDefinition } from '@fbp/spec';
 
 export const NODE_WIDTH = 224;
 export const PORT_ROW = 26;
@@ -20,12 +21,12 @@ function named(value: unknown): value is Record<string, unknown> {
   return object(value) && typeof value.name === 'string';
 }
 
-function edge(value: unknown) {
-  return object(value) && endpoint(value.src) && endpoint(value.dst);
+function prop(value: unknown) {
+  return named(value) && (value.type === undefined || typeof value.type === 'string');
 }
 
-function group(value: unknown) {
-  return named(value) && Array.isArray(value.nodes) && value.nodes.every((node) => typeof node === 'string');
+function edge(value: unknown) {
+  return object(value) && endpoint(value.src) && endpoint(value.dst);
 }
 
 function node(value: unknown): boolean {
@@ -36,10 +37,7 @@ function validContents(value: Record<string, unknown>) {
   return (
     optionalList(value.nodes, node) &&
     optionalList(value.edges, edge) &&
-    optionalList(value.inputs, named) &&
-    optionalList(value.outputs, named) &&
-    optionalList(value.props, named) &&
-    optionalList(value.groups, group)
+    optionalList(value.props, prop)
   );
 }
 
@@ -84,20 +82,14 @@ export function moveNode(graph: Graph, name: string, x: number, y: number): Grap
 }
 
 export function boundaryField(node: Node) {
-  if (node.type === 'graphProp') return 'propName';
-  if (node.type === 'graphInput' || node.type === 'graphOutput') return 'portName';
+  if (node.type === GRAPH_PROP) return 'propName';
+  if (node.type === GRAPH_INPUT || node.type === GRAPH_OUTPUT) return 'portName';
 }
 
 export function authoredName(node: Node): string {
   const field = boundaryField(node);
   const value = field && node.props?.find((prop) => prop.name === field)?.value;
   return typeof value === 'string' && value ? value : node.name;
-}
-
-function boundaryList(type: string): 'inputs' | 'outputs' | 'props' | undefined {
-  if (type === 'graphInput') return 'inputs';
-  if (type === 'graphOutput') return 'outputs';
-  if (type === 'graphProp') return 'props';
 }
 
 export function setNodeProperty(
@@ -127,26 +119,15 @@ export function renameNode(graph: Graph, node: Node, value: string): Graph {
   if (!name) throw new Error('Enter a name.');
   if (name === previous) return graph;
   const field = boundaryField(node);
-  const list = boundaryList(node.type);
-  if (field && list) {
+  if (field) {
     if (
       graph.nodes.some(
         (other) => other !== node && other.type === node.type && authoredName(other) === name,
-      ) ||
-      graph[list]?.some((port) => port.name === name)
+      )
     ) {
       throw new Error(`The name "${name}" is already in use.`);
     }
-    const next = setNodeProperty(graph, node.name, { name: field, type: 'string' }, name);
-    const ports = graph[list];
-    const typeField = list === 'props' ? 'propType' : 'portType';
-    const type = node.props?.find((prop) => prop.name === typeField)?.value;
-    return {
-      ...next,
-      [list]: ports?.some((port) => port.name === previous)
-        ? ports.map((port) => (port.name === previous ? { ...port, name } : port))
-        : [...(ports ?? []), { name, type: typeof type === 'string' ? type : 'json' }],
-    };
+    return setNodeProperty(graph, node.name, { name: field, type: 'string' }, name);
   }
   if (graph.nodes.some((other) => other.name === name)) {
     throw new Error(`The name "${name}" is already in use.`);
@@ -160,43 +141,22 @@ export function renameNode(graph: Graph, node: Node, value: string): Graph {
       src: rewire(edge.src),
       dst: rewire(edge.dst),
     })),
-    ...(graph.groups && {
-      groups: graph.groups.map((group) => ({
-        ...group,
-        nodes: group.nodes.map((member) => (member === node.name ? name : member)),
-      })),
-    }),
   };
 }
 
 export function removeNode(graph: Graph, node: Node): Graph {
-  const list = boundaryList(node.type);
   return {
     ...graph,
     nodes: graph.nodes.filter((other) => other.name !== node.name),
     edges: graph.edges.filter(({ src, dst }) => src.node !== node.name && dst.node !== node.name),
-    ...(graph.groups && {
-      groups: graph.groups.map((group) => ({
-        ...group,
-        nodes: group.nodes.filter((member) => member !== node.name),
-      })),
-    }),
-    ...(list &&
-      graph[list] && {
-        [list]: graph[list].filter((port) => port.name !== authoredName(node)),
-      }),
   };
 }
 
 export function nextName(graph: Graph, type: string) {
   const base = type.split(':').at(-1) ?? type;
   const existing = new Set(graph.nodes.map((node) => node.name));
-  const list = boundaryList(type);
-  if (list) {
-    for (const node of graph.nodes) {
-      if (node.type === type) existing.add(authoredName(node));
-    }
-    for (const { name } of graph[list] ?? []) existing.add(name);
+  for (const node of graph.nodes) {
+    if (node.type === type && boundaryField(node)) existing.add(authoredName(node));
   }
   let index = 1;
   while (existing.has(`${base}${index}`)) index++;
@@ -226,19 +186,20 @@ export function edgeKey(edge: Edge) {
 export function disconnect(graph: Graph, key: string): Graph {
   const removed = graph.edges.find((edge) => edgeKey(edge) === key);
   if (!removed) return graph;
+  // An input no definition declares (a template's placeholder) is known only
+  // by its wire, so the node keeps it as a prop with no value yet.
+  const { node: name, port } = removed.dst;
   return {
     ...graph,
     edges: graph.edges.filter((edge) => edge !== removed),
-    nodes: graph.nodes.map((node) => {
-      const direction =
-        node.name === removed.src.node
-          ? 'outputs'
-          : node.name === removed.dst.node
-            ? 'inputs'
-            : null;
-      if (!direction) return node;
-      return { ...node, [direction]: ports(graph, node, direction) };
-    }),
+    nodes: graph.nodes.map((node) =>
+      node.name !== name ||
+      node.nodes ||
+      boundaryField(node) ||
+      node.props?.some((prop) => prop.name === port)
+        ? node
+        : { ...node, props: [...(node.props ?? []), { name: port, type: 'json' }] },
+    ),
   };
 }
 
@@ -247,14 +208,26 @@ export function ports(
   node: Node,
   direction: 'inputs' | 'outputs',
   fromCatalog?: Port[],
+  props?: PropDefinition[],
 ): Port[] {
   const definition = graph.definitions?.find((def) => `${def.category}:${def.name}` === node.type);
-  const declared = [
-    ...(fromCatalog ?? []),
-    ...(definition?.[direction] ?? []),
-    ...(node[direction] ?? []),
-  ];
+  const declared = [...(fromCatalog ?? []), ...(definition?.[direction] ?? [])];
   const all = new Map(declared.map((port) => [port.name, port]));
+  // A value of a node that is not one of its function's props is an input's:
+  // the input stays when its wire is replaced by a typed value or taken away.
+  if (direction === 'inputs' && !node.nodes && !boundaryField(node)) {
+    const known = fromCatalog || definition;
+    const settings = declaredProps(graph, node, props);
+    for (const prop of node.props ?? []) {
+      if (
+        (known || prop.value === undefined) &&
+        !all.has(prop.name) &&
+        !settings.some((setting) => setting.name === prop.name)
+      ) {
+        all.set(prop.name, { name: prop.name, type: prop.type ?? 'json' });
+      }
+    }
+  }
   for (const edge of graph.edges) {
     const end = direction === 'inputs' ? edge.dst : edge.src;
     if (end.node === node.name && !all.has(end.port)) {

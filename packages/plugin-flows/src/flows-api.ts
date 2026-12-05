@@ -4,7 +4,7 @@ import type {
   DatabaseGraphRef, DatabaseGraphStore, PlatformFunctionDefinition,
 } from '@constructive-io/sdk/compute/orm/input-types';
 import type { compute } from '@constructive-io/sdk';
-import type { Graph, Port, PropDefinition } from '@fbp/types';
+import type { Graph, PortDef as Port, PropDef as PropDefinition } from '@fbp/spec';
 
 import { createComputeClient } from './graphql-adapter.ts';
 import { readGraph } from './graph-model.ts';

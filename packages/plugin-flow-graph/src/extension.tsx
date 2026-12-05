@@ -10,6 +10,7 @@ import {
   graphSelection,
   ID,
 } from './commands.ts';
+import { nodeDefinitions } from './nodes.ts';
 
 // A flow canvas, the `graph.*` commands that are the only way the flow
 // changes, and the selected node, offered to whatever pane wants to show it.
@@ -27,4 +28,5 @@ export const graphExtension: WorkspaceExtension = {
   commands: graphCommands,
   layouts: graphLayouts,
   selection: graphSelection,
+  definitions: nodeDefinitions,
 };

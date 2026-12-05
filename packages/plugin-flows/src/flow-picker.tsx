@@ -10,7 +10,7 @@ import {
 } from '@constructive-io/ui/command';
 import { Popover, PopoverContent, popoverSurfaceClass, PopoverTrigger } from '@constructive-io/ui/popover';
 import { exampleFlows } from '@fbp/examples';
-import type { Graph } from '@fbp/types';
+import type { Graph } from '@fbp/spec';
 import { Check, ChevronDown, Plus, Upload } from 'lucide-react';
 import { useState } from 'react';
 

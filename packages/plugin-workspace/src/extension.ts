@@ -1,3 +1,5 @@
+import type { NodeDefinition } from '@fbp/spec';
+
 import type { Command, CommandSpec } from './commands.ts';
 import type { Layout } from './layouts.ts';
 import type { Json, WorkspaceState } from './model.ts';
@@ -15,6 +17,8 @@ export type WorkspaceExtension = {
   panes?: Record<string, PaneDefinition>;
   commands?: CommandSpec[];
   layouts?: Record<string, Layout>;
+  // The types of the nodes it keeps in its folder, as FBP definitions.
+  definitions?(): NodeDefinition[];
   // The thing selected in this extension's panes, if any. Panes of other
   // extensions show and edit it without knowing where it came from.
   selection?(state: WorkspaceState): Selected | null;

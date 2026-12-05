@@ -1,3 +1,5 @@
+import { checkTypes, type NodeDefinition, type TypeIssue } from '@fbp/spec';
+
 import {
   type Command,
   type CommandContext,
@@ -20,6 +22,7 @@ import {
   restored,
   settled,
   WorkspaceError,
+  workspaceDefinitions,
   type WorkspaceState,
 } from './model.ts';
 import { help, parseLine } from './parse.ts';
@@ -64,6 +67,12 @@ export type WorkspaceStore = {
   canRedo(): boolean;
   log(): readonly LogEntry[];
   selection(): Selected | null;
+  // Every type a node of the workspace can be of: Workspace's own, a pane
+  // type for each kind of pane, and the ones the extensions bring.
+  definitions(): NodeDefinition[];
+  // What is wrong with the types of the workspace: a node of a type nothing
+  // defines, or a type defined twice. Empty when nothing is.
+  issues(): TypeIssue[];
   // The content hash of the workspace, or of the node at a path.
   hash(path?: string): string;
   // The paths of the nodes that changed since the last save or load.
@@ -168,6 +177,18 @@ export function createWorkspaceStore(
     state = next;
     listeners.forEach((listener) => listener());
   }
+
+  const definitions = () => [
+    ...workspaceDefinitions([
+      ...PANE_KINDS,
+      ...(options.extensions ?? []).flatMap((extension) =>
+        Object.keys(extension.panes ?? {})
+      ),
+    ]),
+    ...(options.extensions ?? []).flatMap(
+      (extension) => extension.definitions?.() ?? []
+    ),
+  ];
 
   // The graph as it was last saved or loaded, to tell what changed since.
   let kept = state.graph;
@@ -283,6 +304,8 @@ export function createWorkspaceStore(
       return null;
     },
     saved: () => persistence.list(),
+    definitions,
+    issues: () => checkTypes(state.graph, { definitions: definitions() }),
     hash: (path = '/') =>
       hashOf(path === '/' ? state.graph : nodeAt(state.graph, path)),
     changes,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Graph } from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_OUTPUT, SUBNET } from '@fbp/spec';
+import type { Graph } from '@fbp/spec';
 import type { FunctionDefinition } from '../flows-api.ts';
 import { durationMs, emptyFlowInput, missingInput, outputTarget, previewFlow, runInputs, stepGraph, wireValues } from '../run-model.ts';
 
@@ -8,12 +9,12 @@ const graph: Graph = {
   name: 'Preview',
   context: 'function',
   nodes: [
-    { name: 'input', type: 'graphInput', props: [
+    { name: 'input', type: GRAPH_INPUT, props: [
       { name: 'portName', type: 'string', value: 'message' },
       { name: 'value', type: 'any', value: false },
     ] },
-    { name: 'first', type: 'graphOutput' },
-    { name: 'second', type: 'graphOutput' },
+    { name: 'first', type: GRAPH_OUTPUT },
+    { name: 'second', type: GRAPH_OUTPUT },
   ],
   edges: [{ src: { node: 'input', port: 'value' }, dst: { node: 'second', port: 'value' } }],
 };
@@ -66,25 +67,24 @@ const library = new Map([add, filter].map((fn) => [fn.taskIdentifier, fn]));
 const typed = (name: string, value: unknown) => ({ name, type: 'any', value });
 
 test('a typed value reaches its step, also in a group, and a wire replaces it', async () => {
-  const inner: Graph = {
+  const inner = {
     name: 'group',
     nodes: [
-      { name: 'in', type: 'graphInput', props: [typed('portName', 'x')] },
+      { name: 'in', type: GRAPH_INPUT, props: [typed('portName', 'x')] },
       { name: 'plus', type: 'math:add', props: [typed('a', 99), typed('b', 0)] },
-      { name: 'out', type: 'graphOutput', props: [typed('portName', 'y')] },
+      { name: 'out', type: GRAPH_OUTPUT, props: [typed('portName', 'y')] },
     ],
     edges: [
       { src: { node: 'in', port: 'value' }, dst: { node: 'plus', port: 'a' } },
       { src: { node: 'plus', port: 'sum' }, dst: { node: 'out', port: 'value' } },
     ],
-    inputs: [{ name: 'x', type: 'number' }], outputs: [{ name: 'y', type: 'number' }],
   };
   const flow: Graph = {
     name: 'flow',
     nodes: [
-      { ...inner, type: 'subnet', props: [typed('x', 4)] },
+      { ...inner, type: SUBNET, props: [typed('x', 4)] },
       { name: 'total', type: 'math:add', props: [typed('b', 3)] },
-      { name: 'answer', type: 'graphOutput' },
+      { name: 'answer', type: GRAPH_OUTPUT },
     ],
     edges: [
       { src: { node: 'group', port: 'y' }, dst: { node: 'total', port: 'a' } },
@@ -112,12 +112,11 @@ test('running one step keeps only what it needs, also inside a group', async () 
     nodes: [
       step('first'),
       {
-        name: 'group', type: 'subnet',
-        inputs: [{ name: 'x', type: 'number' }], outputs: [{ name: 'y', type: 'number' }],
+        name: 'group', type: SUBNET,
         nodes: [
-          { name: 'in', type: 'graphInput', props: [typed('portName', 'x')] },
+          { name: 'in', type: GRAPH_INPUT, props: [typed('portName', 'x')] },
           step('second'), step('third'),
-          { name: 'out', type: 'graphOutput', props: [typed('portName', 'y')] },
+          { name: 'out', type: GRAPH_OUTPUT, props: [typed('portName', 'y')] },
         ],
         edges: [
           { src: { node: 'in', port: 'value' }, dst: { node: 'second', port: 'a' } },
@@ -149,10 +148,10 @@ test('the first required input without a value is named', () => {
 });
 
 test('a run names the empty flow input that it would wait for', () => {
-  const input = (name: string) => ({ name, type: 'graphInput', props: [{ name: 'portName', type: 'string', value: name }] });
+  const input = (name: string) => ({ name, type: GRAPH_INPUT, props: [{ name: 'portName', type: 'string', value: name }] });
   const graph: Graph = {
     name: 'f', context: 'function',
-    nodes: [input('used'), input('spare'), { name: 'out', type: 'graphOutput' }],
+    nodes: [input('used'), input('spare'), { name: 'out', type: GRAPH_OUTPUT }],
     edges: [{ src: { node: 'used', port: 'value' }, dst: { node: 'out', port: 'value' } }],
   };
   assert.equal(emptyFlowInput(graph, 'out', {}), 'used');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Graph } from '@fbp/types';
+import { GRAPH_INPUT } from '@fbp/spec';
+import type { Graph } from '@fbp/spec';
 
 import {
   collapseSelection,
@@ -10,6 +11,7 @@ import {
   moveSelection,
   pasteSelection,
   replaceAtPath,
+  interfaceOf,
 } from '../canvas-model.ts';
 import { renameNode } from '../graph-model.ts';
 
@@ -83,12 +85,12 @@ test('collapse preserves crossing wires and changing an inner boundary rewires t
   ]);
   const child = graphAtPath(subnet.graph, [subnet.name]);
   assert.equal(child.edges.length, 2);
-  const input = child.nodes.find((node) => node.type === 'graphInput');
+  const input = child.nodes.find((node) => node.type === GRAPH_INPUT);
   const renamed = replaceAtPath(
     subnet.graph,
     [subnet.name],
     renameNode(child, input, 'renamed'),
   );
   assert.equal(renamed.edges[0].dst.port, 'renamed');
-  assert.equal(graphAtPath(renamed, [subnet.name]).inputs[0].name, 'renamed');
+  assert.equal(interfaceOf(graphAtPath(renamed, [subnet.name])).inputs[0].name, 'renamed');
 });

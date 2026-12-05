@@ -83,9 +83,15 @@ importers:
       '@constructive-io/ui':
         specifier: ^0.16.1
         version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+      '@fbp/evaluator':
+        specifier: 2.0.0
+        version: 2.0.0
+      '@fbp/spec':
+        specifier: ^2.0.0
+        version: 2.0.0
       '@fbp/types':
-        specifier: ^1.4.0
-        version: 1.4.0
+        specifier: ^2.0.0
+        version: 2.0.0
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -93,9 +99,6 @@ importers:
       '@constructive-desktop/plugin-workspace':
         specifier: workspace:*
         version: link:../plugin-workspace
-      '@fbp/evaluator':
-        specifier: 1.8.0
-        version: 1.8.0
       lucide-react:
         specifier: ^1.16.0
         version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
@@ -115,14 +118,17 @@ importers:
         specifier: ^0.16.1
         version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
       '@fbp/evaluator':
-        specifier: 1.5.0
-        version: 1.5.0
+        specifier: ^2.0.0
+        version: 2.0.0
       '@fbp/examples':
-        specifier: ^0.4.0
-        version: 0.4.0
+        specifier: ^0.6.0
+        version: 0.6.0
+      '@fbp/spec':
+        specifier: ^2.0.0
+        version: 2.0.0
       '@fbp/types':
-        specifier: ^1.4.0
-        version: 1.4.0
+        specifier: ^2.0.0
+        version: 2.0.0
       lucide-react:
         specifier: ^1.16.0
         version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
@@ -273,11 +279,11 @@ importers:
         specifier: ^0.16.1
         version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
       '@fbp/spec':
-        specifier: ^1.5.0
-        version: 1.5.0
+        specifier: ^2.0.0
+        version: 2.0.0
       '@fbp/types':
-        specifier: ^1.4.0
-        version: 1.4.0
+        specifier: ^2.0.0
+        version: 2.0.0
       '@noble/hashes':
         specifier: ^1.8.0
         version: 1.8.0
@@ -292,8 +298,8 @@ importers:
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
       '@fbp/evaluator':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 2.0.0
+        version: 2.0.0
       '@tailwindcss/vite':
         specifier: ^4.1.0
         version: 4.3.5(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
@@ -899,23 +905,20 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fbp/evaluator@1.5.0':
-    resolution: {integrity: sha512-LL1KaNeJyfhPyfU2n7Kw0yaMro9k7pCQHDfnsmwhrmuX+/8dxAUTs3TBZeeviqKrNo7regTCIVoEmZ7IVu2ZqA==}
+  '@fbp/evaluator@2.0.0':
+    resolution: {integrity: sha512-c+GOiBBjx0CDU30K/ftShZlNg4GXwg0C/8Fmi+ZvHLFkfKgOFX9uf5FMf40ccllQvoxySxVfwHcmZhPYbU7fdA==}
 
-  '@fbp/evaluator@1.8.0':
-    resolution: {integrity: sha512-0oOnYUDEXjm29qVVRYi07xRNvtrMha/sdBYg7V5hSvr5NalHBe4LHw91xemdeNmQyNmr9DaR4XJqcMEf4D15Rg==}
+  '@fbp/examples@0.6.0':
+    resolution: {integrity: sha512-tkc8i5eST6bN87qHPSiFLV/hYNKEGQsLayXz4HXNPgdlmYUdsB3ZZwkYkNQnN/LVVS8cWlbDsOHsM8iINhOdvg==}
 
-  '@fbp/examples@0.4.0':
-    resolution: {integrity: sha512-NEaAWSouw2WSvXiYACcP0yFj/tpFcfKk5d8UVrWtY923KEOdNyEmylcvqwyW4TZawBSF7zAWYTiAxTIXwsrmCw==}
+  '@fbp/spec@2.0.0':
+    resolution: {integrity: sha512-jge8aRTQChw+h9ZGzTCVZiYV9Ub73I1J+LVKoMGtv01rcNqj1SxvRg1sPKA3XBI2JlYcPSHLg5gm8YFBcHQcqw==}
 
-  '@fbp/spec@1.5.0':
-    resolution: {integrity: sha512-AtHmSQZBsVrmKB9buW7yJSoza0gdd6j98DEsB0+d0J1T9aiUZVNr5WJUr+1T+lvz6lM+Vrb8pWjZFFxVnpMqpw==}
+  '@fbp/tree@0.3.0':
+    resolution: {integrity: sha512-rSaoTJro3TqgUS3oKJotW/iZ+N1FxOX+0pwVLZAK4IB8sVoWDAlkYFyMeoqWz2c+l3Q051naSi4hEkpt589JIA==}
 
-  '@fbp/types@1.4.0':
-    resolution: {integrity: sha512-GcI+ku2gpHePaTt1yjj5aNhxE/Bp823UEh3onabZXol5GSzzAVrglKgUvfbHJNwKER6DyNkHdRXWUtHF8nPGwg==}
-
-  '@fbp/types@1.5.0':
-    resolution: {integrity: sha512-kQpxOYCQGZUiJHBR3KUooWaL7Z73EshV59ITE7zhXVl+P1tvxFeiNaDWhs2QUEQNzRE1hkz5IpO5scVOdWhBbg==}
+  '@fbp/types@2.0.0':
+    resolution: {integrity: sha512-ulQzafIv3paDn59I+OI3cUTUFCxErTqU8C7B6uvh/BT7RGzvxWPcTej5EA0wP9LYYii+HfMoxZPeWQTHQOC/lA==}
 
   '@floating-ui/core@1.8.0':
     resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
@@ -5977,30 +5980,26 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fbp/evaluator@1.5.0':
+  '@fbp/evaluator@2.0.0':
     dependencies:
-      '@fbp/types': 1.4.0
+      '@fbp/spec': 2.0.0
 
-  '@fbp/evaluator@1.8.0':
+  '@fbp/examples@0.6.0':
     dependencies:
-      '@fbp/spec': 1.5.0
-      '@fbp/types': 1.5.0
+      '@fbp/spec': 2.0.0
 
-  '@fbp/examples@0.4.0':
+  '@fbp/spec@2.0.0':
     dependencies:
-      '@fbp/types': 1.4.0
-
-  '@fbp/spec@1.5.0':
-    dependencies:
+      '@fbp/tree': 0.3.0
       schema-typescript: 0.14.6
 
-  '@fbp/types@1.4.0':
+  '@fbp/tree@0.3.0':
     dependencies:
-      schema-typescript: 0.14.6
+      '@noble/hashes': 1.8.0
 
-  '@fbp/types@1.5.0':
+  '@fbp/types@2.0.0':
     dependencies:
-      schema-typescript: 0.14.6
+      '@fbp/spec': 2.0.0
 
   '@floating-ui/core@1.8.0':
     dependencies:

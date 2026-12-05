@@ -1,4 +1,4 @@
-import type { Edge, Node, PropDefinition as Definition } from '@fbp/types';
+import type { Edge, Node, PropDef as Definition } from '@fbp/spec';
 
 import { type Json, leaf, parentScope, WorkspaceError } from './model.ts';
 
@@ -129,8 +129,8 @@ export function checkProp(def: PropDefinition, value: Json): Json {
   const whole = def.type === 'integer';
   if (
     (whole && !Number.isInteger(checked)) ||
-    (low !== undefined && (checked as number) < low) ||
-    (high !== undefined && (checked as number) > high)
+    (typeof low === 'number' && (checked as number) < low) ||
+    (typeof high === 'number' && (checked as number) > high)
   )
     fail(
       low === undefined || high === undefined

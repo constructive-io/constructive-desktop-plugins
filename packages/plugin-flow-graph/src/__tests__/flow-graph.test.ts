@@ -27,6 +27,7 @@ const extension: WorkspaceExtension = {
   commands: graphCommands,
   layouts: graphLayouts,
   selection: graphSelection,
+  definitions: nodeDefinitions,
 };
 
 function flow(lines: string[]) {
@@ -48,12 +49,11 @@ const refused = (store: ReturnType<typeof flow>, line: string) => {
 };
 
 const ORDER = [
-  'add-node number --name price',
+  'add-node const:number --name price',
   'param value 19.5',
-  'add-node number --name quantity',
+  'add-node const:number --name quantity',
   'param value 3',
-  'add-node math --name subtotal',
-  'param op multiply',
+  'add-node math:multiply --name subtotal',
   'connect price subtotal.a',
   'connect quantity subtotal.b',
 ];
@@ -90,7 +90,7 @@ test('the selected node is what other panes read, and they edit it by command', 
 });
 
 test('a node change undoes like a pane change', () => {
-  const store = flow([...ORDER, 'add-node output']);
+  const store = flow([...ORDER, 'add-node workspace:output']);
   assert.equal(flowOf(store.getSnapshot()).graph.nodes.length, 4);
   store.runLine('undo');
   assert.equal(flowOf(store.getSnapshot()).graph.nodes.length, 3);
@@ -109,12 +109,11 @@ test('removing a node removes its wires', () => {
 
 test('commands that would break the flow are refused', () => {
   const store = flow(ORDER);
-  assert.match(refused(store, 'add-node number --name price'), /already/);
+  assert.match(refused(store, 'add-node const:number --name price'), /already/);
   assert.match(refused(store, 'add-node widget'), /type/);
   assert.match(refused(store, 'connect subtotal price'), /no input/);
   assert.match(refused(store, 'connect price subtotal.c'), /no input "c"/);
   assert.match(refused(store, 'connect subtotal subtotal.a'), /loop/);
-  assert.match(refused(store, 'param op power'), /one of/);
   assert.match(refused(store, 'param value many --node price'), /number/);
   assert.match(refused(store, 'select-node nothing'), /no node/);
   assert.match(refused(store, 'connect price subtotal.'), /node\.input/);
@@ -126,19 +125,21 @@ test('commands that would break the flow are refused', () => {
 test('a run that cannot finish is refused and says why', () => {
   const store = flow([
     ...ORDER,
-    'param op divide',
+    'add-node math:divide --name each',
+    'connect subtotal each.a',
+    'connect quantity each.b',
     'param value 0 --node quantity',
-    'add-node format --name label',
+    'add-node workspace:format --name label',
   ]);
   assert.match(refused(store, 'param decimals 101'), /0 to 100/);
   assert.match(refused(store, 'param decimals 1.5'), /whole number/);
-  assert.match(refused(store, 'run'), /subtotal has no finite result/);
+  assert.match(refused(store, 'run'), /cannot divide by zero/);
   assert.equal(flowOf(store.getSnapshot()).values, null);
 });
 
 test('a node named like a built-in property still runs', () => {
   const store = flow([
-    'add-node number --name constructor',
+    'add-node const:number --name constructor',
     'param value 4',
     'run',
   ]);
@@ -168,7 +169,14 @@ test('the flow saves and loads with the workspace as a valid FBP graph', () => {
     validateGraph(graph, { definitions: nodeDefinitions() }),
     []
   );
-  assert.deepEqual(validateGraph(store.getSnapshot().graph), []);
+  // The whole workspace is one graph whose every node is of a known type.
+  assert.deepEqual(store.issues(), []);
+  assert.deepEqual(
+    validateGraph(store.getSnapshot().graph, {
+      definitions: store.definitions(),
+    }),
+    []
+  );
   store.runLine('run');
   assert.equal(flowOf(store.getSnapshot()).values.result, '$58.50');
 });
@@ -192,7 +200,7 @@ test('the flow is a folder of the workspace, and what is shown is in its context
   ]);
   // The saved text is the graph alone, and it brings all of it back.
   const saved = JSON.parse(persistence.load('priced'));
-  assert.deepEqual(Object.keys(saved), ['name', 'nodes', 'edges']);
+  assert.deepEqual(Object.keys(saved), ['name', 'context', 'nodes', 'edges']);
   store.runLine('clear-graph');
   store.runLine('load priced');
   assert.equal(store.selection().title, 'subtotal');
@@ -213,12 +221,18 @@ test('selecting and running are not undo steps, and pane commands leave the flow
   assert.equal(flowOf(store.getSnapshot()).graph.nodes.length, 3);
   // A pane asked to take the folder's name gets another one.
   store.runLine('insert right terminal --name graph');
-  assert.equal(nodeAt(store.getSnapshot().graph, '/graph').type, 'folder');
+  assert.equal(
+    nodeAt(store.getSnapshot().graph, '/graph').type,
+    'workspace:folder'
+  );
   assert.equal(flowOf(store.getSnapshot()).graph.nodes.length, 3);
 });
 
 test('a node stores only the properties that differ from their defaults', () => {
-  const store = flow(['add-node format --name label', 'param prefix "$"']);
+  const store = flow([
+    'add-node workspace:format --name label',
+    'param prefix "$"',
+  ]);
   const stored = () => flowOf(store.getSnapshot()).graph.nodes[0].props ?? [];
   assert.deepEqual(stored(), [{ name: 'prefix', type: 'string', value: '$' }]);
   assert.deepEqual(store.selection().params, [
@@ -236,11 +250,11 @@ test('a parameter can take its value from another node, with no wire stored', ()
   const persistence = memoryPersistence();
   const store = createWorkspaceStore({ extensions: [extension], persistence });
   for (const line of [
-    'add-node number --name price',
+    'add-node const:number --name price',
     'param value 19.5',
-    'add-node number --name copy',
+    'add-node const:number --name copy',
     'refer copy.value price',
-    'add-node format --name label',
+    'add-node workspace:format --name label',
     'refer label.prefix price',
     'run',
     'save bound',
@@ -281,7 +295,7 @@ test('a parameter can take its value from another node, with no wire stored', ()
 test('a reference cannot loop, fit the wrong type or outlive its node', () => {
   const store = flow([
     ...ORDER,
-    'add-node format --name label',
+    'add-node workspace:format --name label',
     'refer label.decimals quantity',
     'connect subtotal label',
     'run',
@@ -312,7 +326,7 @@ test('a reference cannot loop, fit the wrong type or outlive its node', () => {
 test('a parameter can refer to a value kept outside the flow', () => {
   const store = flow([
     'layout graph',
-    'add-node format --name where',
+    'add-node workspace:format --name where',
     'refer where.prefix /workspace.focus',
     'run',
   ]);
@@ -335,4 +349,17 @@ test('a parameter can refer to a value kept outside the flow', () => {
   // A value of the wrong type is refused when the flow runs.
   store.runLine('refer where.decimals /workspace.focus');
   assert.match(refused(store, 'run'), /decimals must be a number/);
+});
+
+test('text wired into a number input is refused, not joined', () => {
+  const store = flow([
+    'add-node const:number --name price',
+    'param value 2',
+    'add-node workspace:format --name label',
+    'connect price label',
+    'add-node math:add --name total',
+    'connect label total.a',
+    'connect price total.b',
+  ]);
+  assert.match(refused(store, 'run'), /total takes a number at a/);
 });
