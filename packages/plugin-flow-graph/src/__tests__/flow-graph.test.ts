@@ -317,6 +317,11 @@ test('a parameter can refer to a value kept outside the flow', () => {
   store.runLine('run');
   assert.equal(flowOf(store.getSnapshot()).values.where, '/commands');
   assert.match(refused(store, 'refer where.prefix /nowhere.focus'), /no value/);
+  // A node of the flow is referred to by name, so it is wired and ordered.
+  assert.match(
+    refused(store, 'refer where.prefix /graph/price.value'),
+    /Name the node/
+  );
   // A value of the wrong type is refused when the flow runs.
   store.runLine('refer where.decimals /workspace.focus');
   assert.match(refused(store, 'run'), /decimals must be a number/);

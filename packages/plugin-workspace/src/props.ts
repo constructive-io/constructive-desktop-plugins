@@ -84,7 +84,8 @@ export function linksOf(nodes: Node[], scope: string): Edge[] {
   return nodes.flatMap((node) =>
     (node.props ?? []).flatMap((prop) => {
       const ref = refOf(prop.value);
-      return ref && parentScope(ref) === scope
+      // A reference to a value of a node (/workspace.focus) is not a wire.
+      return ref && !leaf(ref).includes('.') && parentScope(ref) === scope
         ? [
             {
               src: { node: leaf(ref), port: 'out' },

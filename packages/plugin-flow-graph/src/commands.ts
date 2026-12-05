@@ -334,6 +334,8 @@ export const graphCommands: CommandSpec[] = [
       if (!def) fail(`A ${target.type} node has no parameter "${key}".`);
       // A path names a value kept elsewhere in the workspace.
       const outside = String(args.from).startsWith('/');
+      if (outside && String(args.from).startsWith(`/${ID}/`))
+        fail(`Name the node of the flow instead of ${args.from}.`);
       if (outside && valueAt(state.graph, args.from) === undefined)
         fail(`The workspace has no value at ${args.from}.`);
       const from = outside ? null : nodeOf(state, args.from).name;
