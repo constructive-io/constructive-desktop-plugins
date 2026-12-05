@@ -118,14 +118,14 @@ export function CodeEditor({
       dark = next;
       view.dispatch({ effects: theme.reconfigure(appearance(dark)) });
     });
-    // Theme changes on any host ancestor, not editor-internal class changes.
-    for (
-      let node: HTMLElement | null = element;
-      node;
-      node = node.parentElement
-    ) {
-      observer.observe(node, { attributes: true, attributeFilter: ['class'] });
-    }
+    // A saved group can mount this view in a detached portal and attach it
+    // later. Watch attachment as well as ancestor theme changes.
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
     return () => {
       observer.disconnect();
       editor.current = null;
