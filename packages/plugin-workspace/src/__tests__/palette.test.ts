@@ -60,6 +60,13 @@ test('the palette follows bind and unbind', () => {
   assert.deepEqual(by('undo').keys, []);
 });
 
+test('a bound line is kept as written, spaces in quotes included', () => {
+  const { store, items } = palette(['save "a  b"', `bind mod+l 'load "a  b"'`]);
+  const row = items().find((item) => item.keys.includes('mod+l'));
+  assert.equal(row.line, 'load "a  b"');
+  assert.equal(store.runLine(row.line).ok, true);
+});
+
 test('searching the palette matches words, names, summaries and owners', () => {
   const { items } = palette();
   const lines = (query: string) =>

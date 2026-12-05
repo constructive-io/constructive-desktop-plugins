@@ -24,7 +24,7 @@ export function paletteItems(
 ): PaletteItem[] {
   const bound = new Map<string, string[]>();
   for (const [key, line] of Object.entries(keys)) {
-    const text = line.trim().replace(/\s+/g, ' ');
+    const text = line.trim();
     bound.set(text, [...(bound.get(text) ?? []), key]);
   }
   const items: PaletteItem[] = registry.list().map((spec) => {
@@ -41,7 +41,7 @@ export function paletteItems(
   });
   // A key bound to a command with arguments ("focus next") is its own row.
   for (const [line, lineKeys] of bound) {
-    const spec = line.includes(' ') && registry.get(line.split(' ')[0]);
+    const spec = /\s/.test(line) && registry.get(line.split(/\s+/)[0]);
     if (spec)
       items.push({
         line,
