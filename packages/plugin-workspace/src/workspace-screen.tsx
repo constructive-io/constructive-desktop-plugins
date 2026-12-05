@@ -207,15 +207,24 @@ export default function WorkspaceScreen({
     const listen = (event: globalThis.KeyboardEvent) => {
       const target = event.target as Node;
       if (event.defaultPrevented) return;
-      if (target === document.body || root.current?.contains(target)) {
+      if (target === document.body || root.current?.contains(target))
         keys.current(event);
-        // Bound Workspace commands win before an editor can consume them.
-        // Unbound keys and text-field undo still reach the focused control.
-        if (event.defaultPrevented) event.stopPropagation();
-      }
     };
-    document.addEventListener('keydown', listen, true);
-    return () => document.removeEventListener('keydown', listen, true);
+    const editorKeys = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const target = event.target as HTMLElement;
+      if (!target.closest?.('.cm-editor')) return;
+      // Only CodeMirror needs reserved Workspace keys before its keymap.
+      // Other plugin panes retain first refusal (e.g. the Flows canvas undo).
+      listen(event);
+      if (event.defaultPrevented) event.stopPropagation();
+    };
+    document.addEventListener('keydown', editorKeys, true);
+    document.addEventListener('keydown', listen);
+    return () => {
+      document.removeEventListener('keydown', editorKeys, true);
+      document.removeEventListener('keydown', listen);
+    };
   }, []);
 
   function startResize(
