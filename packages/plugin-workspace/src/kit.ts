@@ -10,7 +10,7 @@ export type { Selected, WorkspaceExtension } from './extension.ts';
 export type { Layout } from './layouts.ts';
 export {
   allPanes,
-  docOf,
+  folderOf,
   insertPane,
   type Json,
   layoutOf,
@@ -20,7 +20,9 @@ export {
   parentScope,
   type ResourceRef,
   setContext,
-  setDoc,
+  setFolder,
+  setView,
+  viewOf,
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';
