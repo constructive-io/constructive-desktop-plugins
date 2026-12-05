@@ -313,7 +313,9 @@ export default function WorkspaceScreen({
     const focused = state.view.focus === node.address;
     const focusIt = () =>
       !focused && send({ name: 'pane.focus', args: { target: node.address } });
-    const border = focused ? 'ring-2 ring-primary/35' : '';
+    const border = focused
+      ? 'outline-2 -outline-offset-2 outline-primary/50'
+      : '';
     if (node.type === 'group')
       return (
         <div
