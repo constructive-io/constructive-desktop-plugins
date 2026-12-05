@@ -9,8 +9,12 @@
   },
   "devDependencies": {
     "@constructive-desktop/plugin-data-studio": "workspace:*",
+    "@constructive-desktop/plugin-flow-graph": "workspace:*",
     "@constructive-desktop/plugin-flows": "workspace:*",
+    "@constructive-desktop/plugin-inspector": "workspace:*",
+    "@constructive-desktop/plugin-parameters": "workspace:*",
     "@constructive-desktop/plugin-platform-billing": "workspace:*",
+    "@constructive-desktop/plugin-run-log": "workspace:*",
     "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk",
     "@constructive-desktop/plugin-workspace": "workspace:*",
     "@constructive-io/ui": "^0.16.1",

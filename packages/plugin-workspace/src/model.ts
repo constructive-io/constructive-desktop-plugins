@@ -69,6 +69,27 @@ export function emptyState(): WorkspaceState {
   };
 }
 
+// A document an extension keeps in the workspace, under its own id. It is part
+// of the graph, so it undoes, saves and loads with the panes.
+export function docOf<T extends Json>(state: WorkspaceState, id: string): T {
+  return (state.graph.meta?.docs as Record<string, T> | undefined)?.[id];
+}
+
+export function setDoc(
+  state: WorkspaceState,
+  id: string,
+  doc: Json
+): WorkspaceState {
+  const docs = (state.graph.meta?.docs ?? {}) as Record<string, Json>;
+  return {
+    ...state,
+    graph: {
+      ...state.graph,
+      meta: { ...state.graph.meta, docs: { ...docs, [id]: doc } },
+    },
+  };
+}
+
 export const isPane = (node: Node) => node.type.startsWith(PANE);
 export const paneKind = (node: Node) => node.type.slice(PANE.length);
 

@@ -248,7 +248,7 @@ const logText = (store: WorkspaceStore) =>
     .log()
     .map(
       (entry) =>
-        `${entry.ok ? ' ' : '!'} ${entry.source.padEnd(8)} ${JSON.stringify(entry.command)}`
+        `${entry.ok ? ' ' : '!'} ${entry.source.padEnd(8)} ${JSON.stringify(entry.command)}${entry.ok || !entry.output ? '' : `\n    ${entry.output}`}`
     )
     .join('\n');
 

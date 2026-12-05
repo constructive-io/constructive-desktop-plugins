@@ -63,6 +63,28 @@ importers:
         specifier: ^7.0.0
         version: 7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)
 
+  packages/plugin-flow-graph:
+    dependencies:
+      '@fbp/types':
+        specifier: ^1.4.0
+        version: 1.4.0
+    devDependencies:
+      '@constructive-desktop/plugin-workspace':
+        specifier: workspace:*
+        version: link:../plugin-workspace
+      '@fbp/evaluator':
+        specifier: 1.5.0
+        version: 1.5.0
+      lucide-react:
+        specifier: ^1.16.0
+        version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.2.6
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.3.1(react@19.3.1)
+
   packages/plugin-flows:
     dependencies:
       '@constructive-io/sdk':
@@ -97,6 +119,36 @@ importers:
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
 
+  packages/plugin-inspector:
+    devDependencies:
+      '@constructive-desktop/plugin-workspace':
+        specifier: workspace:*
+        version: link:../plugin-workspace
+      lucide-react:
+        specifier: ^1.16.0
+        version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.2.6
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.3.1(react@19.3.1)
+
+  packages/plugin-parameters:
+    devDependencies:
+      '@constructive-desktop/plugin-workspace':
+        specifier: workspace:*
+        version: link:../plugin-workspace
+      lucide-react:
+        specifier: ^1.16.0
+        version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.2.6
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.3.1(react@19.3.1)
+
   packages/plugin-platform-billing:
     dependencies:
       '@constructive-io/sdk':
@@ -118,6 +170,21 @@ importers:
       '@constructive-desktop/plugin-sdk':
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
+
+  packages/plugin-run-log:
+    devDependencies:
+      '@constructive-desktop/plugin-workspace':
+        specifier: workspace:*
+        version: link:../plugin-workspace
+      lucide-react:
+        specifier: ^1.16.0
+        version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.2.6
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.3.1(react@19.3.1)
 
   packages/plugin-workspace:
     dependencies:
@@ -161,12 +228,24 @@ importers:
       '@constructive-desktop/plugin-data-studio':
         specifier: workspace:*
         version: link:../plugin-data-studio
+      '@constructive-desktop/plugin-flow-graph':
+        specifier: workspace:*
+        version: link:../plugin-flow-graph
       '@constructive-desktop/plugin-flows':
         specifier: workspace:*
         version: link:../plugin-flows
+      '@constructive-desktop/plugin-inspector':
+        specifier: workspace:*
+        version: link:../plugin-inspector
+      '@constructive-desktop/plugin-parameters':
+        specifier: workspace:*
+        version: link:../plugin-parameters
       '@constructive-desktop/plugin-platform-billing':
         specifier: workspace:*
         version: link:../plugin-platform-billing
+      '@constructive-desktop/plugin-run-log':
+        specifier: workspace:*
+        version: link:../plugin-run-log
       '@constructive-desktop/plugin-sdk':
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
