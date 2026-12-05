@@ -4,6 +4,11 @@ import {
   registerWorkspaceExtension,
 } from '@constructive-desktop/plugin-workspace/registry';
 import { ListChecks } from 'lucide-react';
+import {
+  EmptyState,
+  Panel,
+  ToneBadge,
+} from '@constructive-io/ui/workspace-kit';
 
 // Every command that printed something or was refused, newest first: runs of
 // the flow and their values, and the reason a command did not go through.
@@ -14,21 +19,29 @@ function RunLog({ store }: PaneProps) {
     .reverse();
   if (!entries.length)
     return (
-      <p className="p-3 text-xs text-muted-foreground">
-        Results appear here when a command prints something, such as "run".
-      </p>
+      <EmptyState
+        icon={ListChecks}
+        title="No results yet"
+        description="Run the flow to see its output here. Commands that print results appear here too."
+      />
     );
   return (
-    <div className="min-h-0 flex-1 overflow-auto p-2 font-mono text-[11px] leading-4">
+    <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3 text-xs">
       {entries.map((entry, index) => (
-        <div key={entries.length - index} className="mb-2">
-          <p
-            className={entry.ok ? 'text-muted-foreground' : 'text-destructive'}
-          >
-            {entry.ok ? 'ok' : 'refused'} {entry.command.name} · {entry.source}
-          </p>
-          <pre className="whitespace-pre-wrap">{entry.output}</pre>
-        </div>
+        <Panel
+          key={entries.length - index}
+          title={entry.command.name}
+          description={entry.source}
+          actions={
+            <ToneBadge tone={entry.ok ? 'success' : 'danger'}>
+              {entry.ok ? 'Success' : 'Not completed'}
+            </ToneBadge>
+          }
+        >
+          <pre className="overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5">
+            {entry.output}
+          </pre>
+        </Panel>
       ))}
     </div>
   );

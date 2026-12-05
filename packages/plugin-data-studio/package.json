@@ -26,6 +26,8 @@
     "vite": "^7.0.0"
   },
   "peerDependencies": {
+    "@constructive-io/ui": "^0.16.1",
+    "motion": "^13.4.0",
     "@constructive-desktop/plugin-sdk": "0.0.0",
     "@constructive-desktop/plugin-workspace": "0.0.0",
     "lucide-react": "^1.16.0",

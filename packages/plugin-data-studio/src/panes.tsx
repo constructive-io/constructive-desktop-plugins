@@ -3,6 +3,15 @@ import type {
   PaneProps,
 } from '@constructive-desktop/plugin-workspace/kit';
 import { Columns3, Database, Rows3, Table2 } from 'lucide-react';
+import {
+  EmptyState,
+  KeyValueList,
+  Panel,
+  TableSurface,
+  ToneBadge,
+  tableHeadClass,
+  tableRowClass,
+} from '@constructive-io/ui/workspace-kit';
 
 import { KINDS } from './commands.ts';
 import {
@@ -15,7 +24,6 @@ import {
 } from './data.ts';
 
 const LINK = 'text-primary underline-offset-2 hover:underline';
-const EMPTY = 'p-3 text-xs text-muted-foreground';
 
 // Every click is a command typed for the user, sent from this pane.
 const runFrom =
@@ -26,20 +34,23 @@ const runFrom =
 function Tables(props: PaneProps) {
   const run = runFrom(props);
   return (
-    <div className="min-h-0 flex-1 overflow-auto p-1.5 text-xs">
+    <div className="min-h-0 flex-1 overflow-auto p-3 text-[13px]">
+      <p className="mb-3 px-2 text-xs font-medium text-muted-foreground">
+        Sample database
+      </p>
       {tableNames().map((name) => (
         <div
           key={name}
-          className="flex items-center gap-1.5 rounded px-1.5 py-1 hover:bg-muted"
+          className="mb-1 flex flex-wrap items-center gap-2 rounded-lg px-2 py-2.5 transition-colors hover:bg-muted"
         >
           <button
             type="button"
-            className="flex flex-1 items-center gap-1.5 text-left"
+            className="flex flex-1 items-center gap-2 text-left font-medium"
             onClick={() => run(`table ${name}`)}
           >
-            <Table2 className="size-3 text-muted-foreground" />
+            <Table2 className="size-4 text-muted-foreground" />
             {name}
-            <span className="text-muted-foreground">
+            <span className="ml-auto rounded-md bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">
               {tableOf(name).rows.length}
             </span>
           </button>
@@ -60,15 +71,29 @@ function Table(props: PaneProps) {
   const run = runFrom(props);
   const query = parseQuery(props.pane.context.resource?.id ?? '');
   const table = tableOf(query.table);
-  if (!table) return <p className={EMPTY}>No table "{query.table}".</p>;
+  if (!table)
+    return (
+      <EmptyState
+        icon={Table2}
+        title="Table not found"
+        description={`Choose a table from the list to replace “${query.table}”.`}
+      />
+    );
   const rows = rowsOf(query);
   const filters = Object.entries(query.where);
   return (
-    <div className="flex min-h-0 flex-1 flex-col text-xs">
+    <div className="flex min-h-0 flex-1 flex-col text-[13px]">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3">
+        <span className="font-medium">{table.name}</span>
+        <ToneBadge tone="neutral">{rows.length} rows</ToneBadge>
+      </div>
       {filters.length > 0 && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1">
           {filters.map(([column, value]) => (
-            <span key={column} className="rounded bg-muted px-1.5 py-0.5">
+            <span
+              key={column}
+              className="rounded-md bg-primary/10 px-2 py-1 text-primary"
+            >
               {column} = {value}
             </span>
           ))}
@@ -81,12 +106,12 @@ function Table(props: PaneProps) {
           </button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse">
-          <thead className="sticky top-0 bg-background text-left text-muted-foreground">
+      <div className="min-h-0 flex-1 px-3 pb-3">
+        <TableSurface minWidth="28rem" className="h-full [&>div>div]:h-full [&>div>div]:overflow-auto">
+          <thead className={`${tableHeadClass} sticky top-0 z-10 bg-muted`}>
             <tr>
               {table.columns.map((column) => (
-                <th key={column.name} className="px-2 py-1 font-medium">
+                <th key={column.name} scope="col">
                   {column.name}
                 </th>
               ))}
@@ -96,11 +121,11 @@ function Table(props: PaneProps) {
             {rows.map((row) => (
               <tr
                 key={row.id}
-                className="cursor-pointer border-t border-border hover:bg-muted"
+                className={`${tableRowClass} cursor-pointer hover:bg-muted/50`}
                 onClick={() => run(`row ${table.name} ${row.id}`)}
               >
                 {table.columns.map((column) => (
-                  <td key={column.name} className="px-2 py-1">
+                  <td key={column.name}>
                     {column.name === 'id' ? (
                       <button
                         type="button"
@@ -129,8 +154,23 @@ function Table(props: PaneProps) {
               </tr>
             ))}
           </tbody>
-        </table>
-        {rows.length === 0 && <p className={EMPTY}>No rows match.</p>}
+        </TableSurface>
+        {rows.length === 0 && (
+          <EmptyState
+            icon={Rows3}
+            title="No matching rows"
+            description="Clear your filters to see all records."
+            action={
+              <button
+                type="button"
+                className={LINK}
+                onClick={() => run('unfilter')}
+              >
+                Clear filters
+              </button>
+            }
+          />
+        )}
       </div>
     </div>
   );
@@ -141,14 +181,22 @@ function Record(props: PaneProps) {
   const [name, id] = (props.pane.context.resource?.id ?? '').split('/');
   const table = tableOf(name);
   const row = rowOf(name, id);
-  if (!row) return <p className={EMPTY}>Click a row in a table.</p>;
+  if (!row)
+    return (
+      <EmptyState
+        icon={Rows3}
+        title="Select a record"
+        description="Choose a row in the table to see its details and related records."
+      />
+    );
   return (
-    <dl className="grid min-h-0 flex-1 auto-rows-min grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 overflow-auto p-3 text-xs">
-      {table.columns.map((column) => (
-        <div key={column.name} className="contents">
-          <dt className="text-muted-foreground">{column.name}</dt>
-          <dd>
-            {column.references ? (
+    <div className="min-h-0 flex-1 overflow-auto p-3">
+      <Panel title={`${table.name} · ${id}`} description="Record details">
+        <KeyValueList
+          items={table.columns.map((column) => ({
+            key: column.name,
+            label: column.name,
+            value: column.references ? (
               <button
                 type="button"
                 className={LINK}
@@ -161,35 +209,46 @@ function Record(props: PaneProps) {
               </button>
             ) : (
               String(row[column.name])
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
+            ),
+          }))}
+        />
+      </Panel>
+    </div>
   );
 }
 
 function Schema(props: PaneProps) {
   const run = runFrom(props);
   const table = tableOf(props.pane.context.resource?.id ?? '');
-  if (!table) return <p className={EMPTY}>Pick a table.</p>;
+  if (!table)
+    return (
+      <EmptyState
+        icon={Columns3}
+        title="Explore a table’s columns"
+        description="Choose columns beside a table to see its structure and relationships."
+      />
+    );
   return (
-    <div className="min-h-0 flex-1 overflow-auto p-3 text-xs">
-      <p className="mb-2 font-medium">{table.name}</p>
-      {table.columns.map((column) => (
-        <div key={column.name} className="flex gap-2 py-0.5">
-          <span className="font-mono">{column.name}</span>
-          {column.references && (
-            <button
-              type="button"
-              className={LINK}
-              onClick={() => run(`describe ${column.references}`)}
-            >
-              references {column.references}
-            </button>
-          )}
-        </div>
-      ))}
+    <div className="min-h-0 flex-1 overflow-auto p-3 text-[13px]">
+      <Panel title={table.name} description={`${table.columns.length} columns`}>
+        {table.columns.map((column) => (
+          <div
+            key={column.name}
+            className="flex flex-wrap justify-between gap-2 border-b border-dashed border-border py-2.5 last:border-0"
+          >
+            <span className="font-mono">{column.name}</span>
+            {column.references && (
+              <button
+                type="button"
+                className={LINK}
+                onClick={() => run(`describe ${column.references}`)}
+              >
+                references {column.references}
+              </button>
+            )}
+          </div>
+        ))}
+      </Panel>
     </div>
   );
 }
