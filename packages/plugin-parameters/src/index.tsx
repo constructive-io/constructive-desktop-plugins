@@ -68,10 +68,15 @@ function Parameters({ store, pane }: PaneProps) {
                 }
                 onBlur={(event) => {
                   const text = event.target.value;
-                  const value =
-                    typeof param.value === 'number' ? Number(text) : text;
-                  // A refused value goes back to what the node holds.
-                  if (value !== param.value && !set(param.name, value).ok)
+                  const numeric = typeof param.value === 'number';
+                  const value = numeric ? Number(text) : text;
+                  // A blank or refused value goes back to what the node holds.
+                  const blank =
+                    numeric && (!text.trim() || Number.isNaN(value));
+                  if (
+                    blank ||
+                    (value !== param.value && !set(param.name, value).ok)
+                  )
                     event.target.value = String(param.value);
                 }}
               />
