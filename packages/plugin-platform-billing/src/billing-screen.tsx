@@ -5,7 +5,7 @@ import { nativeSelectClass } from '@constructive-io/ui/workspace-kit';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { createBillingApi } from './billing-api';
-import { big, formatBytes, formatMoney, paymentReason, revenueOverview, usageByDatabase } from './billing-model';
+import { big, formatBytes, formatMoney, paymentReason, planLabel, revenueOverview, usageByDatabase } from './billing-model';
 
 type Api = ReturnType<typeof createBillingApi>;
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; value: T };
@@ -103,7 +103,7 @@ function Revenue({ api, version }: { api: Api; version: number }) {
       <Table head={['Plan', 'Lifecycle', 'Customers', 'Paying', 'MRR']}>
         {rows.map((row) => (
           <tr key={`${row.planId}-${row.lifecycle}-${row.currency}`}>
-            <td className='font-mono text-xs'>{row.planId ?? 'No plan'}</td>
+            <td>{planLabel(row)}</td>
             <td>{row.lifecycle ?? '—'}</td>
             <td className='tabular-nums'>{count(big(row.customers))}</td>
             <td className='tabular-nums'>{count(big(row.paying))}</td>
@@ -127,7 +127,7 @@ function Customers({ api, version }: { api: Api; version: number }) {
         {load.value.rows.map((row) => (
           <tr key={row.entityId}>
             <td className='font-mono text-xs'>{row.entityId}</td>
-            <td className='font-mono text-xs'>{row.planId ?? 'No plan'}</td>
+            <td>{planLabel(row)}</td>
             <td>
               {row.lifecycle ?? '—'} {row.live === false && <Badge variant='outline'>Test</Badge>}
             </td>

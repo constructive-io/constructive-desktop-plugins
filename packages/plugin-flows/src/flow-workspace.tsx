@@ -63,6 +63,7 @@ import {
   stepsAt,
   wireValues,
 } from './run-model';
+import { rebase } from './version-model';
 
 type Document = OpenFlow & { path: string[] };
 type SheetName = 'node' | 'run' | 'runs' | 'versions' | 'options' | 'preview' | 'shortcuts' | 'database';
@@ -118,6 +119,10 @@ export function FlowWorkspace({
   const [saving, setSaving] = useState(false);
   const [autoSave, setAutoSave] = useState(false);
   const lastAutoSave = useRef<Graph>(null);
+  /** The version each stored graph is. Showing a version as it is, also by undo, is not an edit. */
+  const [stored] = useState(
+    () => new WeakMap<Graph, string | undefined>(store ? [[initial.graph, initial.commitId]] : []),
+  );
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [source, setSource] = useState<{ end: EdgeEndpoint; output: boolean } | null>(null);
@@ -151,6 +156,7 @@ export function FlowWorkspace({
   const name = root.name.trim() || UNTITLED;
   const graph = graphAtPath(root, path);
   const unsaved = root !== saved?.graph;
+  const atVersion = stored.has(root) && stored.get(root) === doc.commitId;
   const edited = unsaved && !!timeline.past.length;
   const targetDatabase = store?.databaseId || databaseId || (UUID.test(database.trim()) ? database.trim() : '');
   const output = outputTarget(root, preferredOutput);
@@ -374,20 +380,21 @@ export function FlowWorkspace({
           : store;
       onSaved(destination);
       const snapshot = root.name.trim() ? root : { ...root, name };
-      const commitId = await api.save(destination, flow, snapshot, doc.commitId);
-      const onCommit = (entry: Document) => ({ ...entry, commitId });
+      const base = doc.commitId;
+      const commitId = await api.save(destination, flow, snapshot, base);
       setTimeline((current) => ({
         ...current,
-        past: current.past.map(onCommit),
+        past: rebase(current.past, base, commitId),
         doc: {
           ...current.doc,
           commitId,
           canonical: false,
           graph: current.doc.graph === root ? snapshot : current.doc.graph,
         },
-        future: current.future.map(onCommit),
+        future: rebase(current.future, base, commitId),
         edit: undefined,
       }));
+      stored.set(snapshot, commitId);
       setSaved({ graph: snapshot, canonical: false, commitId });
     } catch (error) {
       setError(errorMessage(error));
@@ -402,7 +409,7 @@ export function FlowWorkspace({
   });
 
   useEffect(() => {
-    if (!autoSave || !unsaved || saving || lastAutoSave.current === root) return;
+    if (!autoSave || !unsaved || saving || atVersion || lastAutoSave.current === root) return;
     const timer = setTimeout(autoSaveGraph, 1000);
     return () => clearTimeout(timer);
   }, [autoSave, unsaved, saving, root]);
@@ -413,6 +420,7 @@ export function FlowWorkspace({
     try {
       const graph =
         saved?.commitId === commit.id ? saved.graph : await api.commitSnapshot(store, commit);
+      stored.set(graph, commit.id);
       open({ graph, canonical: false, commitId: commit.id, path: [] });
       select(new Set());
       setPreferredOutput(undefined);
