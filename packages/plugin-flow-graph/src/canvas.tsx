@@ -161,9 +161,12 @@ export function Canvas({ store, pane }: PaneProps) {
                 <button
                   type="button"
                   className="min-w-0 flex-1 truncate text-left font-medium"
-                  onClick={() =>
-                    moved.current || run(`select-node ${node.name}`)
-                  }
+                  onClick={(event) => {
+                    // A keyboard press has no pointer and always selects.
+                    const ended = moved.current && event.detail > 0;
+                    moved.current = false;
+                    if (!ended) run(`select-node ${node.name}`);
+                  }}
                 >
                   {node.name}
                 </button>

@@ -67,7 +67,9 @@ function Parameters({ store, pane }: PaneProps) {
                 const text = event.target.value;
                 const value =
                   typeof param.value === 'number' ? Number(text) : text;
-                if (value !== param.value) set(param.name, value);
+                // A refused value goes back to what the node holds.
+                if (value !== param.value && !set(param.name, value).ok)
+                  event.target.value = String(param.value);
               }}
             />
           )}
