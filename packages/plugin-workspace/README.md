@@ -71,3 +71,13 @@ Desktop plugin offered as a pane can set the same field. Workspace does not
 load one built for a version it is not compatible with, and shows the reason
 above the toolbar instead of failing when the plugin is used. A plugin that
 names no version loads as before.
+
+### Properties
+
+An extension that keeps nodes describes what can be set on each type with FBP
+property definitions (`PropDefinition`: a type, a default, `options`, a
+`schema` range) and reads and sets them through the kit: `propsOf` and
+`paramsOf` give each property's value, `withProp` checks a new value against
+its definition and returns the node with it set. A node stores only the values
+that differ from their defaults, so a saved workspace holds what was set and
+nothing else. `plugin-flow-graph` is the worked example.

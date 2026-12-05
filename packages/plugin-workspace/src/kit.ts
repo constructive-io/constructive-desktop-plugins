@@ -24,6 +24,13 @@ export {
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';
+export {
+  checkProp,
+  paramsOf,
+  type PropDefinition,
+  propsOf,
+  withProp,
+} from './props.ts';
 export type { PaneDefinition, PaneProps } from './panes/panes.tsx';
 export {
   createWorkspaceStore,

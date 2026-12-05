@@ -15,6 +15,7 @@ import {
   graphSelection,
   ID,
 } from '../commands.ts';
+import { DEFINITIONS } from '../nodes.ts';
 
 // The extension as the plugin registers it. The canvas needs a browser, so
 // its kind stands in for it here.
@@ -128,6 +129,7 @@ test('a run that cannot finish is refused and says why', () => {
     'add-node format --name label',
   ]);
   assert.match(refused(store, 'param decimals 101'), /0 to 100/);
+  assert.match(refused(store, 'param decimals 1.5'), /whole number/);
   assert.match(refused(store, 'run'), /subtotal has no finite result/);
   assert.equal(flowOf(store.getSnapshot()).values, null);
 });
@@ -159,6 +161,21 @@ test('the flow saves and loads with the workspace as a valid FBP graph', () => {
   const { graph, values, selected } = flowOf(store.getSnapshot());
   assert.equal(values.result, '$58.50');
   assert.equal(selected, 'subtotal');
-  assert.deepEqual(validateGraph(graph), []);
+  assert.deepEqual(validateGraph(graph, { definitions: DEFINITIONS }), []);
   assert.deepEqual(validateGraph(store.getSnapshot().graph), []);
+});
+
+test('a node stores only the properties that differ from their defaults', () => {
+  const store = flow(['add-node format --name label', 'param prefix "$"']);
+  const stored = () => flowOf(store.getSnapshot()).graph.nodes[0].props ?? [];
+  assert.deepEqual(stored(), [{ name: 'prefix', type: 'string', value: '$' }]);
+  assert.deepEqual(store.selection().params, [
+    { name: 'prefix', value: '$', options: undefined },
+    { name: 'suffix', value: '', options: undefined },
+    { name: 'decimals', value: 2, options: undefined },
+  ]);
+  store.runLine('param prefix ""');
+  assert.deepEqual(stored(), []);
+  store.runLine('param prefix 4');
+  assert.equal(store.selection().params[0].value, '4');
 });

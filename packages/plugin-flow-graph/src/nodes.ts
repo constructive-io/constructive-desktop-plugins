@@ -1,16 +1,17 @@
-import type { Json } from '@constructive-desktop/plugin-workspace/kit';
-import type { Edge, Graph, Node } from '@fbp/types';
+import {
+  type Json,
+  type PropDefinition,
+  propsOf,
+} from '@constructive-desktop/plugin-workspace/kit';
+import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
 // The node types of the sample flow: what goes in, what can be set, and what
 // comes out.
 export type NodeType = {
   summary: string;
   inputs: string[];
-  // A number parameter with a range takes whole numbers within it.
-  params: Record<
-    string,
-    { value: Json; options?: string[]; range?: [number, number] }
-  >;
+  // What can be set on a node, as FBP property definitions.
+  props: PropDefinition[];
   run(inputs: Record<string, Json>, params: Record<string, Json>): Json;
 };
 
@@ -20,15 +21,20 @@ export const NODE_TYPES: Record<string, NodeType> = {
   number: {
     summary: 'A number.',
     inputs: [],
-    params: { value: { value: 0 } },
+    props: [{ name: 'value', type: 'number', default: 0 }],
     run: (_, params) => number(params.value),
   },
   math: {
     summary: 'Adds, subtracts, multiplies or divides two numbers.',
     inputs: ['a', 'b'],
-    params: {
-      op: { value: 'add', options: ['add', 'subtract', 'multiply', 'divide'] },
-    },
+    props: [
+      {
+        name: 'op',
+        type: 'string',
+        default: 'add',
+        options: ['add', 'subtract', 'multiply', 'divide'],
+      },
+    ],
     run: ({ a, b }, { op }) =>
       op === 'subtract'
         ? number(a) - number(b)
@@ -41,11 +47,16 @@ export const NODE_TYPES: Record<string, NodeType> = {
   format: {
     summary: 'Puts text before and after a value.',
     inputs: ['in'],
-    params: {
-      prefix: { value: '' },
-      suffix: { value: '' },
-      decimals: { value: 2, range: [0, 100] },
-    },
+    props: [
+      { name: 'prefix', type: 'string', default: '' },
+      { name: 'suffix', type: 'string', default: '' },
+      {
+        name: 'decimals',
+        type: 'integer',
+        default: 2,
+        schema: { minimum: 0, maximum: 100 },
+      },
+    ],
     run: (inputs, { prefix, suffix, decimals }) =>
       `${prefix}${
         typeof inputs.in === 'number'
@@ -56,13 +67,28 @@ export const NODE_TYPES: Record<string, NodeType> = {
   output: {
     summary: 'The result of the flow.',
     inputs: ['in'],
-    params: {},
+    props: [],
     run: (inputs) => inputs.in ?? null,
   },
 };
 
-export const paramsOf = (node: Node): Record<string, Json> =>
-  Object.fromEntries((node.props ?? []).map((p) => [p.name, p.value as Json]));
+// The same types as FBP node definitions, so `validateGraph` and any other
+// FBP tool can check a saved flow against them.
+export const DEFINITIONS: NodeDefinition[] = Object.entries(NODE_TYPES).map(
+  ([name, type]) => ({
+    context: '',
+    category: 'core',
+    name,
+    description: type.summary,
+    inputs: type.inputs.map((input) => ({
+      name: input,
+      type: 'json',
+      optional: true,
+    })),
+    outputs: [{ name: 'out', type: 'json' }],
+    props: type.props,
+  })
+);
 
 export const sourceOf = (graph: Graph, node: string, port: string) =>
   graph.edges.find(
@@ -84,7 +110,7 @@ export function evaluate(graph: Graph): Record<string, Json> {
       const from = sourceOf(graph, name, port);
       if (from) inputs[port] = visit(from, [...path, name]);
     }
-    const value = type.run(inputs, paramsOf(node));
+    const value = type.run(inputs, propsOf(node, type.props));
     if (typeof value === 'number' && !Number.isFinite(value))
       throw new Error(`${name} has no finite result.`);
     values.set(name, value);
