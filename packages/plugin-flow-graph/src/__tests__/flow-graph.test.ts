@@ -1,5 +1,7 @@
 import {
   createWorkspaceStore,
+  memoryPersistence,
+  nodeAt,
   type PaneDefinition,
   type WorkspaceExtension,
 } from '@constructive-desktop/plugin-workspace/kit';
@@ -155,14 +157,49 @@ test('selecting the selected node is not an undo step', () => {
 });
 
 test('the flow saves and loads with the workspace as a valid FBP graph', () => {
-  const store = flow(['layout graph', 'save priced', 'clear-graph']);
+  const persistence = memoryPersistence();
+  const store = createWorkspaceStore({ extensions: [extension], persistence });
+  for (const line of ['layout graph', 'save priced', 'clear-graph'])
+    assert.equal(store.runLine(line).ok, true, line);
   assert.equal(flowOf(store.getSnapshot()).graph.nodes.length, 0);
   store.runLine('load priced');
-  const { graph, values, selected } = flowOf(store.getSnapshot());
-  assert.equal(values.result, '$58.50');
-  assert.equal(selected, 'subtotal');
+  const { graph } = flowOf(store.getSnapshot());
   assert.deepEqual(validateGraph(graph, { definitions: DEFINITIONS }), []);
   assert.deepEqual(validateGraph(store.getSnapshot().graph), []);
+  store.runLine('run');
+  assert.equal(flowOf(store.getSnapshot()).values.result, '$58.50');
+});
+
+test('the flow is a folder of the workspace, and what is shown is not saved', () => {
+  const persistence = memoryPersistence();
+  const store = createWorkspaceStore({ extensions: [extension], persistence });
+  for (const line of [...ORDER, 'run', 'save priced'])
+    assert.equal(store.runLine(line).ok, true, line);
+  const { graph, view } = store.getSnapshot();
+  assert.equal(nodeAt(graph, '/graph/price').props[0].value, 19.5);
+  assert.equal(graph.meta, undefined);
+  assert.deepEqual(view.docs.graph, {
+    selected: 'subtotal',
+    values: { price: 19.5, quantity: 3, subtotal: 58.5 },
+  });
+  // The saved text is the graph alone: nodes, props and wires.
+  const saved = JSON.parse(persistence.load('priced'));
+  assert.deepEqual(Object.keys(saved), ['name', 'nodes', 'edges']);
+  assert.equal(JSON.stringify(saved).includes('58.5'), false);
+  store.runLine('load priced');
+  assert.equal(store.selection(), null);
+  assert.equal(flowOf(store.getSnapshot()).values, null);
+});
+
+test('selecting and running are not undo steps, and pane commands leave the flow alone', () => {
+  const store = flow([...ORDER, 'run', 'select-node price', 'undo']);
+  assert.equal(flowOf(store.getSnapshot()).graph.edges.length, 1);
+  assert.match(refused(store, 'close /graph/price'), /not a pane/);
+  assert.match(refused(store, 'enter /graph'), /not a pane/);
+  // A pane asked to take the folder's name gets another one.
+  store.runLine('insert right terminal --name graph');
+  assert.equal(nodeAt(store.getSnapshot().graph, '/graph').type, 'folder');
+  assert.equal(flowOf(store.getSnapshot()).graph.nodes.length, 3);
 });
 
 test('a node stores only the properties that differ from their defaults', () => {

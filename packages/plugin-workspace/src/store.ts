@@ -13,7 +13,13 @@ import type { Selected, WorkspaceExtension } from './extension.ts';
 import { ideCommands } from './ide-commands.ts';
 import { keyCommands } from './keys.ts';
 import { type Layout, layoutCommandFor, LAYOUTS } from './layouts.ts';
-import { emptyState, WorkspaceError, type WorkspaceState } from './model.ts';
+import {
+  emptyState,
+  restored,
+  stored,
+  WorkspaceError,
+  type WorkspaceState,
+} from './model.ts';
 import { help, parseLine } from './parse.ts';
 
 // Where a saved workspace goes. The store only sees names and JSON text, so a
@@ -173,7 +179,7 @@ export function createWorkspaceStore(
       return { ok: true, state };
     }
     if (kind === 'save') {
-      persistence.save(name, JSON.stringify(state));
+      persistence.save(name, JSON.stringify(stored(state)));
       return { ok: true, state, output: `Saved "${name}".` };
     }
     const json = persistence.load(name);
@@ -185,7 +191,7 @@ export function createWorkspaceStore(
       };
     undo.push(state);
     redo = [];
-    commit(JSON.parse(json) as WorkspaceState);
+    commit(restored(JSON.parse(json)));
     return { ok: true, state, output: `Loaded "${name}".` };
   }
 

@@ -1,11 +1,13 @@
 import {
   type CommandSpec,
-  docOf,
+  folderOf,
   type Json,
   paramsOf,
   type Layout,
   type Selected,
-  setDoc,
+  setFolder,
+  setView,
+  viewOf,
   withProp,
   WorkspaceError,
   type WorkspaceState,
@@ -17,8 +19,10 @@ import { evaluate, NODE_TYPES, sourceOf } from './nodes.ts';
 export const ID = 'graph';
 export const CANVAS = 'graph.canvas';
 
-// The flow the canvas shows. It is an FBP graph kept in the workspace, so
-// only commands change it and it undoes, saves and loads with the panes.
+// The flow the canvas shows. Its nodes and wires are a folder of the
+// workspace graph (/graph/price), so only commands change them and they undo,
+// save and load with the panes. What is selected and the last results are how
+// it is shown, so they are kept with the view and are not saved.
 export type FlowDoc = {
   graph: Graph;
   selected: string | null;
@@ -26,21 +30,27 @@ export type FlowDoc = {
   values: Record<string, Json> | null;
 };
 
-const EMPTY: FlowDoc = {
-  graph: { name: 'flow', nodes: [], edges: [] },
+type FlowView = Pick<FlowDoc, 'selected' | 'values'>;
+
+export const flowOf = (state: WorkspaceState): FlowDoc => ({
+  graph: { name: 'flow', ...folderOf(state, ID) },
   selected: null,
   values: null,
-};
-
-export const flowOf = (state: WorkspaceState): FlowDoc =>
-  (docOf(state, ID) as unknown as FlowDoc) ?? EMPTY;
+  ...viewOf<FlowView>(state, ID),
+});
 
 const fail = (message: string): never => {
   throw new WorkspaceError('invalid_args', message);
 };
 
-const save = (state: WorkspaceState, doc: FlowDoc) =>
-  setDoc(state, ID, doc as unknown as Json);
+const save = (state: WorkspaceState, doc: FlowDoc) => {
+  const { nodes, edges } = flowOf(state).graph;
+  const changed = doc.graph.nodes !== nodes || doc.graph.edges !== edges;
+  return setView(changed ? setFolder(state, ID, doc.graph) : state, ID, {
+    selected: doc.selected,
+    values: doc.values,
+  });
+};
 
 // A change to the flow makes the last run stale.
 const change = (
@@ -319,7 +329,12 @@ export const graphCommands: CommandSpec[] = [
     summary: 'Remove every node from the flow.',
     mutates: true,
     args: { properties: {} },
-    run: (state) => save(state, EMPTY),
+    run: (state) =>
+      save(state, {
+        graph: { name: 'flow', nodes: [], edges: [] },
+        selected: null,
+        values: null,
+      }),
   },
 ];
 
