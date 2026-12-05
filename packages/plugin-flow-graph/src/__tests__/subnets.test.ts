@@ -512,7 +512,10 @@ test('a parameter promoted twice is demoted from the top down', () => {
     'promote inner.op',
     'dive inner',
   ]);
-  assert.match(refused(store, 'demote subtotal.op') ?? '', /promoted in turn/);
+  assert.match(
+    refused(store, 'demote subtotal.op') ?? '',
+    /takes its value from/
+  );
 });
 
 test('a port that is wired outside keeps its name', () => {

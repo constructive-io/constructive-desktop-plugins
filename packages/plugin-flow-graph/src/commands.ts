@@ -589,10 +589,11 @@ const SUBNET_COMMANDS: CommandSpec[] = [
       if (!boundary) return fail(`${args.param} is not a promoted parameter.`);
       const defs = derivePropDefinitions(subnet);
       const value = propsOf(subnet, defs)[propNameOf(boundary)];
-      // Promoted again one level up, its value is held up there.
+      // Fed from outside (promoted again one level up, or referred to another
+      // node there), it has no value of its own to leave with the node.
       if (refOf(value))
         fail(
-          `${subnet.name}.${propNameOf(boundary)} is promoted in turn: surface and demote it there first.`
+          `${subnet.name}.${propNameOf(boundary)} takes its value from ${refOf(value)} outside: give it a value of its own there first.`
         );
       const level = unpromoteParam(doc.graph, target.name, def, value);
       const next = change(state, { ...doc.graph, ...level });
@@ -803,7 +804,11 @@ export const graphCommands: CommandSpec[] = [
       const set = withProp(target, def, args.value);
       const { graph, root, scope } = flowOf(state);
       // The wires outside a subnet name its ports.
-      if (args.key === 'portName' && scope) {
+      if (
+        args.key === 'portName' &&
+        scope &&
+        (target.type === GRAPH_INPUT || target.type === GRAPH_OUTPUT)
+      ) {
         const subnet = names(scope).pop();
         const above = names(scope).slice(0, -1).join('/');
         const outer = subnetAt(root, above) ?? root;
