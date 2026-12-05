@@ -106,9 +106,9 @@ function Table(props: PaneProps) {
           </button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
-        <TableSurface minWidth="28rem">
-          <thead className={tableHeadClass}>
+      <div className="min-h-0 flex-1 px-3 pb-3">
+        <TableSurface minWidth="28rem" className="h-full overflow-auto">
+          <thead className={`${tableHeadClass} sticky top-0 z-10 bg-muted`}>
             <tr>
               {table.columns.map((column) => (
                 <th key={column.name} scope="col">

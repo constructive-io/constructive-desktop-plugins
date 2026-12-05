@@ -70,9 +70,9 @@ const day = (value: string | null | undefined) =>
 
 function Table({ head, children }: { head: string[]; children: ReactNode }) {
   return (
-    <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
-      <TableSurface minWidth="36rem">
-        <thead className={tableHeadClass}>
+    <div className="min-h-0 flex-1 px-3 pb-3">
+      <TableSurface minWidth="36rem" className="h-full overflow-auto">
+        <thead className={`${tableHeadClass} sticky top-0 z-10 bg-muted`}>
           <tr>
             {head.map((label) => (
               <th key={label} scope="col">
