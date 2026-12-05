@@ -177,8 +177,8 @@ function Editor({ pane }: PaneProps) {
 function Preview({ pane }: PaneProps) {
   const url = pane.context.resource?.id ?? 'http://localhost:3000';
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-dashed border-border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+      <div className="shrink-0 break-all border-b border-dashed border-border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
         {url}
       </div>
       <EmptyState

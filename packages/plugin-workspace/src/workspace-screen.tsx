@@ -589,7 +589,9 @@ export default function WorkspaceScreen({
                 }
                 title={definitions[pane.kind]?.title ?? pane.name}
               >
-                <PaneBody store={store} pane={pane} definitions={definitions} />
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+                  <PaneBody store={store} pane={pane} definitions={definitions} />
+                </div>
               </PaneBoundary>
             </div>,
             hostOf(pane.id),
