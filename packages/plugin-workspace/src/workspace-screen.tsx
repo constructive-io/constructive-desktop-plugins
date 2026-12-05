@@ -206,13 +206,16 @@ export default function WorkspaceScreen({
   useEffect(() => {
     const listen = (event: globalThis.KeyboardEvent) => {
       const target = event.target as Node;
-      // A pane that handled the key itself (an editor's own undo) keeps it.
       if (event.defaultPrevented) return;
-      if (target === document.body || root.current?.contains(target))
+      if (target === document.body || root.current?.contains(target)) {
         keys.current(event);
+        // Bound Workspace commands win before an editor can consume them.
+        // Unbound keys and text-field undo still reach the focused control.
+        if (event.defaultPrevented) event.stopPropagation();
+      }
     };
-    document.addEventListener('keydown', listen);
-    return () => document.removeEventListener('keydown', listen);
+    document.addEventListener('keydown', listen, true);
+    return () => document.removeEventListener('keydown', listen, true);
   }, []);
 
   function startResize(
