@@ -12,6 +12,13 @@
   "engines": {
     "node": ">=22"
   },
+  "pnpm": {
+    "overrides": {
+      "@codemirror/language": "6.12.3",
+      "@codemirror/state": "6.6.0",
+      "@codemirror/view": "6.43.0"
+    }
+  },
   "publishConfig": {
     "access": "restricted"
   },
