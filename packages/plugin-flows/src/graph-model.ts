@@ -182,9 +182,20 @@ export function edgeKey(edge: Edge) {
 export function disconnect(graph: Graph, key: string): Graph {
   const removed = graph.edges.find((edge) => edgeKey(edge) === key);
   if (!removed) return graph;
+  // An input no definition declares (a template's placeholder) is known only
+  // by its wire, so the node keeps it as a prop with no value yet.
+  const { node: name, port } = removed.dst;
   return {
     ...graph,
     edges: graph.edges.filter((edge) => edge !== removed),
+    nodes: graph.nodes.map((node) =>
+      node.name !== name ||
+      node.nodes ||
+      boundaryField(node) ||
+      node.props?.some((prop) => prop.name === port)
+        ? node
+        : { ...node, props: [...(node.props ?? []), { name: port, type: 'json' }] },
+    ),
   };
 }
 
@@ -197,6 +208,13 @@ export function ports(
   const definition = graph.definitions?.find((def) => `${def.category}:${def.name}` === node.type);
   const declared = [...(fromCatalog ?? []), ...(definition?.[direction] ?? [])];
   const all = new Map(declared.map((port) => [port.name, port]));
+  if (direction === 'inputs' && !node.nodes && !boundaryField(node)) {
+    for (const prop of node.props ?? []) {
+      if (prop.value === undefined && !all.has(prop.name)) {
+        all.set(prop.name, { name: prop.name, type: 'json' });
+      }
+    }
+  }
   for (const edge of graph.edges) {
     const end = direction === 'inputs' ? edge.dst : edge.src;
     if (end.node === node.name && !all.has(end.port)) {
