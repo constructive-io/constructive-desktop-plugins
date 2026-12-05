@@ -66,9 +66,9 @@ export function pluginExtension(plugin: DesktopPlugin): WorkspaceExtension {
       </Boundary>
     );
   }
-  return {
-    ...paneExtension(plugin.id, { title, icon, Visual }),
-    workspaceVersion: (plugin as { workspaceVersion?: number })
-      .workspaceVersion,
-  };
+  return paneExtension(plugin.id, {
+    title,
+    icon,
+    Visual,
+  });
 }

@@ -521,3 +521,51 @@ test('a plugin built for an incompatible Workspace version is refused with the r
   const result = store.runLine('newer.go');
   assert.equal(result.ok, false);
 });
+
+test('a malformed Workspace version is refused with a reason and never throws', () => {
+  const circular: { self?: unknown } = {};
+  circular.self = circular;
+  const odd: [string, unknown, RegExp][] = [
+    ['bigint', 1n, /bigint names Workspace version 1n, which is not/],
+    ['circular', circular, /version an object, which is not/],
+    ['text', '1', /version "1", which is not/],
+    ['nan', NaN, /version NaN, which is not/],
+    ['half', 1.5, /version 1.5, which is not/],
+    ['nothing', null, /version null, which is not/],
+    ['symbol', Symbol('v'), /version a symbol, which is not/],
+    ['fn', () => 1, /version a function, which is not/],
+    ['list', [1], /version a list, which is not/],
+  ];
+  const throwing = {
+    id: 'throwing',
+    get workspaceVersion(): number {
+      throw new Error('no version for you');
+    },
+  };
+  const fine: WorkspaceExtension = {
+    id: 'fine',
+    workspaceVersion: WORKSPACE_VERSION,
+  };
+  const offers = [
+    ...odd.map(([id, workspaceVersion]) => ({ id, workspaceVersion })),
+    throwing,
+    null,
+    7,
+    { workspaceVersion: 2n },
+    fine,
+  ] as unknown as WorkspaceExtension[];
+  const { accepted, refused } = checkVersions(offers);
+  assert.deepEqual(accepted, [fine]);
+  assert.equal(refused.length, offers.length - 1);
+  odd.forEach(([id, , reason], index) => {
+    assert.equal(refused[index].id, id);
+    assert.match(refused[index].reason, reason);
+  });
+  const rest = refused.slice(odd.length).map(({ reason }) => reason);
+  assert.deepEqual(rest, [
+    'throwing names a Workspace version that cannot be read.',
+    'null was offered to Workspace, which is not a plugin.',
+    '7 was offered to Workspace, which is not a plugin.',
+    'A plugin with no id names Workspace version 2n, which is not a version number.',
+  ]);
+});
