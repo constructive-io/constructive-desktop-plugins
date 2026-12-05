@@ -65,7 +65,8 @@ export function Console({
     if (keyOf(event) === 'enter' && value.trim()) {
       run(value);
       setValue('');
-    } else if (event.key === 'Tab') {
+    } else if (event.key === 'Tab' && !event.shiftKey && value.trim()) {
+      // An empty line has nothing to complete, so Tab leaves the terminal.
       event.preventDefault();
       const state = store.getSnapshot();
       const view = { ...state.view, focus: pane.address };
