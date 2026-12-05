@@ -29,6 +29,7 @@ import type {
 } from '@constructive-desktop/plugin-sdk';
 import { keyOf, keysOf } from './keys.ts';
 import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
+import { PaneBoundary } from './pane-boundary.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
 import { PaneHost, pluginExtension } from './plugin-pane.tsx';
@@ -549,7 +550,20 @@ export default function WorkspaceScreen({
                 send({ name: 'pane.focus', args: { target: pane.address } })
               }
             >
-              <PaneBody store={store} pane={pane} definitions={definitions} />
+              <PaneBoundary
+                // Switching between a pane's visual and its text form clears a
+                // failure of the other one.
+                key={
+                  pane.context.renderer === 'terminal' &&
+                  pane.kind !== 'terminal' &&
+                  definitions[pane.kind]?.text
+                    ? 'text'
+                    : 'visual'
+                }
+                title={definitions[pane.kind]?.title ?? pane.name}
+              >
+                <PaneBody store={store} pane={pane} definitions={definitions} />
+              </PaneBoundary>
             </div>,
             hostOf(pane.id),
             pane.id
