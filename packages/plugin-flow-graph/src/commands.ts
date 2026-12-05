@@ -9,6 +9,7 @@ import {
   type Json,
   paramsOf,
   promoteParam,
+  portNameOf,
   propNameOf,
   propsOf,
   refOf,
@@ -324,6 +325,14 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         (n) => !graph.edges.some((e) => e.src.node === n.name)
       );
       const giver = givers[0] ?? (ends.length === 1 ? ends[0].name : null);
+      const clash = [
+        ...sources.map((source) => `input_${source}`),
+        ...(giver ? ['output_out'] : []),
+      ].find((made) => moved.has(made));
+      if (clash)
+        fail(
+          `The subnet would need a node "${clash}" of its own: rename the one there is first.`
+        );
       const left = Math.min(...inside.map((n) => place(n).x));
       const top = Math.min(...inside.map((n) => place(n).y));
       const right = Math.max(...inside.map((n) => place(n).x));
@@ -527,6 +536,15 @@ const SUBNET_COMMANDS: CommandSpec[] = [
       };
       if (range.minimum > range.maximum)
         fail('--min must not be more than --max.');
+      // The node inside still checks the value against its own range.
+      const { minimum, maximum } = def.schema ?? {};
+      if (
+        (typeof minimum === 'number' && range.minimum < minimum) ||
+        (typeof maximum === 'number' && range.maximum > maximum)
+      )
+        fail(
+          `${args.param} takes ${minimum ?? 'any'} to ${maximum ?? 'any'}: the range can be narrower, not wider.`
+        );
       const promoted = promoteParam(doc.graph, target.name, def, {
         name,
         label: args.label,
@@ -571,13 +589,38 @@ const SUBNET_COMMANDS: CommandSpec[] = [
       if (!boundary) return fail(`${args.param} is not a promoted parameter.`);
       const defs = derivePropDefinitions(subnet);
       const value = propsOf(subnet, defs)[propNameOf(boundary)];
-      const kept = refOf(value)
-        ? (defs.find((d) => d.name === propNameOf(boundary))?.default ?? null)
-        : value;
-      return change(state, {
-        ...doc.graph,
-        ...unpromoteParam(doc.graph, target.name, def, kept),
+      // Promoted again one level up, its value is held up there.
+      if (refOf(value))
+        fail(
+          `${subnet.name}.${propNameOf(boundary)} is promoted in turn: surface and demote it there first.`
+        );
+      const level = unpromoteParam(doc.graph, target.name, def, value);
+      const next = change(state, { ...doc.graph, ...level });
+      if (level.nodes.includes(boundary)) return next;
+      // The parameter is gone, and so is what the subnet was set to for it.
+      const drop = (within: Scope, [name, ...rest]: string[]): Scope => ({
+        edges: within.edges,
+        nodes: within.nodes.map((n) =>
+          n.name !== name
+            ? n
+            : rest.length
+              ? {
+                  ...n,
+                  ...drop({ nodes: n.nodes ?? [], edges: n.edges ?? [] }, rest),
+                }
+              : {
+                  ...n,
+                  props: n.props?.filter(
+                    (p) => p.name !== propNameOf(boundary)
+                  ),
+                }
+        ),
       });
+      return setAt(
+        next,
+        `/${ID}`,
+        folder(ID, drop(flowOf(next).root, names(doc.scope)))
+      );
     },
   },
 ];
@@ -758,7 +801,23 @@ export const graphCommands: CommandSpec[] = [
       const def = typeOf(target).props.find((prop) => prop.name === args.key);
       if (!def) fail(`A ${target.type} node has no parameter "${args.key}".`);
       const set = withProp(target, def, args.value);
-      const { graph } = flowOf(state);
+      const { graph, root, scope } = flowOf(state);
+      // The wires outside a subnet name its ports.
+      if (args.key === 'portName' && scope) {
+        const subnet = names(scope).pop();
+        const above = names(scope).slice(0, -1).join('/');
+        const outer = subnetAt(root, above) ?? root;
+        const was = portNameOf(target);
+        const wired = (outer.edges ?? []).some((e) =>
+          target.type === GRAPH_INPUT
+            ? e.dst.node === subnet && e.dst.port === was
+            : e.src.node === subnet
+        );
+        if (wired)
+          fail(
+            `${subnet} is wired by this port outside: disconnect it there before renaming it.`
+          );
+      }
       return change(state, {
         ...graph,
         nodes: graph.nodes.map((n) => (n === target ? set : n)),
@@ -809,7 +868,9 @@ export const graphCommands: CommandSpec[] = [
       const bound = withRef(
         target,
         def,
-        from ? `${pathOf(scope)}/${from}` : args.from
+        // Inside a subnet a neighbour is named from where the node stands,
+        // so the subnet can be moved, renamed or put in another.
+        from ? (scope ? `./${from}` : `${pathOf(scope)}/${from}`) : args.from
       );
       const next = {
         ...graph,

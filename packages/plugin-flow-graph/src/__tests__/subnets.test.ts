@@ -418,3 +418,107 @@ test('the subnet layout builds the showcase with one command', () => {
     ['rate', 'currency', 'decimals']
   );
 });
+
+test('a neighbour referred to inside a subnet stays referred to when the subnet is wrapped', () => {
+  const store = flow([
+    ...SUBNET,
+    'dive pricing',
+    'add-node number --name sign',
+    'param value 3',
+    'refer label.decimals sign',
+    'surface',
+  ]);
+  assert.deepEqual(
+    nodeAt(store.getSnapshot().graph, '/graph/pricing/label')?.props?.find(
+      (p) => p.name === 'decimals'
+    )?.value,
+    { ref: './sign' }
+  );
+  assert.equal(values(store).result, '$70.200');
+  store.runLine('subnet shop --nodes pricing');
+  assert.equal(values(store).result, '$70.200');
+});
+
+test('a subnet does not make a second node of a name it holds', () => {
+  const store = flow([
+    'add-node number --name price',
+    'add-node math --name input_price',
+    'connect price input_price.a',
+  ]);
+  assert.match(
+    refused(store, 'subnet s --nodes input_price') ?? '',
+    /would need a node "input_price"/
+  );
+});
+
+test('a promoted range can be narrower than the one inside, not wider', () => {
+  const store = flow([...SUBNET, 'dive pricing']);
+  assert.match(
+    refused(store, 'promote label.decimals --max 200') ?? '',
+    /narrower, not wider/
+  );
+  store.runLine('promote label.decimals --max 4');
+  store.runLine('surface');
+  assert.match(
+    refused(store, 'param decimals 5 --node pricing') ?? '',
+    /0 to 4/
+  );
+});
+
+test('demoting leaves nothing behind on the subnet, and nothing cut off', () => {
+  const store = flow([
+    ...PROMOTED,
+    'param rate 0.1 --node pricing',
+    'dive pricing',
+    'demote rate.value',
+  ]);
+  // What the subnet was set to went with the parameter.
+  assert.equal(
+    nodeAt(store.getSnapshot().graph, '/graph/pricing')?.props?.length ?? 0,
+    0
+  );
+  store.runLine('param value 0.3 --node rate');
+  store.runLine('promote rate.value --as rate');
+  store.runLine('surface');
+  // It reads what the node holds now, not what the subnet was set to.
+  assert.deepEqual(graphSelection(store.getSnapshot())?.params.at(-1), {
+    name: 'rate',
+    value: 0.3,
+    options: undefined,
+  });
+
+  // A parameter node that a wire starts at stays when its reader is demoted.
+  store.runLine('dive pricing');
+  store.runLine('add-node math --name extra');
+  store.runLine('connect prop_rate extra.a');
+  store.runLine('demote rate.value');
+  assert.equal(
+    nodeAt(store.getSnapshot().graph, '/graph/pricing/prop_rate')?.type,
+    'graphProp'
+  );
+});
+
+test('a parameter promoted twice is demoted from the top down', () => {
+  const store = flow([
+    'add-node number --name price',
+    'add-node math --name subtotal',
+    'connect price subtotal.a',
+    'subnet outer --nodes subtotal',
+    'dive outer',
+    'subnet inner --nodes subtotal',
+    'dive inner',
+    'promote subtotal.op',
+    'surface',
+    'promote inner.op',
+    'dive inner',
+  ]);
+  assert.match(refused(store, 'demote subtotal.op') ?? '', /promoted in turn/);
+});
+
+test('a port that is wired outside keeps its name', () => {
+  const store = flow([...SUBNET, 'dive pricing']);
+  assert.match(
+    refused(store, 'param portName net --node input_subtotal') ?? '',
+    /disconnect it there/
+  );
+});

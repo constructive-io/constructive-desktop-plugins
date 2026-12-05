@@ -168,7 +168,10 @@ export function unpromoteParam(
   const nodes = scope.nodes.map((n) =>
     n === target ? withProp(n, def, value) : n
   );
-  const used = nodes.some((n) => n.props?.some((p) => refOf(p.value) === ref));
+  // Another parameter may read it, or a wire may start at it.
+  const used =
+    nodes.some((n) => n.props?.some((p) => refOf(p.value) === ref)) ||
+    scope.edges.some((e) => e.src.node === ref.slice(2));
   return {
     edges: scope.edges,
     nodes: used ? nodes : nodes.filter((n) => n.name !== ref.slice(2)),
