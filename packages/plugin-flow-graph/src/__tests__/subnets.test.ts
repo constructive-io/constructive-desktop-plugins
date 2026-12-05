@@ -28,7 +28,13 @@ import {
   graphSelection,
   ID,
 } from '../commands.ts';
-import { nodeDefinitions, registerNodeType, typeId } from '../nodes.ts';
+import { kitchenSink } from '../../../plugin-flows/src/kitchen-sink.ts';
+import {
+  evaluate as valuesOf,
+  nodeDefinitions,
+  registerNodeType,
+  typeId,
+} from '../nodes.ts';
 
 // A node type a plugin adds, of its own category: one with a menu, which
 // none of FBP's has.
@@ -925,5 +931,41 @@ test('a wire is named by the port FBP gives the value on', async () => {
       outputPort: 'value',
     }),
     all.result
+  );
+});
+
+test('a flow of the Flows editor gives one answer in FBP and in Workspace', async () => {
+  // The price of the kitchen sink: its operands are typed on the nodes, not
+  // wired. 4 orders: (4 x 120 - 15) x 1.08.
+  const price = kitchenSink.nodes.find((node) => node.name === 'price')!;
+  const graph = {
+    name: 'priced',
+    context: 'js',
+    nodes: [
+      {
+        name: 'orders',
+        type: 'const:number',
+        props: [{ name: 'value', value: 4 }],
+      },
+      price,
+    ],
+    edges: [
+      {
+        src: { node: 'orders', port: 'value' },
+        dst: { node: 'price', port: 'count' },
+      },
+    ],
+  };
+  const definitions = nodeDefinitions();
+  assert.deepEqual(validateGraph(graph, { definitions }), []);
+  const here = valuesOf(graph).price as number;
+  assert.equal(here.toFixed(2), '502.20');
+  assert.equal(
+    await evaluate(graph, {
+      definitions,
+      outputNode: 'price',
+      outputPort: 'total',
+    }),
+    here
   );
 });
