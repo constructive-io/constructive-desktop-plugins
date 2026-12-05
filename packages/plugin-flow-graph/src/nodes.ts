@@ -361,7 +361,7 @@ export function evaluate(
                   : params.default
                 : node.type === GRAPH_OUTPUT
                   ? (inputs.value ?? null)
-                  : run(found!, inputs, params);
+                  : run(found!, key, inputs, params);
       if (typeof value === 'number' && !Number.isFinite(value))
         throw new Error(`${key} has no finite result.`);
       values.set(name, value);
@@ -386,10 +386,26 @@ export function evaluate(
   // A node gives the first output its definition names.
   const run = (
     type: NodeType,
+    key: string,
     inputs: Record<string, Json>,
     params: Record<string, Json>
   ): Json => {
-    const given = type.impl?.(inputs, params);
+    // An input takes the type its definition declares: text is not a number.
+    for (const port of type.inputs ?? []) {
+      const value = inputs[port.name];
+      if (port.type === 'number' && value != null && typeof value !== 'number')
+        throw new Error(
+          `${key} takes a number at ${port.name}, not ${JSON.stringify(value)}.`
+        );
+    }
+    let given;
+    try {
+      given = type.impl?.(inputs, params);
+    } catch (error) {
+      throw new Error(
+        `${key}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
     if (!given || given instanceof Promise)
       throw new Error(`${typeId(type)} gives no value at once.`);
     return (given[type.outputs?.[0]?.name ?? 'value'] ?? null) as Json;

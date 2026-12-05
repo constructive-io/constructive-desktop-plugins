@@ -350,3 +350,16 @@ test('a parameter can refer to a value kept outside the flow', () => {
   store.runLine('refer where.decimals /workspace.focus');
   assert.match(refused(store, 'run'), /decimals must be a number/);
 });
+
+test('text wired into a number input is refused, not joined', () => {
+  const store = flow([
+    'add-node const:number --name price',
+    'param value 2',
+    'add-node workspace:format --name label',
+    'connect price label',
+    'add-node math:add --name total',
+    'connect label total.a',
+    'connect price total.b',
+  ]);
+  assert.match(refused(store, 'run'), /total takes a number at a/);
+});
