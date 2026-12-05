@@ -201,6 +201,8 @@ export default function WorkspaceScreen({
       const target = event.target as Node;
       // A pane that handled the key itself (an editor's own undo) keeps it.
       if (event.defaultPrevented) return;
+      // A workspace the host has hidden (another tab is showing) takes no keys.
+      if (!root.current?.getClientRects().length) return;
       if (target === document.body || root.current?.contains(target))
         keys.current(event);
     };
