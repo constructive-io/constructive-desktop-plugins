@@ -10,11 +10,13 @@ import {
   PANE_KINDS,
 } from './commands.ts';
 import type { Selected, WorkspaceExtension } from './extension.ts';
+import { changedPaths, hashOf } from './hash.ts';
 import { ideCommands } from './ide-commands.ts';
 import { keyCommands } from './keys.ts';
 import { type Layout, layoutCommandFor, LAYOUTS } from './layouts.ts';
 import {
   emptyState,
+  nodeAt,
   restored,
   settled,
   WorkspaceError,
@@ -62,6 +64,10 @@ export type WorkspaceStore = {
   canRedo(): boolean;
   log(): readonly LogEntry[];
   selection(): Selected | null;
+  // The content hash of the workspace, or of the node at a path.
+  hash(path?: string): string;
+  // The paths of the nodes that changed since the last save or load.
+  changes(): string[];
   saved(): string[];
 };
 
@@ -163,6 +169,10 @@ export function createWorkspaceStore(
     listeners.forEach((listener) => listener());
   }
 
+  // The graph as it was last saved or loaded, to tell what changed since.
+  let kept = state.graph;
+  const changes = () => changedPaths(kept, state.graph);
+
   function effect(kind: string, command: Command): Result {
     const name = (command.args?.name as string) ?? 'default';
     if (kind === 'undo' || kind === 'redo') {
@@ -179,8 +189,20 @@ export function createWorkspaceStore(
       commit(previous);
       return { ok: true, state };
     }
+    if (kind === 'status') {
+      const paths = changes();
+      return {
+        ok: true,
+        state,
+        output: [
+          `Workspace ${hashOf(state.graph).slice(0, 12)}.`,
+          paths.length ? `Changed: ${paths.join(', ')}.` : 'Nothing changed.',
+        ].join(' '),
+      };
+    }
     if (kind === 'save') {
       persistence.save(name, JSON.stringify(state.graph));
+      kept = state.graph;
       return { ok: true, state, output: `Saved "${name}".` };
     }
     const json = persistence.load(name);
@@ -193,6 +215,7 @@ export function createWorkspaceStore(
     undo.push(state);
     redo = [];
     commit(restored(JSON.parse(json)));
+    kept = state.graph;
     return { ok: true, state, output: `Loaded "${name}".` };
   }
 
@@ -257,5 +280,8 @@ export function createWorkspaceStore(
       return null;
     },
     saved: () => persistence.list(),
+    hash: (path = '/') =>
+      hashOf(path === '/' ? state.graph : nodeAt(state.graph, path)),
+    changes,
   };
 }

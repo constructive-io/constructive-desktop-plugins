@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import { coreCommands, createRegistry } from '../commands.ts';
 import type { WorkspaceExtension } from '../extension.ts';
+import { changedPaths, hashOf } from '../hash.ts';
 import { LAYOUTS } from '../layouts.ts';
 import { keyOf, keysOf } from '../keys.ts';
 import { allPanes, emptyState, layoutOf, nodeAt, outline } from '../model.ts';
@@ -653,4 +654,117 @@ test('a pane added in another group shows that group, also after a load', () => 
   const { scope, focus } = store.getSnapshot().view;
   assert.equal(scope, '/g');
   assert.equal(focus.startsWith('/g/'), true);
+});
+
+test('a hash says what a graph holds, not how it is written down', () => {
+  const store = createWorkspaceStore();
+  for (const line of [
+    'insert right terminal --name a',
+    'insert right terminal --name b',
+    'split column terminal',
+  ])
+    assert.equal(store.runLine(line).ok, true, line);
+  const { graph } = store.getSnapshot();
+  const reversed = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(reversed)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.entries(value)
+              .reverse()
+              .map(([key, item]) => [key, reversed(item)])
+          )
+        : value;
+  // Keys, nodes and props in another order, and edges into different
+  // containers swapped: the same graph.
+  const rewritten = reversed(graph) as typeof graph;
+  rewritten.nodes = [...rewritten.nodes].reverse().map((node) => ({
+    ...node,
+    ...(node.props ? { props: [...node.props].reverse() } : {}),
+  }));
+  const into = (name: string) =>
+    graph.edges.filter((edge) => edge.dst.node === name);
+  const containers = [...new Set(graph.edges.map((edge) => edge.dst.node))];
+  assert.equal(containers.length > 1, true);
+  rewritten.edges = reversed(
+    [...containers].reverse().flatMap(into)
+  ) as typeof graph.edges;
+  assert.notEqual(JSON.stringify(rewritten), JSON.stringify(graph));
+  assert.equal(hashOf(rewritten), hashOf(graph));
+  assert.match(hashOf(graph), /^[0-9a-f]{64}$/);
+
+  // The order of a container's children is what is on screen, so it counts.
+  const most = containers.find((name) => into(name).length > 1);
+  const swapped = {
+    ...graph,
+    edges: [
+      ...graph.edges.filter((edge) => edge.dst.node !== most),
+      ...into(most).reverse(),
+    ],
+  };
+  assert.notEqual(hashOf(swapped), hashOf(graph));
+});
+
+test('a change moves the hash of its node and of the folders above it only', () => {
+  const persistence = memoryPersistence();
+  const store = createWorkspaceStore({ persistence });
+  for (const line of [
+    'insert right terminal --name a',
+    'insert right terminal --name b',
+    'group /b --name g',
+    'save start',
+  ])
+    assert.equal(store.runLine(line).ok, true, line);
+  assert.deepEqual(store.changes(), []);
+  const clean = store.runLine('status');
+  assert.match(clean.ok && clean.output, /Nothing changed/);
+  const before = {
+    root: store.hash(),
+    a: store.hash('/a'),
+    g: store.hash('/g'),
+    context: store.hash('/workspace'),
+  };
+
+  // Moving to another pane changes the context node and the root.
+  store.runLine('focus /a');
+  assert.deepEqual(store.changes(), ['/workspace']);
+  assert.notEqual(store.hash('/workspace'), before.context);
+  assert.notEqual(store.hash(), before.root);
+  assert.equal(store.hash('/a'), before.a);
+  assert.equal(store.hash('/g'), before.g);
+
+  // Moving back gives the hashes it had: nothing changed.
+  store.runLine('focus /g');
+  assert.equal(store.hash(), before.root);
+  assert.deepEqual(store.changes(), []);
+
+  // A change inside a group is listed with the group above it.
+  store.runLine('split row terminal --name c', { focus: '/g/b' });
+  const paths = store.changes();
+  assert.equal(paths.includes('/g'), true);
+  assert.equal(paths.includes('/g/c'), true);
+  assert.equal(paths.includes('/a'), false);
+  assert.notEqual(store.hash('/g'), before.g);
+  assert.equal(store.hash('/a'), before.a);
+  const status = store.runLine('status');
+  assert.match(status.ok && status.output, /Changed: .*\/g\/c/);
+
+  // Saving, and loading, is where the next comparison starts.
+  store.runLine('save next');
+  assert.deepEqual(store.changes(), []);
+
+  // What the graph itself holds, its key bindings, is a change at the top.
+  assert.equal(store.runLine('bind mod+j focus').ok, true);
+  assert.deepEqual(store.changes(), ['/']);
+  store.runLine('save next');
+  store.runLine('load start');
+  assert.deepEqual(store.changes(), []);
+  assert.equal(store.hash('/g'), before.g);
+  assert.equal(
+    changedPaths(
+      JSON.parse(persistence.load('start')),
+      JSON.parse(persistence.load('next'))
+    ).includes('/g/c'),
+    true
+  );
 });

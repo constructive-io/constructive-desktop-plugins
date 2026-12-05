@@ -55,7 +55,7 @@ export type CommandSpec = {
   positional?: string[];
   mutates: boolean;
   // Handled by the store, not by `run`: history and persistence.
-  effect?: 'undo' | 'redo' | 'save' | 'load';
+  effect?: 'undo' | 'redo' | 'save' | 'load' | 'status';
   paneKinds?: string[];
   run?(
     state: WorkspaceState,
@@ -469,6 +469,14 @@ export function coreCommandsFor(kinds: string[]): CommandSpec[] {
       mutates: false,
       effect: 'save',
       args: { properties: { name: { type: 'string' } } },
+    },
+    {
+      name: 'workspace.status',
+      aliases: ['status'],
+      summary: 'Show what changed since the workspace was saved or loaded.',
+      mutates: false,
+      effect: 'status',
+      args: { properties: {} },
     },
     {
       name: 'workspace.load',
