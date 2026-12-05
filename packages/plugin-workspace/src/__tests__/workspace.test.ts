@@ -752,6 +752,11 @@ test('a change moves the hash of its node and of the folders above it only', () 
   // Saving, and loading, is where the next comparison starts.
   store.runLine('save next');
   assert.deepEqual(store.changes(), []);
+
+  // What the graph itself holds, its key bindings, is a change at the top.
+  assert.equal(store.runLine('bind mod+j focus').ok, true);
+  assert.deepEqual(store.changes(), ['/']);
+  store.runLine('save next');
   store.runLine('load start');
   assert.deepEqual(store.changes(), []);
   assert.equal(store.hash('/g'), before.g);

@@ -63,7 +63,8 @@ export function hashOf(tree: Tree): string {
 }
 
 // The paths of the nodes that differ between two graphs, a folder before
-// what is inside it. A node only one of them has is listed, its insides not.
+// what is inside it, and `/` when the graph's own values differ. A node only
+// one of them has is listed, its insides not.
 export function changedPaths(before: Graph, after: Graph): string[] {
   const walk = (a: Tree, b: Tree, path: string): string[] => {
     const old = new Map((a.nodes ?? []).map((node) => [node.name, node]));
@@ -76,5 +77,11 @@ export function changedPaths(before: Graph, after: Graph): string[] {
       return hashOf(x) === hashOf(y) ? [] : [at, ...walk(x, y, at)];
     });
   };
-  return hashOf(before) === hashOf(after) ? [] : walk(before, after, '');
+  if (hashOf(before) === hashOf(after)) return [];
+  // What the graph itself holds, such as its key bindings, is at `/`.
+  const own = (graph: Graph) => hashOf({ ...graph, nodes: [] });
+  return [
+    ...(own(before) === own(after) ? [] : ['/']),
+    ...walk(before, after, ''),
+  ];
 }
