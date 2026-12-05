@@ -2,15 +2,17 @@ import {
   type CommandSpec,
   docOf,
   type Json,
+  paramsOf,
   type Layout,
   type Selected,
   setDoc,
+  withProp,
   WorkspaceError,
   type WorkspaceState,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Graph, Node } from '@fbp/types';
 
-import { evaluate, NODE_TYPES, paramsOf, sourceOf } from './nodes.ts';
+import { evaluate, NODE_TYPES, sourceOf } from './nodes.ts';
 
 export const ID = 'graph';
 export const CANVAS = 'graph.canvas';
@@ -122,12 +124,10 @@ export const graphCommands: CommandSpec[] = [
         -86,
         ...graph.nodes.map((n) => Number(n.meta?.y ?? 0))
       );
+      // A new node stores no properties: each one is its default until set.
       const added: Node = {
         name,
         type: args.type,
-        props: Object.entries(NODE_TYPES[args.type].params).map(
-          ([key, param]) => ({ name: key, type: 'json', value: param.value })
-        ),
         meta: {
           x: args.x ?? 24,
           y: args.y ?? below + 110,
@@ -248,34 +248,15 @@ export const graphCommands: CommandSpec[] = [
     },
     run: (state, args) => {
       const target = nodeOf(state, args.node);
-      const param = NODE_TYPES[target.type].params[args.key];
-      if (!param) fail(`A ${target.type} node has no parameter "${args.key}".`);
-      // A typed line gives text; a number parameter reads it as a number.
-      const value =
-        typeof param.value === 'number' ? Number(args.value) : args.value;
-      if (typeof param.value === 'number' && !Number.isFinite(value))
-        fail(`${args.key} must be a number.`);
-      const [low, high] = param.range ?? [];
-      if (
-        param.range &&
-        !(Number.isInteger(value) && value >= low && value <= high)
-      )
-        fail(`${args.key} must be a whole number from ${low} to ${high}.`);
-      if (param.options && !param.options.includes(value))
-        fail(`${args.key} must be one of ${param.options.join(', ')}.`);
+      const def = NODE_TYPES[target.type].props.find(
+        (prop) => prop.name === args.key
+      );
+      if (!def) fail(`A ${target.type} node has no parameter "${args.key}".`);
+      const set = withProp(target, def, args.value);
       const { graph } = flowOf(state);
       return change(state, {
         ...graph,
-        nodes: graph.nodes.map((n) =>
-          n !== target
-            ? n
-            : {
-                ...n,
-                props: n.props.map((p) =>
-                  p.name === args.key ? { ...p, value } : p
-                ),
-              }
-        ),
+        nodes: graph.nodes.map((n) => (n === target ? set : n)),
       });
     },
   },
@@ -348,15 +329,10 @@ export function graphSelection(state: WorkspaceState): Selected | null {
   const selected = doc.graph.nodes.find((n) => n.name === doc.selected);
   if (!selected) return null;
   const type = NODE_TYPES[selected.type];
-  const params = paramsOf(selected);
   return {
     title: selected.name,
     type: selected.type,
-    params: Object.entries(type.params).map(([name, param]) => ({
-      name,
-      value: params[name],
-      options: param.options,
-    })),
+    params: paramsOf(selected, type.props),
     inputs: type.inputs.map((name) => ({
       name,
       from: sourceOf(doc.graph, selected.name, name),

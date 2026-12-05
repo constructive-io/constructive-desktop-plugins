@@ -2,6 +2,7 @@ import {
   ArrowUp,
   Boxes,
   Columns2,
+  Command as CommandIcon,
   Eye,
   Redo2,
   Rows2,
@@ -29,11 +30,12 @@ import type {
 } from '@constructive-desktop/plugin-sdk';
 import { keyOf, keysOf } from './keys.ts';
 import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
+import { CommandPalette } from './palette.tsx';
 import { PaneBoundary } from './pane-boundary.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
 import { PaneHost, pluginExtension } from './plugin-pane.tsx';
-import { workspaceOffers } from './registry.ts';
+import { type WorkspaceOffer, workspaceOffers } from './registry.ts';
 import { checkVersions } from './version.ts';
 import { browserPersistence } from './browser-persistence.ts';
 import {
@@ -95,16 +97,21 @@ export default function WorkspaceScreen({
 }) {
   const shell = presentation === 'window' ? host?.shell : undefined;
   const controls = !shell || shell.controls;
-  const [{ accepted: extensions, refused }] = useState(() => {
+  const [{ extensions, refused }] = useState(() => {
+    // Check versions before reading any other plugin properties.
+    const { accepted, refused } = checkVersions<WorkspaceOffer>([
+      ...workspaceOffers(),
+      ...(given ?? []),
+    ]);
     const byId = new Map<string, WorkspaceExtension>();
-    const offered = workspaceOffers().map((offer) =>
-      'Screen' in offer
-        ? pluginExtension(offer as DesktopPlugin)
-        : (offer as WorkspaceExtension)
-    );
-    for (const extension of [...offered, ...(given ?? [])])
-      byId.set(extension.id, extension);
-    return checkVersions([...byId.values()]);
+    for (const offer of accepted)
+      byId.set(
+        offer.id,
+        'Screen' in offer
+          ? pluginExtension(offer as DesktopPlugin)
+          : (offer as WorkspaceExtension)
+      );
+    return { extensions: [...byId.values()], refused };
   });
   const [store] = useState<WorkspaceStore>(() => {
     const created = createWorkspaceStore({
@@ -127,6 +134,7 @@ export default function WorkspaceScreen({
   );
   const [line, setLine] = useState('');
   const [saveName, setSaveName] = useState('my-workspace');
+  const [palette, setPalette] = useState(false);
   const bar = useRef<HTMLInputElement>(null);
 
   // One DOM host per pane, kept for as long as the pane exists. The layout
@@ -154,11 +162,11 @@ export default function WorkspaceScreen({
     return result;
   }
 
-  function runLine(text: string) {
-    const result = store.runLine(text, { source: 'bar' });
+  function runLine(text: string, source = 'bar') {
+    const result = store.runLine(text, { source });
     const last = store.log().at(-1);
     setStatus({
-      command: result.ok || last?.source === 'bar' ? last?.command : undefined,
+      command: result.ok || last?.source === source ? last?.command : undefined,
       result,
     });
   }
@@ -185,6 +193,10 @@ export default function WorkspaceScreen({
       event.preventDefault();
       const result = store.runLine(line, { source: 'key' });
       setStatus({ command: store.log().at(-1)?.command, result });
+    } else if (key === 'mod+k') {
+      // Unless the workspace bound the key to something else, above.
+      event.preventDefault();
+      setPalette((open) => !open);
     } else if (key === ':' && !typing) {
       event.preventDefault();
       bar.current?.focus();
@@ -201,6 +213,8 @@ export default function WorkspaceScreen({
       const target = event.target as Node;
       // A pane that handled the key itself (an editor's own undo) keeps it.
       if (event.defaultPrevented) return;
+      // A workspace the host has hidden (another tab is showing) takes no keys.
+      if (!root.current?.getClientRects().length) return;
       if (target === document.body || root.current?.contains(target))
         keys.current(event);
     };
@@ -449,7 +463,7 @@ export default function WorkspaceScreen({
   return (
     <PaneHost value={host ?? null}>
       <div
-        className="flex h-full min-h-0 w-full flex-col bg-background text-foreground outline-none"
+        className="relative flex h-full min-h-0 w-full flex-col bg-background text-foreground outline-none"
         ref={root}
         tabIndex={0}
       >
@@ -458,8 +472,8 @@ export default function WorkspaceScreen({
             role="alert"
             className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-destructive"
           >
-            {refused.map(({ id, reason }) => (
-              <li key={id}>Not loaded: {reason}</li>
+            {refused.map(({ reason }, index) => (
+              <li key={index}>Not loaded: {reason}</li>
             ))}
           </ul>
         )}
@@ -500,6 +514,14 @@ export default function WorkspaceScreen({
               </button>
             ))}
             <span className="flex-1" />
+            <button
+              type="button"
+              className={BUTTON}
+              title="Search every command (Ctrl+K)"
+              onClick={() => setPalette(true)}
+            >
+              <CommandIcon className="size-3.5" /> Commands
+            </button>
             <button
               type="button"
               className={BUTTON}
@@ -631,6 +653,27 @@ export default function WorkspaceScreen({
               </pre>
             )}
           </div>
+        )}
+
+        {palette && (
+          <CommandPalette
+            registry={store.registry}
+            keys={keysOf(state.graph)}
+            onClose={() => {
+              setPalette(false);
+              root.current?.focus();
+            }}
+            onChoose={(item) => {
+              setPalette(false);
+              if (item.needsArgs) {
+                setLine(`${item.line} `);
+                bar.current?.focus();
+              } else {
+                runLine(item.line, 'palette');
+                root.current?.focus();
+              }
+            }}
+          />
         )}
 
         {panes.map((pane) =>

@@ -9,6 +9,7 @@ import { LAYOUTS } from '../layouts.ts';
 import { keyOf, keysOf } from '../keys.ts';
 import { allPanes, emptyState, layoutOf, outline } from '../model.ts';
 import { complete, help, parseLine } from '../parse.ts';
+import { checkProp, paramsOf, propsOf, withProp } from '../props.ts';
 import {
   createRegistryWithPlugins,
   createWorkspaceStore,
@@ -520,4 +521,82 @@ test('a plugin built for an incompatible Workspace version is refused with the r
   const store = createWorkspaceStore({ extensions: accepted });
   const result = store.runLine('newer.go');
   assert.equal(result.ok, false);
+});
+
+test('a malformed Workspace version is refused with a reason and never throws', () => {
+  const circular: { self?: unknown } = {};
+  circular.self = circular;
+  const odd: [string, unknown, RegExp][] = [
+    ['bigint', 1n, /bigint names Workspace version 1n, which is not/],
+    ['circular', circular, /version an object, which is not/],
+    ['text', '1', /version "1", which is not/],
+    ['nan', NaN, /version NaN, which is not/],
+    ['half', 1.5, /version 1.5, which is not/],
+    ['nothing', null, /version null, which is not/],
+    ['symbol', Symbol('v'), /version a symbol, which is not/],
+    ['fn', () => 1, /version a function, which is not/],
+    ['list', [1], /version a list, which is not/],
+  ];
+  const throwing = {
+    id: 'throwing',
+    get workspaceVersion(): number {
+      throw new Error('no version for you');
+    },
+  };
+  const revoked = Proxy.revocable({}, {});
+  revoked.revoke();
+  const fine: WorkspaceExtension = {
+    id: 'fine',
+    workspaceVersion: WORKSPACE_VERSION,
+  };
+  const offers = [
+    ...odd.map(([id, workspaceVersion]) => ({ id, workspaceVersion })),
+    throwing,
+    { id: 'revoked', workspaceVersion: revoked.proxy },
+    revoked.proxy,
+    null,
+    7,
+    { workspaceVersion: 2n },
+    fine,
+  ] as unknown as WorkspaceExtension[];
+  const { accepted, refused } = checkVersions(offers);
+  assert.deepEqual(accepted, [fine]);
+  assert.equal(refused.length, offers.length - 1);
+  odd.forEach(([id, , reason], index) => {
+    assert.equal(refused[index].id, id);
+    assert.match(refused[index].reason, reason);
+  });
+  const rest = refused.slice(odd.length).map(({ reason }) => reason);
+  assert.deepEqual(rest, [
+    'throwing names a Workspace version that cannot be read.',
+    'revoked names a Workspace version that cannot be read.',
+    'A plugin with no id names a Workspace version that cannot be read.',
+    'null was offered to Workspace, which is not a plugin.',
+    '7 was offered to Workspace, which is not a plugin.',
+    'A plugin with no id names Workspace version 2n, which is not a version number.',
+  ]);
+});
+
+test('a property is checked against its definition and a default is not stored', () => {
+  const size = {
+    name: 'size',
+    type: 'integer',
+    default: 2,
+    schema: { minimum: 0, maximum: 9 },
+  };
+  const mode = { name: 'mode', type: 'string', options: ['a', 'b'] };
+  const node = { name: 'n', type: 't' };
+  const set = withProp(node, size, '7');
+  assert.deepEqual(set.props, [{ name: 'size', type: 'integer', value: 7 }]);
+  assert.deepEqual(withProp(set, size, 2).props, []);
+  assert.deepEqual(propsOf(node, [size, mode]), { size: 2, mode: null });
+  assert.deepEqual(paramsOf(set, [size, mode]), [
+    { name: 'size', value: 7, options: undefined },
+    { name: 'mode', value: null, options: ['a', 'b'] },
+  ]);
+  assert.throws(() => checkProp(size, 10), /whole number from 0 to 9/);
+  assert.throws(() => checkProp(size, ''), /a number/);
+  assert.throws(() => checkProp(mode, 'c'), /one of a, b/);
+  assert.throws(() => checkProp(mode, [4]), /text/);
+  assert.equal(checkProp({ name: 'label', type: 'string' }, 4), '4');
 });
