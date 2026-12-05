@@ -142,7 +142,7 @@ function SliderField({ props }: BlockProps) {
           <Input
             key={shown}
             size="sm"
-            className="w-full px-1.5 font-mono"
+            className="w-full font-mono [&_input]:px-1.5"
             type="number"
             aria-label={`${field.label ?? field.name} value`}
             min={min}
