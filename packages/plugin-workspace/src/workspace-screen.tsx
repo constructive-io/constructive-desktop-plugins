@@ -35,26 +35,13 @@ import { complete } from './parse.ts';
 import { PaneHost, pluginExtension } from './plugin-pane.tsx';
 import { workspaceOffers } from './registry.ts';
 import { checkVersions } from './version.ts';
+import { browserPersistence } from './browser-persistence.ts';
 import {
   createWorkspaceStore,
   type Result,
   type WorkspacePersistence,
   type WorkspaceStore,
 } from './store.ts';
-
-// Saved workspaces are kept per project, so two projects can use one name.
-function browserPersistence(projectId?: string): WorkspacePersistence {
-  const PREFIX = `workspace-panes:${projectId ? `${projectId}:` : ''}`;
-  return {
-    save: (name, json) => localStorage.setItem(PREFIX + name, json),
-    load: (name) => localStorage.getItem(PREFIX + name),
-    list: () =>
-      Object.keys(localStorage)
-        .filter((key) => key.startsWith(PREFIX))
-        .map((key) => key.slice(PREFIX.length))
-        .sort(),
-  };
-}
 
 const BUTTON =
   'inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-40';
@@ -117,7 +104,8 @@ export default function WorkspaceScreen({
   });
   const [store] = useState<WorkspaceStore>(() => {
     const created = createWorkspaceStore({
-      persistence: persistence ?? browserPersistence(host?.project?.id),
+      persistence:
+        persistence ?? browserPersistence(host?.project?.id, presentation),
       extensions,
     });
     created.runLine(`layout ${initialLayout}`);
@@ -443,7 +431,7 @@ export default function WorkspaceScreen({
             <X className="size-3.5" />
           </button>
         </header>
-          <Slot host={hostOf(node.id)} onActivate={focusIt} />
+        <Slot host={hostOf(node.id)} onActivate={focusIt} />
       </section>
     );
   }
