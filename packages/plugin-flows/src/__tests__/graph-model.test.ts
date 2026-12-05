@@ -40,6 +40,12 @@ test('a moved node and reconnected wire round-trip without losing graph metadata
       (port) => port.name === 'message',
     ),
   );
+  // The input is of the type its value was saved with.
+  const saved = setNodeProperty(edited, 'template', { name: 'other', type: 'string' }, 'Hi');
+  assert.deepEqual(
+    ports(saved, saved.nodes[1], 'inputs', []).find((port) => port.name === 'other'),
+    { name: 'other', type: 'string' },
+  );
   const reloaded = readGraph(JSON.parse(JSON.stringify(connect(edited, src, dst))));
   assert.deepEqual(reloaded?.nodes[0].meta, {
     description: 'Welcome',

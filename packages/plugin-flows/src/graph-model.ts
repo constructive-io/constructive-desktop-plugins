@@ -220,7 +220,7 @@ export function ports(
         !all.has(prop.name) &&
         !settings.some((setting) => setting.name === prop.name)
       ) {
-        all.set(prop.name, { name: prop.name, type: 'json' });
+        all.set(prop.name, { name: prop.name, type: prop.type ?? 'json' });
       }
     }
   }
