@@ -540,8 +540,15 @@ export default function WorkspaceScreen({
               }
             >
               <PaneBoundary
-                // Switching the renderer clears a failure of the other one.
-                key={pane.context.renderer ?? 'visual'}
+                // Switching between a pane's visual and its text form clears a
+                // failure of the other one.
+                key={
+                  pane.context.renderer === 'terminal' &&
+                  pane.kind !== 'terminal' &&
+                  definitions[pane.kind]?.text
+                    ? 'text'
+                    : 'visual'
+                }
                 title={definitions[pane.kind]?.title ?? pane.name}
               >
                 <PaneBody store={store} pane={pane} definitions={definitions} />
