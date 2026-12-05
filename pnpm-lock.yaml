@@ -94,8 +94,8 @@ importers:
         specifier: workspace:*
         version: link:../plugin-workspace
       '@fbp/evaluator':
-        specifier: 1.5.0
-        version: 1.5.0
+        specifier: 1.8.0
+        version: 1.8.0
       lucide-react:
         specifier: ^1.16.0
         version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
@@ -292,8 +292,8 @@ importers:
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
       '@fbp/evaluator':
-        specifier: 1.5.0
-        version: 1.5.0
+        specifier: 1.8.0
+        version: 1.8.0
       '@tailwindcss/vite':
         specifier: ^4.1.0
         version: 4.3.5(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
@@ -902,6 +902,9 @@ packages:
   '@fbp/evaluator@1.5.0':
     resolution: {integrity: sha512-LL1KaNeJyfhPyfU2n7Kw0yaMro9k7pCQHDfnsmwhrmuX+/8dxAUTs3TBZeeviqKrNo7regTCIVoEmZ7IVu2ZqA==}
 
+  '@fbp/evaluator@1.8.0':
+    resolution: {integrity: sha512-0oOnYUDEXjm29qVVRYi07xRNvtrMha/sdBYg7V5hSvr5NalHBe4LHw91xemdeNmQyNmr9DaR4XJqcMEf4D15Rg==}
+
   '@fbp/examples@0.4.0':
     resolution: {integrity: sha512-NEaAWSouw2WSvXiYACcP0yFj/tpFcfKk5d8UVrWtY923KEOdNyEmylcvqwyW4TZawBSF7zAWYTiAxTIXwsrmCw==}
 
@@ -910,6 +913,9 @@ packages:
 
   '@fbp/types@1.4.0':
     resolution: {integrity: sha512-GcI+ku2gpHePaTt1yjj5aNhxE/Bp823UEh3onabZXol5GSzzAVrglKgUvfbHJNwKER6DyNkHdRXWUtHF8nPGwg==}
+
+  '@fbp/types@1.5.0':
+    resolution: {integrity: sha512-kQpxOYCQGZUiJHBR3KUooWaL7Z73EshV59ITE7zhXVl+P1tvxFeiNaDWhs2QUEQNzRE1hkz5IpO5scVOdWhBbg==}
 
   '@floating-ui/core@1.8.0':
     resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
@@ -5975,6 +5981,11 @@ snapshots:
     dependencies:
       '@fbp/types': 1.4.0
 
+  '@fbp/evaluator@1.8.0':
+    dependencies:
+      '@fbp/spec': 1.5.0
+      '@fbp/types': 1.5.0
+
   '@fbp/examples@0.4.0':
     dependencies:
       '@fbp/types': 1.4.0
@@ -5984,6 +5995,10 @@ snapshots:
       schema-typescript: 0.14.6
 
   '@fbp/types@1.4.0':
+    dependencies:
+      schema-typescript: 0.14.6
+
+  '@fbp/types@1.5.0':
     dependencies:
       schema-typescript: 0.14.6
 

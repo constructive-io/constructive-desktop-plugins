@@ -10,7 +10,7 @@ import {
 import { Workflow } from 'lucide-react';
 
 import { flowOf } from './commands.ts';
-import { BOUNDARY, definitionOf, NODE_TYPES, refsIn, typeOf } from './nodes.ts';
+import { addable, BOUNDARY, definitionOf, refsIn, typeOf } from './nodes.ts';
 
 const WIDTH = 140;
 const HEAD = 32;
@@ -25,12 +25,7 @@ const inputY = (index: number) => HEAD + ROW * index + ROW / 2;
 export function Canvas({ store, pane }: PaneProps) {
   const { graph, selected, values, scope, types } = flowOf(store.getSnapshot());
   const path = scope.split('/').filter(Boolean);
-  // The boundary of a subnet is added inside one.
-  const kinds = [
-    ...Object.keys(NODE_TYPES),
-    'subnet',
-    ...types.map((type) => type.name),
-  ].filter((type) => Boolean(scope) || !BOUNDARY.includes(type));
+  const kinds = addable(types, scope);
   const picked = graph.nodes.find((n) => n.name === selected);
   const run = (line: string) =>
     store.runLine(line, { focus: pane.address, source: 'canvas' });
@@ -73,16 +68,11 @@ export function Canvas({ store, pane }: PaneProps) {
     <div className="flex min-h-0 flex-1 flex-col text-xs">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-dashed border-border bg-card px-3 py-2">
         <span className="mr-1 text-muted-foreground">Add node</span>
-        {kinds.map((type) => (
+        {kinds.map(({ value: type, detail }) => (
           <button
             key={type}
             type="button"
-            title={
-              NODE_TYPES[type]?.summary ??
-              (type === 'subnet'
-                ? 'An empty subnet.'
-                : `A ${type}: a subnet made into a type.`)
-            }
+            title={detail}
             className={BUTTON}
             onClick={() => run(`add-node ${type}`)}
           >

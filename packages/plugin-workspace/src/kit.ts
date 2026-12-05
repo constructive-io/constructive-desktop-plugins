@@ -84,3 +84,5 @@ export {
   type Refusal,
   WORKSPACE_VERSION,
 } from './version.ts';
+export { type PaletteItem, paletteItems, searchPalette } from './palette.ts';
+export { keysOf } from './keys.ts';

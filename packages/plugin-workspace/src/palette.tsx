@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { CommandRegistry } from './commands.ts';
 import { keyOf, type KeyMap } from './keys.ts';
+import type { WorkspaceState } from './model.ts';
 import {
   formatKey,
   type PaletteItem,
@@ -13,11 +14,13 @@ import {
 export function CommandPalette({
   registry,
   keys,
+  state,
   onChoose,
   onClose,
 }: {
   registry: CommandRegistry;
   keys: KeyMap;
+  state: WorkspaceState;
   onChoose(item: PaletteItem): void;
   onClose(): void;
 }) {
@@ -26,7 +29,7 @@ export function CommandPalette({
   const list = useRef<HTMLUListElement>(null);
   const mac =
     typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
-  const items = searchPalette(paletteItems(registry, keys), query);
+  const items = searchPalette(paletteItems(registry, keys, state), query);
   const index = Math.min(at, items.length - 1);
   useEffect(() => {
     list.current?.children[index]?.scrollIntoView({ block: 'nearest' });

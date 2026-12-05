@@ -20,7 +20,11 @@ function palette(lines: string[] = []) {
   for (const line of ['layout ide', ...lines])
     assert.equal(store.runLine(line).ok, true, line);
   const items = () =>
-    paletteItems(store.registry, keysOf(store.getSnapshot().graph));
+    paletteItems(
+      store.registry,
+      keysOf(store.getSnapshot().graph),
+      store.getSnapshot()
+    );
   return { store, items };
 }
 

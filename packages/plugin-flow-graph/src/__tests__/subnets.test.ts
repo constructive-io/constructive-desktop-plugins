@@ -3,11 +3,16 @@ import {
   memoryPersistence,
   nodeAt,
   type PaneDefinition,
+  type Json,
+  keysOf,
+  paletteItems,
   paramsLayout,
   refOf,
+  searchPalette,
   type WorkspaceExtension,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Node } from '@fbp/types';
+import { evaluate, validateGraph } from '@fbp/evaluator';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -19,6 +24,7 @@ import {
   graphSelection,
   ID,
 } from '../commands.ts';
+import { NODE_TYPES, nodeDefinitions, registerNodeType } from '../nodes.ts';
 
 // A showcase of subnets. Every test starts from the same order:
 //   subtotal = price 19.5 x quantity 3 = 58.5
@@ -748,4 +754,139 @@ test('a type is saved, loaded, undone and hashed with the workspace', () => {
     'asset:pricing'
   );
   assert.equal(values(again).result, '$70.20');
+});
+
+test('the palette finds every type there is to add, and FBP runs the flow', async () => {
+  // A type a plugin brings, beside the ones here and the one made of a subnet.
+  const remove = registerNodeType('double', {
+    summary: 'Twice a number.',
+    inputs: ['in'],
+    props: [],
+    run: (inputs) => Number(inputs.in ?? 0) * 2,
+  });
+  try {
+    const store = flow(DEFINED);
+    const found = (query: string) => {
+      const state = store.getSnapshot();
+      const rows = paletteItems(store.registry, keysOf(state.graph), state);
+      return searchPalette(rows, query)[0];
+    };
+    assert.equal(found('math').line, 'add-node math');
+    // A row is something that can be done here: nothing is promoted at the top.
+    assert.equal(found('promote').line, 'promote');
+
+    assert.equal(found('double').summary, 'Twice a number.');
+    assert.equal(found('pricing').line, 'add-node pricing');
+    assert.equal(found('pricing').needsArgs, false);
+    // What a row says is the line that is run.
+    for (const line of [
+      found('pricing').line,
+      'connect subtotal pricing1.subtotal',
+      'param rate 0.1 --node pricing1',
+      found('double').line,
+      'connect subtotal double1.in',
+    ])
+      assert.equal(store.runLine(line).ok, true, line);
+    const all = values(store);
+    assert.equal(all.pricing1, '$64.35');
+    assert.equal(all.double1, 117);
+
+    const { root, types } = flowOf(store.getSnapshot());
+    const definitions = nodeDefinitions(types);
+    assert.deepEqual(
+      definitions.find((d) => d.name === 'pricing')?.props?.map((p) => p.name),
+      ['rate', 'currency', 'decimals']
+    );
+    assert.deepEqual(validateGraph(root, { definitions }), []);
+    // The evaluator of FBP runs the same flow from the same definitions, each
+    // registered type computing as it does here, and gets what Workspace got.
+    const runnable = definitions.map((definition) =>
+      definition.graph
+        ? definition
+        : {
+            ...definition,
+            impl: (
+              inputs: Record<string, Json>,
+              props: Record<string, Json>
+            ) => ({
+              out: NODE_TYPES[definition.name].run(inputs, props),
+            }),
+          }
+    );
+    const graph = { ...root, definitions: definitions.filter((d) => d.graph) };
+    for (const outputNode of ['pricing', 'pricing1', 'double1'])
+      assert.equal(
+        await evaluate(graph, {
+          definitions: runnable,
+          outputNode,
+          outputPort: 'out',
+        }),
+        all[outputNode],
+        outputNode
+      );
+    remove();
+    assert.match(refused(store, 'add-node double') ?? '', /no node type/);
+  } finally {
+    remove();
+  }
+});
+
+test('a wire is named by the port FBP gives the value on', async () => {
+  // The output of the subnet is renamed, and a node inside reads the node on
+  // its boundary: FBP names those ports `net` and `value`.
+  const store = flow([
+    ...SUBNET,
+    'disconnect result.in',
+    'dive pricing',
+    'param portName net --node output_out',
+    'add-node format --name copy',
+    'connect output_out copy.in',
+    'surface',
+    'connect pricing result.in',
+    'define pricing',
+    // Wrapped again with nothing reading it: the wire inside is from `net`.
+    'disconnect result.in',
+    'subnet shop --nodes pricing',
+    'connect shop result.in',
+  ]);
+  const all = values(store);
+  assert.equal(all.result, '$70.20');
+  const { root, types } = flowOf(store.getSnapshot());
+  assert.deepEqual(
+    root.edges?.find((edge) => edge.dst.node === 'result')?.src,
+    { node: 'shop', port: 'out' }
+  );
+  assert.deepEqual(
+    root.nodes
+      .find((node) => node.name === 'shop')
+      ?.edges?.find((edge) => edge.dst.node === 'output_out')?.src,
+    { node: 'pricing', port: 'net' }
+  );
+  assert.deepEqual(
+    types[0].edges?.find((edge) => edge.dst.node === 'copy')?.src,
+    { node: 'output_out', port: 'value' }
+  );
+  const definitions = nodeDefinitions(types);
+  assert.deepEqual(validateGraph(root, { definitions }), []);
+  assert.equal(
+    await evaluate(
+      { ...root, definitions: definitions.filter((d) => d.graph) },
+      {
+        definitions: definitions.map((definition) =>
+          definition.graph
+            ? definition
+            : {
+                ...definition,
+                impl: (
+                  inputs: Record<string, Json>,
+                  props: Record<string, Json>
+                ) => ({ out: NODE_TYPES[definition.name].run(inputs, props) }),
+              }
+        ),
+        outputNode: 'result',
+        outputPort: 'out',
+      }
+    ),
+    all.result
+  );
 });

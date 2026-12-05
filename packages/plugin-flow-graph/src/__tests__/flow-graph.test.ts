@@ -17,7 +17,7 @@ import {
   graphSelection,
   ID,
 } from '../commands.ts';
-import { DEFINITIONS } from '../nodes.ts';
+import { nodeDefinitions } from '../nodes.ts';
 
 // The extension as the plugin registers it. The canvas needs a browser, so
 // its kind stands in for it here.
@@ -164,7 +164,10 @@ test('the flow saves and loads with the workspace as a valid FBP graph', () => {
   assert.equal(flowOf(store.getSnapshot()).graph.nodes.length, 0);
   store.runLine('load priced');
   const { graph } = flowOf(store.getSnapshot());
-  assert.deepEqual(validateGraph(graph, { definitions: DEFINITIONS }), []);
+  assert.deepEqual(
+    validateGraph(graph, { definitions: nodeDefinitions() }),
+    []
+  );
   assert.deepEqual(validateGraph(store.getSnapshot().graph), []);
   store.runLine('run');
   assert.equal(flowOf(store.getSnapshot()).values.result, '$58.50');
@@ -249,7 +252,10 @@ test('a parameter can take its value from another node, with no wire stored', ()
     { name: 'value', type: 'number', value: { ref: '/graph/price' } },
   ]);
   assert.deepEqual(values, { price: 19.5, copy: 19.5, label: '19.5' });
-  assert.deepEqual(validateGraph(graph, { definitions: DEFINITIONS }), []);
+  assert.deepEqual(
+    validateGraph(graph, { definitions: nodeDefinitions() }),
+    []
+  );
 
   // The other panes see where the value comes from.
   store.runLine('select-node copy');
