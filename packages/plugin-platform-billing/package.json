@@ -17,7 +17,7 @@
   },
   "peerDependencies": {
     "@constructive-desktop/plugin-sdk": "0.0.0",
-    "@constructive-io/ui": "^0.16.1",
+    "@constructive-io/ui": "^0.17.0",
     "lucide-react": "^1.16.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"

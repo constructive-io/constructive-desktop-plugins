@@ -17,7 +17,7 @@
     "@constructive-desktop/plugin-run-log": "workspace:*",
     "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk",
     "@constructive-desktop/plugin-workspace": "workspace:*",
-    "@constructive-io/ui": "^0.16.1",
+    "@constructive-io/ui": "^0.17.0",
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-react": "^5.0.0",
     "lucide-react": "^1.16.0",

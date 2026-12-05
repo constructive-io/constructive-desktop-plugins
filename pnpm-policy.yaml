@@ -80,6 +80,7 @@ packages:
   - "@agentic-kit/metering"
   - "@fbp/examples"
   - "@fbp/tree"
+  - blocks-renderer
   - graphile-scoped-introspection
   - graphile-storage-registry
 inventory:
