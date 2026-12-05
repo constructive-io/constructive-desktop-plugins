@@ -37,3 +37,10 @@ export {
   type WorkspaceOffer,
   workspaceOffers,
 } from './registry.ts';
+export {
+  checkVersions,
+  incompatibility,
+  OLDEST_SUPPORTED_VERSION,
+  type Refusal,
+  WORKSPACE_VERSION,
+} from './version.ts';
