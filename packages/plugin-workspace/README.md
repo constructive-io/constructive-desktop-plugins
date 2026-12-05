@@ -203,7 +203,7 @@ promotion back.
 
 The subnet and parameter helpers (`derivePorts`, `derivePropDefinitions`,
 `promoteParam`, `unpromoteParam`, `paramsSchema`, `paramsLayout`) come from
-`@fbp/spec` 1.4.0 and are re-exported by the kit.
+`@fbp/spec` and are re-exported by the kit.
 
 ### A subnet made into a type
 
@@ -225,6 +225,7 @@ entered (`dive`, or Enter on the canvas): like any other node it has nothing
 inside. A type reads nothing outside itself, so a parameter that refers to a
 value elsewhere is promoted before the subnet is made a type.
 
-As an FBP graph, `/definitions` is the flow's `definitions`: each node there
+The converting and the looking up are `defineSubnet`, `instanceToSubnet` and
+`findDefinition` of `@fbp/spec` 1.5.0. As an FBP graph, `/definitions` is the flow's `definitions`: each node there
 is the `graph` of a `NodeDefinition`, with its ports and parameters read from
 its boundary nodes.

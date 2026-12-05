@@ -1,5 +1,10 @@
+import type { Graph, Node, NodeDefinition } from '@fbp/types';
 import {
+  defineSubnet as specDefineSubnet,
+  definitionType as specDefinitionType,
   derivePropDefinitions as specPropDefinitions,
+  findDefinition as specFindDefinition,
+  instanceToSubnet as specInstanceToSubnet,
   type NodeLike,
   type ParamsLayout,
   type ParamsSchema,
@@ -35,6 +40,24 @@ export {
   type ParamsLayout,
   SUBNET,
 } from '@fbp/spec';
+
+// A subnet made into a type, the FBP way: `defineSubnet` keeps it once as a
+// definition of the graph and leaves an instance, a node of type
+// category:name; `instanceToSubnet` gives one instance its own copy back.
+export const definitionType = specDefinitionType;
+export const findDefinition = specFindDefinition as unknown as (
+  graph: Pick<Graph, 'context' | 'definitions'>,
+  node: Pick<Node, 'type' | 'context'>
+) => NodeDefinition | undefined;
+export const defineSubnet = specDefineSubnet as unknown as (
+  graph: Graph,
+  subnetPath: string,
+  identity: Pick<NodeDefinition, 'context' | 'category' | 'name'>
+) => Graph;
+export const instanceToSubnet = specInstanceToSubnet as unknown as (
+  graph: Graph,
+  nodePath: string
+) => Graph;
 
 // A parameter, and how its field is shown in a parameter window. Fields of
 // one group that share a row sit side by side.

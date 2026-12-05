@@ -16,6 +16,8 @@ import {
   resolveRef,
   type Scope,
   SUBNET,
+  definitionType,
+  findDefinition,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
@@ -146,18 +148,37 @@ export const BOUNDARY = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP];
 // /definitions named as the type is: its nodes and wires are what every node
 // of that type runs. Such a node (an instance) holds only its own values, and
 // its type is the FBP one for a definition, category:name (asset:pricing).
-//
-// TEMPORARY: the lookup here (`definitionOf`) and the convert step (`define`
-// and `inline` in commands.ts) are Workspace's own until `findDefinition`,
-// `defineSubnet` and `instanceToSubnet` are published in @fbp/spec 1.5.0
-// (constructive-io/fbp#16); they follow the same model and give way to those.
+// `defineSubnet`, `instanceToSubnet` and `findDefinition` of @fbp/spec do the
+// converting and the looking up: to them the folder is the `definitions` of
+// the graph, each node of it the graph of one definition.
 export const TYPES = 'definitions';
 export const ASSET = 'asset';
-export const typeName = (name: string) => `${ASSET}:${name}`;
+export const typeName = (name: string) =>
+  definitionType({ category: ASSET, name });
+export const definitionsOf = (types: Node[]): NodeDefinition[] =>
+  types.map((type) => ({
+    context: '',
+    category: ASSET,
+    name: type.name,
+    graph: {
+      name: type.name,
+      nodes: type.nodes ?? [],
+      edges: type.edges ?? [],
+    },
+  }));
+// The node of /definitions a definition is kept as.
+export const typeOfDefinition = (definition: NodeDefinition): Node => ({
+  name: definition.name,
+  type: SUBNET,
+  nodes: definition.graph?.nodes ?? [],
+  edges: definition.graph?.edges ?? [],
+});
 // A node type there is, by its own name only: not `constructor`.
 export const isNodeType = (type: string) => Object.hasOwn(NODE_TYPES, type);
-export const definitionOf = (node: Node, types: Node[]) =>
-  types.find((type) => typeName(type.name) === node.type);
+export const definitionOf = (node: Node, types: Node[]) => {
+  const found = findDefinition({ definitions: definitionsOf(types) }, node);
+  return found && types.find((type) => type.name === found.name);
+};
 
 // What a node takes and lets be set. A subnet has no type of its own: both
 // are read from the boundary nodes inside it, and for an instance from the
@@ -237,7 +258,9 @@ export function evaluate(
     at: string,
     outer?: { inputs: Record<string, Json>; params: Record<string, Json> },
     // The types being run above this level: one cannot hold itself.
-    running: string[] = []
+    running: string[] = [],
+    // The instance this level is inside of, whose nodes are kept in its type.
+    stored?: { at: string; type: string }
   ) => {
     const values = new Map<string, Json>();
     const refs = refsIn(scope, at);
@@ -270,17 +293,25 @@ export function evaluate(
             scope.nodes.some((n) => n.name === leaf(full))
             ? visit(leaf(full), [...path, name])
             : fail(key, ref);
-        const value = read(full);
+        const held = stored && pathOf(stored.at);
+        const value = read(
+          held && full.startsWith(`${held}/`)
+            ? `/${TYPES}/${stored.type}${full.slice(held.length)}`
+            : full
+        );
         return value === undefined ? fail(key, ref) : value;
       });
       const value =
         node.type === SUBNET
-          ? inside(node, key, { inputs, params }, running)
+          ? inside(node, key, { inputs, params }, running, stored)
           : definition
-            ? inside(definition, key, { inputs, params }, [
-                ...running,
-                definition.name,
-              ])
+            ? inside(
+                definition,
+                key,
+                { inputs, params },
+                [...running, definition.name],
+                { at: key, type: definition.name }
+              )
             : node.type === GRAPH_INPUT
               ? (outer?.inputs[portNameOf(node)] ?? null)
               : node.type === GRAPH_PROP
@@ -302,13 +333,15 @@ export function evaluate(
     node: Node,
     at: string,
     outer: { inputs: Record<string, Json>; params: Record<string, Json> },
-    running: string[]
+    running: string[],
+    stored?: { at: string; type: string }
   ): Json => {
     const values = level(
       { nodes: node.nodes ?? [], edges: node.edges ?? [] },
       at,
       outer,
-      running
+      running,
+      stored
     );
     const out = node.nodes?.find((n) => n.type === GRAPH_OUTPUT);
     return out ? (values.get(out.name) ?? null) : null;

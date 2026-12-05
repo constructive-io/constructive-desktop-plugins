@@ -4,8 +4,10 @@ import {
   nodeAt,
   type PaneDefinition,
   paramsLayout,
+  refOf,
   type WorkspaceExtension,
 } from '@constructive-desktop/plugin-workspace/kit';
+import type { Node } from '@fbp/types';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -658,7 +660,7 @@ test('a type reads nothing outside itself, and has one name', () => {
   ]);
   assert.match(
     refused(store, 'define pricing') ?? '',
-    /label.prefix takes its value from \/workspace.focus/
+    /refers to "\/workspace", outside the subnet/
   );
   const made = flow(DEFINED);
   made.runLine('subnet pricing2 --nodes price');
@@ -673,6 +675,55 @@ test('a type reads nothing outside itself, and has one name', () => {
   assert.match(refused(made, 'add-node nothing') ?? '', /no node type/);
   // A name every object has is not a node type.
   assert.match(refused(made, 'add-node constructor') ?? '', /no node type/);
+});
+
+test('a type keeps what its nodes read from each other', () => {
+  // A parameter that takes the value of a parameter beside it, as a saved
+  // workspace can hold: no command writes one.
+  const persistence = memoryPersistence();
+  const store = flow(
+    [
+      ...SUBNET,
+      'dive pricing',
+      'add-node number --name precision',
+      'param value 1',
+      'surface',
+      'save reads',
+    ],
+    persistence
+  );
+  const saved = JSON.parse(persistence.load('reads') ?? '');
+  const find = (nodes: Node[], name: string): Node | undefined =>
+    nodes
+      .flatMap((n) => [n, find(n.nodes ?? [], name)])
+      .find((n) => n?.name === name);
+  const label = find(saved.nodes, 'label');
+  assert.ok(label);
+  label.props = [
+    ...(label.props ?? []),
+    {
+      name: 'decimals',
+      type: 'integer',
+      value: { ref: '/graph/pricing/precision.value' },
+    },
+  ];
+  persistence.save('reads', JSON.stringify(saved));
+  store.runLine('load reads');
+  assert.equal(values(store).result, '$70.2');
+  for (const line of [
+    'define pricing',
+    'add-node pricing --name local',
+    'connect subtotal local.subtotal',
+  ])
+    assert.equal(store.runLine(line).ok, true, line);
+  const all = values(store);
+  assert.equal(all.result, '$70.2');
+  assert.equal(all.local, '$70.2');
+});
+
+test('a value that holds more than a reference is not one', () => {
+  assert.equal(refOf({ ref: '/workspace.focus', note: 'kept' }), null);
+  assert.equal(refOf({ ref: '/workspace.focus' }), '/workspace.focus');
 });
 
 test('a type is saved, loaded, undone and hashed with the workspace', () => {
