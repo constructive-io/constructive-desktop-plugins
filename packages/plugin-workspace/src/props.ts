@@ -1,6 +1,6 @@
-import type { Node, PropDefinition } from '@fbp/types';
+import type { Edge, Node, PropDefinition } from '@fbp/types';
 
-import { type Json, WorkspaceError } from './model.ts';
+import { type Json, leaf, parentScope, WorkspaceError } from './model.ts';
 
 // Properties the FBP way. A definition says what a node of a type can be set
 // to (a type, a default, the options or the range allowed); the node stores
@@ -11,30 +11,63 @@ export type { PropDefinition };
 const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
 
 // The value of every defined property: what the node stores, else the default.
+// A property can take its value from another node instead of holding one:
+// { ref: '/graph/price' }. This is the path it names, or null for a value.
+export function refOf(value: unknown): string | null {
+  const ref = (value as { ref?: unknown } | null)?.ref;
+  return typeof ref === 'string' ? ref : null;
+}
+
+// The value of each property: what the node stores, or the default. With
+// `resolve`, a property that refers to another node takes that node's value.
 export function propsOf(
   node: Node,
-  definitions: PropDefinition[]
+  definitions: PropDefinition[],
+  resolve?: (path: string) => Json
 ): Record<string, Json> {
   return Object.fromEntries(
     definitions.map((def) => {
       const stored = node.props?.find((p) => p.name === def.name)?.value;
-      return [def.name, (stored ?? def.default ?? null) as Json];
+      const ref = refOf(stored);
+      return [
+        def.name,
+        ref && resolve
+          ? checkProp(def, resolve(ref))
+          : ((stored ?? def.default ?? null) as Json),
+      ];
     })
   );
 }
 
-// The same values, as the selection offers them to other panes.
+// A property that refers to another node shows as @ and the path, as text.
 export function paramsOf(node: Node, definitions: PropDefinition[]) {
   const values = propsOf(node, definitions);
-  return definitions.map((def) => ({
-    name: def.name,
-    value: values[def.name],
-    options: def.options,
-  }));
+  return definitions.map((def) => {
+    const ref = refOf(values[def.name]);
+    return ref
+      ? { name: def.name, value: `@${ref}` }
+      : { name: def.name, value: values[def.name], options: def.options };
+  });
 }
 
-// The value as the definition allows it, or a refusal that says why. A typed
-// line gives 4 for a number and "4" for text, whichever the property is.
+// The wires a scope does not store: one from each node a property refers to,
+// into that property. They are worked out from the nodes whenever needed.
+export function linksOf(nodes: Node[], scope: string): Edge[] {
+  return nodes.flatMap((node) =>
+    (node.props ?? []).flatMap((prop) => {
+      const ref = refOf(prop.value);
+      return ref && parentScope(ref) === scope
+        ? [
+            {
+              src: { node: leaf(ref), port: 'out' },
+              dst: { node: node.name, port: prop.name },
+            },
+          ]
+        : [];
+    })
+  );
+}
+
 export function checkProp(def: PropDefinition, value: Json): Json {
   const fail = (message: string): never => {
     throw new WorkspaceError('invalid_args', `${def.name} must be ${message}.`);
@@ -78,5 +111,14 @@ export function withProp(node: Node, def: PropDefinition, value: Json): Node {
   return {
     ...node,
     props: [...props, { name: def.name, type: def.type, value: checked }],
+  };
+}
+
+// Makes one property take its value from the node at `path`.
+export function withRef(node: Node, def: PropDefinition, path: string): Node {
+  const props = (node.props ?? []).filter((p) => p.name !== def.name);
+  return {
+    ...node,
+    props: [...props, { name: def.name, type: def.type, value: { ref: path } }],
   };
 }

@@ -223,3 +223,70 @@ test('a node stores only the properties that differ from their defaults', () => 
   store.runLine('param prefix 4');
   assert.equal(store.selection().params[0].value, '4');
 });
+
+test('a parameter can take its value from another node, with no wire stored', () => {
+  const persistence = memoryPersistence();
+  const store = createWorkspaceStore({ extensions: [extension], persistence });
+  for (const line of [
+    'add-node number --name price',
+    'param value 19.5',
+    'add-node number --name copy',
+    'refer copy.value price',
+    'add-node format --name label',
+    'refer label.prefix price',
+    'run',
+    'save bound',
+  ])
+    assert.equal(store.runLine(line).ok, true, line);
+  const { graph, values } = flowOf(store.getSnapshot());
+  assert.deepEqual(graph.edges, []);
+  assert.deepEqual(nodeAt(store.getSnapshot().graph, '/graph/copy').props, [
+    { name: 'value', type: 'number', value: { ref: '/graph/price' } },
+  ]);
+  assert.deepEqual(values, { price: 19.5, copy: 19.5, label: '19.5' });
+  assert.deepEqual(validateGraph(graph, { definitions: DEFINITIONS }), []);
+
+  // The other panes see where the value comes from.
+  store.runLine('select-node copy');
+  assert.deepEqual(store.selection().params, [
+    { name: 'value', value: '@/graph/price' },
+  ]);
+  assert.deepEqual(store.selection().inputs, [
+    { name: 'value', from: 'price' },
+  ]);
+
+  // The reference follows the node it names and loads with the workspace.
+  store.runLine('param value 2 --node price');
+  store.runLine('load bound');
+  store.runLine('run');
+  assert.equal(flowOf(store.getSnapshot()).values.copy, 19.5);
+
+  // Setting a value replaces the reference.
+  store.runLine('param value 4 --node copy');
+  store.runLine('run');
+  assert.equal(flowOf(store.getSnapshot()).values.copy, 4);
+});
+
+test('a reference cannot loop, fit the wrong type or outlive its node', () => {
+  const store = flow([
+    ...ORDER,
+    'add-node format --name label',
+    'refer label.decimals quantity',
+    'connect subtotal label',
+    'run',
+  ]);
+  assert.equal(flowOf(store.getSnapshot()).values.label, '58.500');
+  assert.match(refused(store, 'refer price.value label'), /loop/);
+  assert.match(refused(store, 'refer price.value price'), /loop/);
+  assert.match(refused(store, 'refer label.nope price'), /no parameter/);
+  assert.match(refused(store, 'refer label price'), /node\.parameter/);
+  assert.match(refused(store, 'refer label.decimals nope'), /no node/);
+  // The value a reference gives is checked like one that is typed.
+  store.runLine('param value 2.5 --node quantity');
+  assert.match(refused(store, 'run'), /decimals must be a whole number/);
+  // Removing the node a parameter refers to puts it back to its default.
+  store.runLine('remove-node quantity');
+  assert.deepEqual(nodeAt(store.getSnapshot().graph, '/graph/label').props, []);
+  store.runLine('run');
+  assert.equal(flowOf(store.getSnapshot()).values.label, '0.00');
+});

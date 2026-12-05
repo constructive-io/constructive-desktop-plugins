@@ -3,7 +3,7 @@ import { Play, Trash2 } from 'lucide-react';
 import { type PointerEvent, useRef, useState } from 'react';
 
 import { flowOf } from './commands.ts';
-import { NODE_TYPES } from './nodes.ts';
+import { NODE_TYPES, refsIn } from './nodes.ts';
 
 const WIDTH = 140;
 const HEAD = 24;
@@ -110,15 +110,16 @@ export function Canvas({ store, pane }: PaneProps) {
           aria-hidden="true"
           className="pointer-events-none absolute left-0 top-0 size-full overflow-visible text-muted-foreground"
         >
-          {graph.edges.map((edge) => {
+          {[...graph.edges, ...refsIn(graph)].map((edge) => {
             const from = place(edge.src.node);
             const to = place(edge.dst.node);
             const target = graph.nodes.find((n) => n.name === edge.dst.node);
             const x1 = from.x + WIDTH;
             const y1 = from.y + HEAD / 2;
-            const y2 =
-              to.y +
-              inputY(NODE_TYPES[target.type].inputs.indexOf(edge.dst.port));
+            // A parameter fed by another node has no input: its dashed line
+            // ends at the head of the node.
+            const input = NODE_TYPES[target.type].inputs.indexOf(edge.dst.port);
+            const y2 = to.y + (input < 0 ? HEAD / 2 : inputY(input));
             const bend = Math.max(30, (to.x - x1) / 2);
             return (
               <path
@@ -127,6 +128,7 @@ export function Canvas({ store, pane }: PaneProps) {
                 fill="none"
                 stroke="currentColor"
                 strokeWidth={1.5}
+                strokeDasharray={input < 0 ? '4 3' : undefined}
               />
             );
           })}

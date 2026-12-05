@@ -17,6 +17,7 @@ export {
   nodeAt,
   type PaneContext,
   type PaneEntry,
+  leaf,
   parentScope,
   type ResourceRef,
   setContext,
@@ -28,10 +29,13 @@ export {
 } from './model.ts';
 export {
   checkProp,
+  linksOf,
   paramsOf,
   type PropDefinition,
   propsOf,
+  refOf,
   withProp,
+  withRef,
 } from './props.ts';
 export type { PaneDefinition, PaneProps } from './panes/panes.tsx';
 export {
