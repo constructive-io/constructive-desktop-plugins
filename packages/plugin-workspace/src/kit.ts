@@ -7,6 +7,7 @@ export type {
   Suggestion,
 } from './commands.ts';
 export type { Selected, WorkspaceExtension } from './extension.ts';
+export { changedPaths, hashOf } from './hash.ts';
 export type { Layout } from './layouts.ts';
 export {
   allPanes,

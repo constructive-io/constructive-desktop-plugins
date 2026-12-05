@@ -98,6 +98,19 @@ pane makes it the pane in use, and a command with no target, from the bar or
 the palette, acts on it. A saved workspace opens where it was left. A change
 to the context alone is not an undo step.
 
+### Hashes
+
+Every node has a content hash made of its own values and the hashes of the
+nodes inside it (`hashOf`, `store.hash('/graph')`). A change moves the hash of
+that node and of each folder above it, and of nothing else: moving to another
+pane changes `/workspace` and the root, and `/graph` keeps its hash. The hash
+does not depend on the order nodes, props or keys are written in.
+`changedPaths(before, after)` lists the nodes that differ, and `status` shows
+what changed since the workspace was saved or loaded.
+
+The hashes are for telling what changed. A version kept in a store is known
+by the id that store gives it.
+
 ### References
 
 A property can take its value from another node instead of holding one:
