@@ -2,7 +2,7 @@ import { Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { CommandRegistry } from './commands.ts';
-import type { KeyMap } from './keys.ts';
+import { keyOf, type KeyMap } from './keys.ts';
 import {
   formatKey,
   type PaletteItem,
@@ -64,7 +64,11 @@ export function CommandPalette({
                 const step = event.key === 'ArrowDown' ? 1 : -1;
                 if (items.length)
                   setAt((index + step + items.length) % items.length);
-              } else if (event.key === 'Enter') {
+              } else if (event.key === 'Tab') {
+                // Focus stays in the palette while it is open.
+                event.preventDefault();
+              } else if (keyOf(event) === 'enter') {
+                // Only the bare key: mod+enter may be bound to a command.
                 event.preventDefault();
                 if (items[index]) onChoose(items[index]);
               } else if (event.key === 'Escape') {
