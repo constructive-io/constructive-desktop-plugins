@@ -33,6 +33,7 @@ import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
 import { PaneHost, pluginExtension } from './plugin-pane.tsx';
 import { workspaceOffers } from './registry.ts';
+import { checkVersions } from './version.ts';
 import {
   createWorkspaceStore,
   type Result,
@@ -85,7 +86,7 @@ export default function WorkspaceScreen({
   // The layout the workspace opens with.
   initialLayout?: string;
 }) {
-  const [extensions] = useState(() => {
+  const [{ accepted: extensions, refused }] = useState(() => {
     const byId = new Map<string, WorkspaceExtension>();
     const offered = workspaceOffers().map((offer) =>
       'Screen' in offer
@@ -94,7 +95,7 @@ export default function WorkspaceScreen({
     );
     for (const extension of [...offered, ...(given ?? [])])
       byId.set(extension.id, extension);
-    return [...byId.values()];
+    return checkVersions([...byId.values()]);
   });
   const [store] = useState<WorkspaceStore>(() => {
     const created = createWorkspaceStore({
@@ -385,6 +386,16 @@ export default function WorkspaceScreen({
         ref={root}
         tabIndex={0}
       >
+        {refused.length > 0 && (
+          <ul
+            role="alert"
+            className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-destructive"
+          >
+            {refused.map(({ id, reason }) => (
+              <li key={id}>Not loaded: {reason}</li>
+            ))}
+          </ul>
+        )}
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
           <button
             type="button"
