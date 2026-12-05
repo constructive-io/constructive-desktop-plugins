@@ -44,8 +44,8 @@ importers:
   packages/plugin-data-studio:
     dependencies:
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -81,8 +81,8 @@ importers:
   packages/plugin-flow-graph:
     dependencies:
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       '@fbp/evaluator':
         specifier: 2.1.0
         version: 2.1.0
@@ -115,8 +115,8 @@ importers:
         specifier: 1.24.0
         version: 1.24.0(@dataplan/json@1.0.1(grafast@1.1.2(graphql@16.13.0)))(@dataplan/pg@1.1.1(@dataplan/json@1.0.1(grafast@1.1.2(graphql@16.13.0)))(grafast@1.1.2(graphql@16.13.0))(graphile-config@1.1.0)(graphql@16.13.0)(pg-sql2@5.0.1)(pg@8.23.1))(@types/node@25.9.12)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(grafserv@1.0.1(@types/node@25.9.12)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(grafast@1.1.2(graphql@16.13.0))(graphile-config@1.1.0)(graphql@16.13.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))(ws@8.23.1))(graphile-build@5.1.1(grafast@1.1.2(graphql@16.13.0))(graphile-config@1.1.0)(graphql@16.13.0))(pg-sql2@5.0.1)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tamedevil@0.1.1)(use-sync-external-store@1.7.0(react@19.3.1))(ws@8.23.1)
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       '@fbp/evaluator':
         specifier: ^2.1.0
         version: 2.1.0
@@ -149,8 +149,8 @@ importers:
   packages/plugin-inspector:
     dependencies:
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -171,11 +171,11 @@ importers:
   packages/plugin-parameters:
     dependencies:
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       blocks-renderer:
-        specifier: 0.4.8
-        version: 0.4.8(react@19.3.1)
+        specifier: 0.5.0
+        version: 0.5.0(react@19.3.1)
       blocks-schema:
         specifier: ^0.5.7
         version: 0.5.7
@@ -205,8 +205,8 @@ importers:
         specifier: 1.24.0
         version: 1.24.0(@dataplan/json@1.0.1(grafast@1.1.2(graphql@16.13.0)))(@dataplan/pg@1.1.1(@dataplan/json@1.0.1(grafast@1.1.2(graphql@16.13.0)))(grafast@1.1.2(graphql@16.13.0))(graphile-config@1.1.0)(graphql@16.13.0)(pg-sql2@5.0.1)(pg@8.23.1))(@types/node@25.9.12)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(grafserv@1.0.1(@types/node@25.9.12)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(grafast@1.1.2(graphql@16.13.0))(graphile-config@1.1.0)(graphql@16.13.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))(ws@8.23.1))(graphile-build@5.1.1(grafast@1.1.2(graphql@16.13.0))(graphile-config@1.1.0)(graphql@16.13.0))(pg-sql2@5.0.1)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tamedevil@0.1.1)(use-sync-external-store@1.7.0(react@19.3.1))(ws@8.23.1)
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       lucide-react:
         specifier: ^1.16.0
         version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
@@ -224,8 +224,8 @@ importers:
   packages/plugin-run-log:
     dependencies:
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -276,8 +276,8 @@ importers:
         specifier: 6.43.0
         version: 6.43.0
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       '@fbp/spec':
         specifier: ^2.1.0
         version: 2.1.0
@@ -358,8 +358,8 @@ importers:
         specifier: workspace:*
         version: link:../plugin-workspace
       '@constructive-io/ui':
-        specifier: ^0.16.1
-        version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+        specifier: ^0.17.0
+        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       '@tailwindcss/vite':
         specifier: ^4.1.0
         version: 4.3.5(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
@@ -679,8 +679,8 @@ packages:
   '@constructive-io/sdk@1.24.0':
     resolution: {integrity: sha512-0X8VhPAcEA3tYJwNKITSr15oY1XCtOzNu0gU2RJdsfR/Z7SkrUhqZcPDiVC/r4NTAFer5uIivnStKueDvAWM2A==}
 
-  '@constructive-io/ui@0.16.1':
-    resolution: {integrity: sha512-P8twEXNzzfcHlU6j3SzpXM42pqNq8WuwVYAsBCX85j74xxeiMW9/M3eC3SnvenBBe8dsEH6LU7ky+6sJoLI22Q==}
+  '@constructive-io/ui@0.17.0':
+    resolution: {integrity: sha512-GA/0fGIhP0VfzniBW/qWtsnDtTo4BjsgqtWAVSq01OOrLy47tuHCV92eMtMO31eylVQR/QDBNZLhlKmcC6MG9g==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       '@base-ui/react': ^1.0.0
@@ -2313,8 +2313,8 @@ packages:
   bl@4.1.0:
     resolution: {integrity: sha512-1W07cM9gS6DcLperZfFSj+bWLtaPGSOHWhPiGzXmvVJbRLdG82sH/Kn8EtW1VqWVA54AKf2h5k5BbnIbwF3h6w==}
 
-  blocks-renderer@0.4.8:
-    resolution: {integrity: sha512-V5r87hnGUfReKPVAB/0JoWofdqIA8xDs6aPmDbdm7wl72aVFCA/3jzC/SifDB6IFSncVqmG5TRflpC/uay4vEA==}
+  blocks-renderer@0.5.0:
+    resolution: {integrity: sha512-9pyjxk/vyutvctCSdzHKNcBvRGuLIGmiC9PeqA5Grx2UuAMQtGp1hyQU4SZZLOVmcOBH2+Xyc8Fv7fqmuqfrHw==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -5831,7 +5831,7 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@constructive-io/ui@0.16.1(ec4f411a190cec1fb495e33f710e6354)':
+  '@constructive-io/ui@0.17.0(ec4f411a190cec1fb495e33f710e6354)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@internationalized/date': 3.12.4
@@ -7434,7 +7434,7 @@ snapshots:
       inherits: 2.0.4
       readable-stream: 3.6.2
 
-  blocks-renderer@0.4.8(react@19.3.1):
+  blocks-renderer@0.5.0(react@19.3.1):
     dependencies:
       blocks-schema: 0.5.7
       json-renderer: 0.4.6
