@@ -16,7 +16,7 @@ import { type Layout, layoutCommandFor, LAYOUTS } from './layouts.ts';
 import {
   emptyState,
   restored,
-  stored,
+  settled,
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';
@@ -134,7 +134,7 @@ export function createWorkspaceStore(
   const registry =
     options.registry ?? createRegistryWithPlugins(options.extensions);
   const persistence = options.persistence ?? memoryPersistence();
-  let state = options.initial ?? emptyState();
+  let state = settled(options.initial ?? emptyState());
   let undo: WorkspaceState[] = [];
   let redo: WorkspaceState[] = [];
   let log: LogEntry[] = [];
@@ -156,7 +156,8 @@ export function createWorkspaceStore(
     },
   };
 
-  function commit(next: WorkspaceState) {
+  function commit(changed: WorkspaceState) {
+    const next = settled(changed);
     if (next === state) return;
     state = next;
     listeners.forEach((listener) => listener());
@@ -179,7 +180,7 @@ export function createWorkspaceStore(
       return { ok: true, state };
     }
     if (kind === 'save') {
-      persistence.save(name, JSON.stringify(stored(state)));
+      persistence.save(name, JSON.stringify(state.graph));
       return { ok: true, state, output: `Saved "${name}".` };
     }
     const json = persistence.load(name);

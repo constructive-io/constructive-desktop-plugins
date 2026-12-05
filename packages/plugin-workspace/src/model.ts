@@ -22,9 +22,10 @@ export type View = {
   scope: string;
   focus: string | null;
   // What each extension shows of its data: a selection, the last results.
-  // It is not saved and is not an undo step.
-  docs?: Record<string, Json>;
+  docs?: Record<string, Record<string, Json>>;
 };
+// The graph is the whole workspace. `view` is what its context node holds,
+// read out so a command can ask where it is.
 export type WorkspaceState = { graph: Graph; view: View };
 
 export type LayoutNode =
@@ -52,6 +53,11 @@ export const SPLIT = 'layout/split';
 export const GROUP = 'subnet';
 // An extension's data: a folder of nodes that is not on screen.
 export const FOLDER = 'folder';
+// Where the workspace keeps what it shows: the pane in use, the group it is
+// in and what each extension shows. /workspace is not on screen, and a change
+// to it alone is not an undo step.
+export const CONTEXT = 'context';
+const HOME = 'workspace';
 const PANE = 'pane/';
 
 export type Scope = { nodes: Node[]; edges: Edge[] };
@@ -70,11 +76,74 @@ function fail(code: string, message: string): never {
 
 const rootNode = (): Node => ({ name: ROOT, type: 'graphOutput' });
 
-export function emptyState(): WorkspaceState {
+const valued = (values: Record<string, Json>) =>
+  Object.entries(values)
+    .filter(([, value]) => value !== null && value !== undefined)
+    .map(([name, value]) => ({ name, type: 'json', value }));
+
+const valuesOf = (node: Node): Record<string, Json> =>
+  Object.fromEntries((node.props ?? []).map((p) => [p.name, p.value as Json]));
+
+function contextNode(view: View): Node {
+  const shown = Object.entries(view.docs ?? {}).map(([name, doc]) => ({
+    name,
+    type: CONTEXT,
+    props: valued(doc),
+  }));
   return {
+    name: HOME,
+    type: CONTEXT,
+    props: valued({ scope: view.scope, focus: view.focus }),
+    ...(shown.length ? { nodes: shown } : {}),
+  };
+}
+
+const isContext = (node: Node) => node.name === HOME && node.type === CONTEXT;
+
+// Writes the view into the context node, so the graph holds all of it.
+export function settled(state: WorkspaceState): WorkspaceState {
+  const next = contextNode(state.view);
+  const at = state.graph.nodes.find(isContext);
+  if (at && JSON.stringify(at) === JSON.stringify(next)) return state;
+  return {
+    ...state,
+    graph: {
+      ...state.graph,
+      nodes: at
+        ? state.graph.nodes.map((node) => (node === at ? next : node))
+        : [...state.graph.nodes, next],
+    },
+  };
+}
+
+// The workspace a graph describes. A graph with no context opens at the top.
+export function restored(graph: Graph): WorkspaceState {
+  const context = graph.nodes.find(isContext);
+  if (!context)
+    return settled({
+      graph,
+      view: { scope: '/', focus: firstFocus(graph, '/') },
+    });
+  const { scope, focus } = valuesOf(context);
+  const shown = (context.nodes ?? []).map((node) => [
+    node.name,
+    valuesOf(node),
+  ]);
+  return {
+    graph,
+    view: {
+      scope: (scope as string) ?? '/',
+      focus: (focus as string) ?? null,
+      ...(shown.length ? { docs: Object.fromEntries(shown) } : {}),
+    },
+  };
+}
+
+export function emptyState(): WorkspaceState {
+  return settled({
     graph: { name: 'workspace', nodes: [rootNode()], edges: [] },
     view: { scope: '/', focus: null },
-  };
+  });
 }
 
 // The data an extension keeps in the workspace: a folder of nodes under its
@@ -108,7 +177,7 @@ export function setFolder(
 }
 
 // What an extension shows of its data, under its own id.
-export function viewOf<T extends Json>(
+export function viewOf<T extends Record<string, Json>>(
   state: WorkspaceState,
   id: string
 ): T | undefined {
@@ -118,19 +187,12 @@ export function viewOf<T extends Json>(
 export function setView(
   state: WorkspaceState,
   id: string,
-  doc: Json
+  doc: Record<string, Json>
 ): WorkspaceState {
   return {
     ...state,
     view: { ...state.view, docs: { ...state.view.docs, [id]: doc } },
   };
-}
-
-// The part of the workspace that is saved, and the workspace it loads as.
-export const stored = (state: WorkspaceState): Graph => state.graph;
-
-export function restored(graph: Graph): WorkspaceState {
-  return { graph, view: { scope: '/', focus: firstFocus(graph, '/') } };
 }
 
 export const isPane = (node: Node) => node.type.startsWith(PANE);
@@ -172,7 +234,11 @@ function scopeAt(graph: Graph, scope: string, folders = false): Scope {
   let current: Scope = graph;
   for (const name of segments(scope)) {
     const node = current.nodes.find((n) => n.name === name);
-    if (!node || (node.type !== GROUP && !(folders && node.type === FOLDER)))
+    if (
+      !node ||
+      (node.type !== GROUP &&
+        !(folders && (node.type === FOLDER || node.type === CONTEXT)))
+    )
       fail('not_found', `No group at ${scope}.`);
     current = { nodes: node.nodes ?? [], edges: node.edges ?? [] };
   }
@@ -218,7 +284,8 @@ function requireNode(graph: Graph, address: string | null | undefined): Node {
   const node = nodeAt(graph, address);
   if (!node || node.name === ROOT) fail('not_found', `Nothing at ${address}.`);
   // An extension's data changes by its own commands, not the pane ones.
-  if (nodeAt(graph, `/${segments(address)[0]}`).type === FOLDER)
+  const top = nodeAt(graph, `/${segments(address)[0]}`).type;
+  if (top === FOLDER || top === CONTEXT)
     fail('not_found', `${address} is not a pane, split or group.`);
   return node;
 }
@@ -415,7 +482,15 @@ export function insertPane(
       insertBeside(s, name, side, node)
     );
   }
-  return { graph, view: { ...state.view, focus: join(scopePath, node.name) } };
+  // The new pane is the one in use, so its group is the one on screen.
+  return {
+    graph,
+    view: {
+      ...state.view,
+      scope: scopePath,
+      focus: join(scopePath, node.name),
+    },
+  };
 }
 
 export function closeNode(
@@ -428,7 +503,10 @@ export function closeNode(
   const scope = scopeAt(state.graph, scopePath);
   const gone = new Set(subtree(scope, node.name));
   const left = scope.nodes.filter(
-    (n) => !gone.has(n.name) && n.type !== SPLIT && n.name !== ROOT
+    (n) =>
+      !gone.has(n.name) &&
+      ![SPLIT, FOLDER, CONTEXT].includes(n.type) &&
+      n.name !== ROOT
   );
   if (!left.length && scopePath === '/')
     fail('last_pane', 'The last pane cannot be closed.');

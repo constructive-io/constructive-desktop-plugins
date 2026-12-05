@@ -160,6 +160,10 @@ export default function WorkspaceScreen({
     return result;
   }
 
+  const focusPane = (target: string) =>
+    store.getSnapshot().view.focus !== target &&
+    send({ name: 'pane.focus', args: { target } });
+
   function runLine(text: string, source = 'bar') {
     const result = store.runLine(text, { source });
     const last = store.log().at(-1);
@@ -309,7 +313,9 @@ export default function WorkspaceScreen({
     const focused = state.view.focus === node.address;
     const focusIt = () =>
       !focused && send({ name: 'pane.focus', args: { target: node.address } });
-    const border = focused ? 'ring-2 ring-primary/35' : '';
+    const border = focused
+      ? 'outline-2 -outline-offset-2 outline-primary/50'
+      : '';
     if (node.type === 'group')
       return (
         <div
@@ -318,6 +324,7 @@ export default function WorkspaceScreen({
           data-pane={node.address}
           className={`flex min-h-0 min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card ${border}`}
           onMouseDownCapture={focusIt}
+          onFocusCapture={focusIt}
           onDoubleClick={() =>
             send({ name: 'nav.enter', args: { target: node.address } })
           }
@@ -341,6 +348,7 @@ export default function WorkspaceScreen({
         aria-label={`${node.name} pane`}
         className={`${surfaceInsetClass} flex min-h-0 min-w-0 flex-col rounded-xl bg-card shadow-card ${border}`}
         onMouseDownCapture={focusIt}
+        onFocusCapture={focusIt}
       >
         <SurfaceBody className="flex min-h-0 flex-1 flex-col">
           <header className="flex min-h-9 max-h-full shrink-0 flex-wrap items-center gap-2 overflow-auto border-b border-dashed border-border bg-muted/30 px-3 py-1 text-xs">
@@ -627,10 +635,9 @@ export default function WorkspaceScreen({
             // host sits in, so the body reports its own focus.
             <div
               className="flex min-h-0 min-w-0 flex-1 flex-col"
-              onMouseDownCapture={() =>
-                store.getSnapshot().view.focus !== pane.address &&
-                send({ name: 'pane.focus', args: { target: pane.address } })
-              }
+              // A press or a key that lands in a pane makes it the one in use.
+              onMouseDownCapture={() => focusPane(pane.address)}
+              onFocusCapture={() => focusPane(pane.address)}
             >
               <PaneBoundary
                 // Switching between a pane's visual and its text form clears a
@@ -645,7 +652,11 @@ export default function WorkspaceScreen({
                 title={definitions[pane.kind]?.title ?? pane.name}
               >
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-                  <PaneBody store={store} pane={pane} definitions={definitions} />
+                  <PaneBody
+                    store={store}
+                    pane={pane}
+                    definitions={definitions}
+                  />
                 </div>
               </PaneBoundary>
             </div>,

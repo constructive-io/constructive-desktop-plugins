@@ -7,7 +7,7 @@ import { coreCommands, createRegistry } from '../commands.ts';
 import type { WorkspaceExtension } from '../extension.ts';
 import { LAYOUTS } from '../layouts.ts';
 import { keyOf, keysOf } from '../keys.ts';
-import { allPanes, emptyState, layoutOf, outline } from '../model.ts';
+import { allPanes, emptyState, layoutOf, nodeAt, outline } from '../model.ts';
 import { complete, help, parseLine } from '../parse.ts';
 import { checkProp, paramsOf, propsOf, withProp } from '../props.ts';
 import {
@@ -599,4 +599,58 @@ test('a property is checked against its definition and a default is not stored',
   assert.throws(() => checkProp(mode, 'c'), /one of a, b/);
   assert.throws(() => checkProp(mode, [4]), /text/);
   assert.equal(checkProp({ name: 'label', type: 'string' }, 4), '4');
+});
+
+test('the pane in use is a prop of the context node, saved but not an undo step', () => {
+  const persistence = memoryPersistence();
+  const store = createWorkspaceStore({ persistence });
+  for (const line of [
+    'insert right terminal --name a',
+    'insert right terminal --name b',
+    'focus /a',
+  ])
+    assert.equal(store.runLine(line).ok, true, line);
+  const context = () => nodeAt(store.getSnapshot().graph, '/workspace');
+  assert.deepEqual(context().props, [
+    { name: 'scope', type: 'json', value: '/' },
+    { name: 'focus', type: 'json', value: '/a' },
+  ]);
+  assert.deepEqual(validateGraph(store.getSnapshot().graph), []);
+
+  // It is not a pane: it is not listed, drawn or changed by pane commands.
+  assert.equal(allPanes(store.getSnapshot().graph).length, 2);
+  assert.equal(store.runLine('close /workspace').ok, false);
+  assert.equal(store.runLine('enter /workspace').ok, false);
+  store.runLine('insert right terminal --name workspace');
+  assert.equal(context().type, 'context');
+  store.runLine('undo');
+
+  // A saved workspace opens on the pane that was in use.
+  store.runLine('save here');
+  store.runLine('focus /b');
+  store.runLine('load here');
+  assert.equal(store.getSnapshot().view.focus, '/a');
+
+  // Moving between panes leaves nothing to undo: one undo takes back the load.
+  store.runLine('focus /b');
+  store.runLine('undo');
+  assert.equal(store.getSnapshot().view.focus, '/b');
+  assert.equal(context().props[1].value, '/b');
+});
+
+test('a pane added in another group shows that group, also after a load', () => {
+  const persistence = memoryPersistence();
+  const store = createWorkspaceStore({ persistence });
+  for (const line of [
+    'insert right terminal --name a',
+    'insert right terminal --name b',
+    'group /b --name g',
+    'insert right terminal --anchor /g/b',
+    'save grouped',
+    'load grouped',
+  ])
+    assert.equal(store.runLine(line).ok, true, line);
+  const { scope, focus } = store.getSnapshot().view;
+  assert.equal(scope, '/g');
+  assert.equal(focus.startsWith('/g/'), true);
 });
