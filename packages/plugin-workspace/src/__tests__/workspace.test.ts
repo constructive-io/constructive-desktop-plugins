@@ -542,6 +542,8 @@ test('a malformed Workspace version is refused with a reason and never throws', 
       throw new Error('no version for you');
     },
   };
+  const revoked = Proxy.revocable({}, {});
+  revoked.revoke();
   const fine: WorkspaceExtension = {
     id: 'fine',
     workspaceVersion: WORKSPACE_VERSION,
@@ -549,6 +551,8 @@ test('a malformed Workspace version is refused with a reason and never throws', 
   const offers = [
     ...odd.map(([id, workspaceVersion]) => ({ id, workspaceVersion })),
     throwing,
+    { id: 'revoked', workspaceVersion: revoked.proxy },
+    revoked.proxy,
     null,
     7,
     { workspaceVersion: 2n },
@@ -564,6 +568,8 @@ test('a malformed Workspace version is refused with a reason and never throws', 
   const rest = refused.slice(odd.length).map(({ reason }) => reason);
   assert.deepEqual(rest, [
     'throwing names a Workspace version that cannot be read.',
+    'revoked names a Workspace version that cannot be read.',
+    'A plugin with no id names a Workspace version that cannot be read.',
     'null was offered to Workspace, which is not a plugin.',
     '7 was offered to Workspace, which is not a plugin.',
     'A plugin with no id names Workspace version 2n, which is not a version number.',

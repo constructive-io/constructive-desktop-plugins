@@ -35,18 +35,10 @@ function describe(value: unknown): string {
   return typeof value === 'object' ? 'an object' : `a ${typeof value}`;
 }
 
-// Why Workspace cannot load this, or null when it can. It never throws: one
-// malformed plugin must not stop the others from loading.
-export function incompatibility(offer: Versioned): string | null {
-  const id = idOf(offer);
-  let built: unknown;
-  try {
-    if (!offer || !['object', 'function'].includes(typeof offer))
-      return `${describe(offer)} was offered to Workspace, which is not a plugin.`;
-    built = offer.workspaceVersion;
-  } catch {
-    return `${id} names a Workspace version that cannot be read.`;
-  }
+function reasonFor(offer: Versioned, id: string): string | null {
+  if (!offer || !['object', 'function'].includes(typeof offer))
+    return `${describe(offer)} was offered to Workspace, which is not a plugin.`;
+  const built: unknown = offer.workspaceVersion;
   if (built === undefined) return null;
   if (typeof built !== 'number' || !Number.isInteger(built) || built < 0)
     return `${id} names Workspace version ${describe(built)}, which is not a version number.`;
@@ -55,6 +47,18 @@ export function incompatibility(offer: Versioned): string | null {
   if (built < OLDEST_SUPPORTED_VERSION)
     return `${id} was built for Workspace version ${built}, and this Workspace supports versions ${OLDEST_SUPPORTED_VERSION} to ${WORKSPACE_VERSION}. Update ${id} to use it.`;
   return null;
+}
+
+// Why Workspace cannot load this, or null when it can. It never throws: one
+// malformed plugin must not stop the others from loading.
+export function incompatibility(offer: Versioned): string | null {
+  const id = idOf(offer);
+  try {
+    return reasonFor(offer, id);
+  } catch {
+    // A getter that throws, a revoked proxy.
+    return `${id} names a Workspace version that cannot be read.`;
+  }
 }
 
 // Splits what plugins offer into what loads and what is refused, with the
