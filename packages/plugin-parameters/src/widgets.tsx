@@ -123,11 +123,11 @@ function SliderField({ props }: BlockProps) {
   };
   return (
     <Field props={field}>
-      <span className="flex items-center gap-2">
+      <span className="flex flex-wrap items-center gap-2">
         <input
           type="range"
           aria-label={field.label ?? field.name}
-          className="h-1.5 min-w-0 flex-1 cursor-pointer accent-primary"
+          className="h-1.5 min-w-16 flex-1 cursor-pointer accent-primary"
           min={min}
           max={max}
           step={step}
@@ -138,27 +138,29 @@ function SliderField({ props }: BlockProps) {
           onKeyUp={give}
           onBlur={give}
         />
-        <Input
-          key={shown}
-          size="sm"
-          className="w-16 shrink-0 font-mono"
-          type="number"
-          aria-label={`${field.label ?? field.name} value`}
-          min={min}
-          max={max}
-          step="any"
-          disabled={field.disabled}
-          defaultValue={String(shown)}
-          onKeyDown={(event) =>
-            event.key === 'Enter' && event.currentTarget.blur()
-          }
-          onBlur={(event) => {
-            const typed = Number(event.target.value);
-            if (!event.target.value.trim() || Number.isNaN(typed))
-              event.target.value = String(shown);
-            else if (typed !== value) setValue(typed);
-          }}
-        />
+        <span className="w-16 shrink-0">
+          <Input
+            key={shown}
+            size="sm"
+            className="w-full font-mono"
+            type="number"
+            aria-label={`${field.label ?? field.name} value`}
+            min={min}
+            max={max}
+            step="any"
+            disabled={field.disabled}
+            defaultValue={String(shown)}
+            onKeyDown={(event) =>
+              event.key === 'Enter' && event.currentTarget.blur()
+            }
+            onBlur={(event) => {
+              const typed = Number(event.target.value);
+              if (!event.target.value.trim() || Number.isNaN(typed))
+                event.target.value = String(shown);
+              else if (typed !== value) setValue(typed);
+            }}
+          />
+        </span>
       </span>
     </Field>
   );
