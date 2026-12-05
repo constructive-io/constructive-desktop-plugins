@@ -276,6 +276,13 @@ test('a reference cannot loop, fit the wrong type or outlive its node', () => {
     'run',
   ]);
   assert.equal(flowOf(store.getSnapshot()).values.label, '58.500');
+  // Completion offers what the command takes: node.parameter, then a node.
+  const refer = graphCommands.find((spec) => spec.name === 'graph.refer');
+  const offered = (arg: string) =>
+    refer.complete(arg, store.getSnapshot()).map((s) => s.value);
+  assert.ok(offered('to').includes('label.decimals'));
+  assert.equal(offered('to').includes('label'), false);
+  assert.ok(offered('from').includes('quantity'));
   assert.match(refused(store, 'refer price.value label'), /loop/);
   assert.match(refused(store, 'refer price.value price'), /loop/);
   assert.match(refused(store, 'refer label.nope price'), /no parameter/);

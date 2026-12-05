@@ -305,7 +305,16 @@ export const graphCommands: CommandSpec[] = [
         from: { type: 'string', description: 'The node the value comes from.' },
       },
     },
-    complete: nodes,
+    // The first word is a parameter of a node, the second a node.
+    complete: (arg, state) =>
+      arg === 'to'
+        ? flowOf(state).graph.nodes.flatMap((n) =>
+            NODE_TYPES[n.type].props.map((prop) => ({
+              value: `${n.name}.${prop.name}`,
+              detail: prop.type,
+            }))
+          )
+        : nodes(arg, state),
     run: (state, args) => {
       const [name, key, ...rest] = String(args.to).split('.');
       if (!key || rest.length) fail(`"${args.to}" is not node.parameter.`);
