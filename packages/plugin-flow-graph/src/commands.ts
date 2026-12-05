@@ -435,7 +435,7 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         ],
         edges: [
           ...coming.map((e) => ({
-            src: { node: `input_${e.src.node}`, port: outOf(GRAPH_INPUT) },
+            src: { node: `input_${e.src.node}`, port: 'value' },
             dst: e.dst,
           })),
           ...graph.edges.filter(
@@ -444,7 +444,12 @@ const SUBNET_COMMANDS: CommandSpec[] = [
           ...(giver
             ? [
                 {
-                  src: { node: giver, port: 'out' },
+                  src: {
+                    node: giver,
+                    port:
+                      graph.edges.find((e) => e.src.node === giver)?.src.port ??
+                      'out',
+                  },
                   dst: { node: 'output_out', port: 'value' },
                 },
               ]
@@ -899,7 +904,7 @@ export const graphCommands: CommandSpec[] = [
     complete: nodes,
     run: (state, args) => {
       const from = nodeOf(state, args.from);
-      const src = { node: from.name, port: outOf(from.type) };
+      const src = { node: from.name, port: outOf(from, typesOf(state)) };
       const dst = inputOf(state, args.to);
       const { graph, scope } = flowOf(state);
       // An input takes one wire: a new one replaces the old.

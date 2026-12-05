@@ -144,11 +144,6 @@ export const NODE_TYPES: Record<string, NodeType> = {
 };
 
 export const BOUNDARY = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP];
-// The port a node gives its value on: `value` for what comes into a subnet,
-// as FBP names it, and `out` for every other node.
-export const outOf = (type: string) =>
-  type === GRAPH_INPUT || type === GRAPH_PROP ? 'value' : 'out';
-
 // A plugin adds a node type of its own: what it takes, what can be set on it
 // and what it computes. From then on it is added, set, run, listed and
 // checked as the ones above are. Gives the way to take it out again.
@@ -199,6 +194,16 @@ export const definitionOf = (node: Node, types: Node[]) => {
   return found && types.find((type) => type.name === found.name);
 };
 
+// The port a node gives its value on, as FBP names it: `value` for a node on
+// the boundary of a subnet, the port the output node inside names for a
+// subnet or a node of a type made from one, and `out` for every other node.
+export const outOf = (node: Node, types: Node[] = []): string => {
+  if (BOUNDARY.includes(node.type)) return 'value';
+  const body = node.type === SUBNET ? node : definitionOf(node, types);
+  const out = body?.nodes?.find((n) => n.type === GRAPH_OUTPUT);
+  return (out && (portNameOf(out) || out.name)) || 'out';
+};
+
 // What a node takes and lets be set. A subnet has no type of its own: both
 // are read from the boundary nodes inside it, and for an instance from the
 // ones inside its definition.
@@ -243,7 +248,7 @@ export const nodeDefinitions = (types: Node[] = []): NodeDefinition[] => [
       type: 'json',
       optional: true,
     })),
-    outputs: [{ name: outOf(name), type: 'json' }],
+    outputs: [{ name: outOf({ name, type: name }), type: 'json' }],
     props: type.props.map((prop) => ({
       ...prop,
       options: prop.options && [...prop.options],
@@ -259,7 +264,7 @@ export const nodeDefinitions = (types: Node[] = []): NodeDefinition[] => [
         type: 'json',
         optional: true,
       })),
-      outputs: [{ name: 'out', type: 'json' }],
+      outputs: [{ name: outOf({ ...types[at], type: SUBNET }), type: 'json' }],
       props: type.props.map((prop) => ({
         ...prop,
         options: prop.options && [...prop.options],

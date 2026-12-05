@@ -827,3 +827,53 @@ test('the palette finds every type there is to add, and FBP runs the flow', asyn
     remove();
   }
 });
+
+test('a wire is named by the port FBP gives the value on', async () => {
+  // The output of the subnet is renamed, and a node inside reads the node on
+  // its boundary: FBP names those ports `net` and `value`.
+  const store = flow([
+    ...SUBNET,
+    'disconnect result.in',
+    'dive pricing',
+    'param portName net --node output_out',
+    'add-node format --name copy',
+    'connect output_out copy.in',
+    'surface',
+    'connect pricing result.in',
+    'define pricing',
+  ]);
+  const all = values(store);
+  assert.equal(all.result, '$70.20');
+  const { root, types } = flowOf(store.getSnapshot());
+  assert.deepEqual(
+    root.edges?.find((edge) => edge.dst.node === 'result')?.src,
+    { node: 'pricing', port: 'net' }
+  );
+  assert.deepEqual(
+    types[0].edges?.find((edge) => edge.dst.node === 'copy')?.src,
+    { node: 'output_out', port: 'value' }
+  );
+  const definitions = nodeDefinitions(types);
+  assert.deepEqual(validateGraph(root, { definitions }), []);
+  assert.equal(
+    await evaluate(
+      { ...root, definitions: definitions.filter((d) => d.graph) },
+      {
+        definitions: definitions.map((definition) =>
+          definition.graph
+            ? definition
+            : {
+                ...definition,
+                impl: (
+                  inputs: Record<string, Json>,
+                  props: Record<string, Json>
+                ) => ({ out: NODE_TYPES[definition.name].run(inputs, props) }),
+              }
+        ),
+        outputNode: 'result',
+        outputPort: 'out',
+      }
+    ),
+    all.result
+  );
+});
