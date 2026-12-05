@@ -347,6 +347,12 @@ test('what does not make sense is refused, and says why', () => {
     refused(store, 'subnet both --nodes price,quantity') ?? '',
     /gives one value/
   );
+  // price reaches result through pricing, so pricing would be fed by the
+  // subnet and feed it too.
+  assert.match(
+    refused(store, 'subnet around --nodes price,result') ?? '',
+    /pricing sits between/
+  );
   store.runLine('dive pricing');
   assert.match(
     refused(store, 'promote rate.value') ?? '',

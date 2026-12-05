@@ -298,6 +298,22 @@ const SUBNET_COMMANDS: CommandSpec[] = [
       );
       // One input for each node outside that feeds it, named after it.
       const sources = [...new Set(coming.map((e) => e.src.node))];
+      // A node left outside that sits between two of them would be fed by
+      // the subnet and feed it too.
+      const links = [...graph.edges, ...refsIn(graph, scope)];
+      const reached = new Set<string>();
+      const walk = going.map((e) => e.dst.node);
+      for (let node = walk.pop(); node; node = walk.pop()) {
+        if (reached.has(node) || moved.has(node)) continue;
+        reached.add(node);
+        for (const link of links)
+          if (link.src.node === node) walk.push(link.dst.node);
+      }
+      const between = sources.find((node) => reached.has(node));
+      if (between)
+        fail(
+          `${between} sits between the nodes of the subnet: put it in too, or leave one of them out.`
+        );
       const givers = [...new Set(going.map((e) => e.src.node))];
       if (givers.length > 1)
         fail(
