@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Graph } from '@fbp/types';
+import type { Graph } from '@fbp/spec';
 
 import { createFlowsApi } from '../flows-api.ts';
 

@@ -1,4 +1,5 @@
-import type { Edge, Graph, Node } from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP, SUBNET } from '@fbp/spec';
+import type { Edge, Graph, Node } from '@fbp/spec';
 
 /** Places nodes in columns, and takes each wire as `node.port`. */
 function flow(columns: Omit<Node, 'meta'>[][], wires: [from: string, to: string][]) {
@@ -27,12 +28,12 @@ function step(name: string, type: string, values: Record<string, unknown> = {}):
 }
 
 const input = (name: string, values: Record<string, unknown> = {}) =>
-  step(name, 'graphInput', { portName: name, ...values });
-const output = (name: string) => step(name, 'graphOutput', { portName: name });
+  step(name, GRAPH_INPUT, { portName: name, ...values });
+const output = (name: string) => step(name, GRAPH_OUTPUT, { portName: name });
 
 const addTax: Omit<Node, 'meta'> = {
   name: 'add tax',
-  type: 'subnet',
+  type: SUBNET,
   ...flow(
     [[input('net')], [step('with tax', 'math:multiply', { b: 1.08 })], [output('gross')]],
     [['net.value', 'with tax.a'], ['with tax.product', 'gross.value']],
@@ -41,7 +42,7 @@ const addTax: Omit<Node, 'meta'> = {
 
 const price: Omit<Node, 'meta'> = {
   name: 'price',
-  type: 'subnet',
+  type: SUBNET,
   ...flow(
     [
       [input('count')],
@@ -96,7 +97,7 @@ export const kitchenSink: Graph = {
         step('customer', 'json:split', { keys: ['id', 'customer'] }),
         step('either way', 'flow:merge'),
         step('one text', 'text:join', { separator: ' / ' }),
-        step('currency', 'graphProp', { propName: 'currency', value: 'USD' }),
+        step('currency', GRAPH_PROP, { propName: 'currency', value: 'USD' }),
       ],
       [
         step('total as text', 'flow:coerce', { type: 'string' }),

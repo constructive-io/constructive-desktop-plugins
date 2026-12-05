@@ -1,7 +1,7 @@
 import { cn } from '@constructive-io/ui';
 import { Spinner } from '@constructive-io/ui/spinner';
 import { Switch } from '@constructive-io/ui/switch';
-import type { Graph } from '@fbp/types';
+import type { Graph } from '@fbp/spec';
 import { Check, ChevronRight, Circle, Square, X } from 'lucide-react';
 import { useState } from 'react';
 

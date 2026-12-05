@@ -1,7 +1,9 @@
+import { interfaceOf } from '../canvas-model.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Graph, Node } from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP, SUBNET } from '@fbp/spec';
+import type { Graph, Node } from '@fbp/spec';
 
 import {
   connect,
@@ -30,7 +32,6 @@ test('a moved node and reconnected wire round-trip without losing graph metadata
   };
   const edited = disconnect(moveNode(graph, 'text', 80, 25), edgeKey(graph.edges[0]));
   assert.deepEqual(edited.edges, []);
-  assert.ok(ports(edited, edited.nodes[1], 'inputs').some((port) => port.name === 'message'));
   const reloaded = readGraph(JSON.parse(JSON.stringify(connect(edited, src, dst))));
   assert.deepEqual(reloaded?.nodes[0].meta, {
     description: 'Welcome',
@@ -48,7 +49,6 @@ test('renaming preserves wires and groups; deletion removes only dependent refer
       { name: 'b', type: 'template' },
     ],
     edges: [{ src: { node: 'a', port: 'value' }, dst: { node: 'b', port: 'text' } }],
-    groups: [{ name: 'both', nodes: ['a', 'b'] }],
   };
   assert.throws(() => renameNode(graph, graph.nodes[0], ' b '), /already in use/);
   assert.throws(() => renameNode(graph, graph.nodes[0], ' '), /Enter a name/);
@@ -57,24 +57,21 @@ test('renaming preserves wires and groups; deletion removes only dependent refer
     src: { node: 'greeting', port: 'value' },
     dst: { node: 'b', port: 'text' },
   });
-  assert.deepEqual(renamed.groups?.[0].nodes, ['greeting', 'b']);
   const removed = removeNode(renamed, renamed.nodes[0]);
   assert.deepEqual(removed.nodes, [graph.nodes[1]]);
   assert.deepEqual(removed.edges, []);
-  assert.deepEqual(removed.groups?.[0].nodes, ['b']);
 });
 
 test('renaming boundary nodes updates the graph interface without breaking internal wires', () => {
   const graph: Graph = {
     name: 'boundary',
-    inputs: [{ name: 'text', type: 'string', description: 'External message' }],
     nodes: [
       {
         name: 'input',
-        type: 'graphInput',
+        type: GRAPH_INPUT,
         props: [{ name: 'portName', type: 'string', value: 'text' }],
       },
-      { name: 'property', type: 'graphProp' },
+      { name: 'property', type: GRAPH_PROP },
     ],
     edges: [
       {
@@ -84,14 +81,13 @@ test('renaming boundary nodes updates the graph interface without breaking inter
     ],
   };
   const input = renameNode(graph, graph.nodes[0], 'message');
-  assert.deepEqual(input.inputs, [
-    { name: 'message', type: 'string', description: 'External message' },
-  ]);
+  // Nothing of the interface is stored: it is read from the boundary nodes.
+  assert.deepEqual(interfaceOf(input).inputs, [{ name: 'message', type: 'any' }]);
   assert.deepEqual(input.edges, graph.edges);
   assert.equal(input.nodes[0].props?.[0].value, 'message');
   const prop = renameNode(input, input.nodes[1], 'setting');
-  assert.equal(prop.props?.[0].name, 'setting');
-  assert.deepEqual(removeNode(prop, prop.nodes[0]).inputs, []);
+  assert.equal(interfaceOf(prop).props[0].name, 'setting');
+  assert.deepEqual(interfaceOf(removeNode(prop, prop.nodes[0])).inputs, []);
 });
 
 test('property edits add undeclared values and preserve typed false, zero and empty strings', () => {
@@ -137,7 +133,7 @@ test('new nodes start at the origin or to the right of placed and auto-laid-out 
 
 test('a nested flow loads only when the canvas can read its nodes and wires', () => {
   const child = { name: 'text', type: 'const:string', props: [{ name: 'value', type: 'string', value: 'hello' }] };
-  const subnet: Node = { name: 'subnet', type: 'subnet', nodes: [child], edges: [] };
+  const subnet: Node = { name: 'subnet', type: SUBNET, nodes: [child], edges: [] };
   const flow: Graph = { name: 'parent', nodes: [subnet], edges: [] };
   assert.deepEqual(readGraph(flow), flow);
   assert.equal(readGraph({ ...flow, nodes: [{ ...subnet, nodes: [{ ...child, props: {} }] }] }), null);
@@ -148,13 +144,13 @@ test('adding a boundary does not reuse an authored name in a gap between node ID
   const graph: Graph = {
     name: 'flow',
     nodes: [
-      { name: 'graphInput1', type: 'graphInput' },
-      { name: 'graphInput3', type: 'graphInput' },
+      { name: 'graphInput1', type: GRAPH_INPUT },
+      { name: 'graphInput3', type: GRAPH_INPUT },
     ],
     edges: [],
   };
-  assert.equal(nextName(graph, 'graphInput'), 'graphInput2');
+  assert.equal(nextName(graph, GRAPH_INPUT), 'graphInput2');
   const renamed = renameNode(graph, graph.nodes[0], 'graphInput2');
-  assert.equal(nextName(renamed, 'graphInput'), 'graphInput4');
-  assert.equal(nextName(renamed, 'graphOutput'), 'graphOutput1');
+  assert.equal(nextName(renamed, GRAPH_INPUT), 'graphInput4');
+  assert.equal(nextName(renamed, GRAPH_OUTPUT), 'graphOutput1');
 });

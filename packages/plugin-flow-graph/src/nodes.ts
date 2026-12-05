@@ -12,68 +12,47 @@ import {
   type PropDefinition,
   propNameOf,
   propsOf,
-  type PropsOf,
   resolveRef,
   type Scope,
   SUBNET,
   definitionType,
   findDefinition,
+  valueAt,
 } from '@constructive-desktop/plugin-workspace/kit';
+import { mathDefinitions, type NodeDefinitionWithImpl } from '@fbp/evaluator';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
 export const ID = 'graph';
 
-// The node types of the sample flow: what goes in, what can be set, and what
-// comes out.
-export type NodeType = {
-  summary: string;
-  inputs: string[];
-  // What can be set on a node, as FBP property definitions.
-  props: readonly PropDefinition[];
-  run(inputs: Record<string, Json>, params: Record<string, Json>): Json;
-};
+// Node types are FBP node definitions, and a node names its type the FBP
+// way, category:name (math:add). Nothing here is found by a name of its own:
+//   core:       what a flow is built of: subnet, graphInput, graphOutput,
+//               graphProp. They are @fbp/spec's, as are their names.
+//   const:, math:  the nodes @fbp/evaluator ships, used as they are.
+//   workspace:  the nodes only Workspace has.
+//   asset:      a subnet made into a type, kept in the graph's `definitions`.
+// Every definition and the graph are of one context, the one FBP runs as
+// JavaScript.
+export const CONTEXT = 'js';
+export const WORKSPACE = 'workspace';
+export const ASSET = 'asset';
 
-// A node type whose `run` gets each parameter as the type its definition
-// gives it: a number, text, or one of its options.
-const nodeType = <const D extends readonly PropDefinition[]>(type: {
-  summary: string;
-  inputs: string[];
-  props: D;
-  run(inputs: Record<string, Json>, params: PropsOf<D>): Json;
-}) => type as NodeType;
+// A node type: an FBP definition with the function that computes it. A node
+// gives one value, the first output its definition names.
+export type NodeType = NodeDefinitionWithImpl;
 
-const number = (value: Json) => Number(value ?? 0);
+export const typeId = (definition: Pick<NodeDefinition, 'category' | 'name'>) =>
+  definitionType(definition);
+export const typeName = (name: string) => typeId({ category: ASSET, name });
 
-export const NODE_TYPES: Record<string, NodeType> = {
-  number: nodeType({
-    summary: 'A number.',
-    inputs: [],
-    props: [{ name: 'value', type: 'number', default: 0 }],
-    run: (_, { value }) => value,
-  }),
-  math: nodeType({
-    summary: 'Adds, subtracts, multiplies or divides two numbers.',
-    inputs: ['a', 'b'],
-    props: [
-      {
-        name: 'op',
-        type: 'string',
-        default: 'add',
-        options: ['add', 'subtract', 'multiply', 'divide'],
-      },
-    ],
-    run: ({ a, b }, { op }) =>
-      op === 'subtract'
-        ? number(a) - number(b)
-        : op === 'multiply'
-          ? number(a) * number(b)
-          : op === 'divide'
-            ? number(a) / number(b)
-            : number(a) + number(b),
-  }),
-  format: nodeType({
-    summary: 'Puts text before and after a value.',
-    inputs: ['in'],
+const own: NodeType[] = [
+  {
+    context: CONTEXT,
+    category: WORKSPACE,
+    name: 'format',
+    description: 'Puts text before and after a value.',
+    inputs: [{ name: 'in', type: 'any', optional: true }],
+    outputs: [{ name: 'value', type: 'string' }],
     props: [
       { name: 'prefix', type: 'string', default: '' },
       { name: 'suffix', type: 'string', default: '' },
@@ -84,31 +63,49 @@ export const NODE_TYPES: Record<string, NodeType> = {
         schema: { minimum: 0, maximum: 100 },
       },
     ],
-    run: (inputs, { prefix, suffix, decimals }) =>
-      `${prefix}${
+    impl: (inputs, { prefix, suffix, decimals }) => ({
+      value: `${prefix}${
         typeof inputs.in === 'number'
           ? inputs.in.toFixed(decimals)
           : (inputs.in ?? '')
       }${suffix}`,
-  }),
-  output: nodeType({
-    summary: 'The result of the flow.',
-    inputs: ['in'],
-    props: [],
-    run: (inputs) => inputs.in ?? null,
-  }),
-  // The boundary of a subnet: what it takes, gives and lets be set. Their
-  // values come from the subnet they are in, so `evaluate` gives them.
-  [GRAPH_INPUT]: nodeType({
+    }),
+  },
+  {
+    context: CONTEXT,
+    category: WORKSPACE,
+    name: 'output',
+    description: 'The result of the flow.',
+    inputs: [{ name: 'in', type: 'any', optional: true }],
+    outputs: [{ name: 'value', type: 'any' }],
+    impl: (inputs) => ({ value: inputs.in ?? null }),
+  },
+];
+
+// Every node type there is, by its type: FBP's, Workspace's, and the ones
+// plugins add.
+const REGISTRY = new Map<string, NodeType>(
+  [...mathDefinitions, ...own].map((type) => [typeId(type), type])
+);
+export const nodeTypes = (): NodeType[] => [...REGISTRY.values()];
+
+// The boundary of a subnet: what it takes, gives and lets be set. Their
+// values come from the subnet they are in, so `evaluate` gives them.
+type Shape = {
+  summary: string;
+  inputs: string[];
+  props: readonly PropDefinition[];
+};
+const STRUCTURAL: Record<string, Shape> = {
+  [GRAPH_INPUT]: {
     summary: 'A value coming into the subnet.',
     inputs: [],
     props: [
       { name: 'portName', type: 'string', default: '' },
       { name: 'dataType', type: 'string', default: 'json' },
     ],
-    run: () => null,
-  }),
-  [GRAPH_OUTPUT]: nodeType({
+  },
+  [GRAPH_OUTPUT]: {
     summary: 'The value the subnet gives.',
     // `value`, as FBP names what a graphOutput takes.
     inputs: ['value'],
@@ -116,9 +113,8 @@ export const NODE_TYPES: Record<string, NodeType> = {
       { name: 'portName', type: 'string', default: '' },
       { name: 'dataType', type: 'string', default: 'json' },
     ],
-    run: (inputs) => inputs.value ?? null,
-  }),
-  [GRAPH_PROP]: nodeType({
+  },
+  [GRAPH_PROP]: {
     summary: 'A parameter of the subnet, and how its field is shown.',
     inputs: [],
     props: [
@@ -139,155 +135,134 @@ export const NODE_TYPES: Record<string, NodeType> = {
       { name: 'schema', type: 'json' },
       { name: 'required', type: 'boolean', default: false },
     ],
-    run: () => null,
-  }),
+  },
 };
 
 export const BOUNDARY = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP];
-// A plugin adds a node type of its own: what it takes, what can be set on it
-// and what it computes. From then on it is added, set, run, listed and
-// checked as the ones above are. Gives the way to take it out again.
-export function registerNodeType(name: string, type: NodeType): () => void {
-  if (!/^[\w-]+$/.test(name))
-    throw new Error('A node type name is letters, digits, - or _.');
-  if (name === SUBNET || isNodeType(name))
-    throw new Error(`There is already a node type "${name}".`);
-  NODE_TYPES[name] = type;
+const CORE = [SUBNET, ...BOUNDARY];
+// The name in a type, for showing it: subnet for core:subnet.
+export const nameOf = (type: string) => type.slice(type.indexOf(':') + 1);
+
+// A plugin adds a node type of its own: an FBP definition of its own
+// category, with what it computes. From then on it is added, set, run, listed
+// and checked as the ones above are. Gives the way to take it out again.
+export function registerNodeType(type: NodeType): () => void {
+  // No "/" (it separates node paths) and no ":" (it separates category and name).
+  if (
+    ![type.context, type.category, type.name].every((part) =>
+      /^[\w-]+$/.test(part)
+    )
+  )
+    throw new Error(
+      'A node type has a context, a category and a name of letters, digits, - or _.'
+    );
+  const id = typeId(type);
+  if (type.category === 'core')
+    throw new Error(`"${id}" is one of the types a flow is built of.`);
+  if (type.category === ASSET)
+    throw new Error(`"${ASSET}" is the category of subnets made into types.`);
+  if (REGISTRY.has(id))
+    throw new Error(`There is already a node type "${id}".`);
+  if (!type.impl || type.outputs?.length !== 1)
+    throw new Error('A node type computes one output.');
+  REGISTRY.set(id, type);
   return () => {
-    if (NODE_TYPES[name] === type) delete NODE_TYPES[name];
+    if (REGISTRY.get(id) === type) REGISTRY.delete(id);
   };
 }
 
-// A subnet made into a type is kept once, as a node of the folder
-// /definitions named as the type is: its nodes and wires are what every node
-// of that type runs. Such a node (an instance) holds only its own values, and
-// its type is the FBP one for a definition, category:name (asset:pricing).
-// `defineSubnet`, `instanceToSubnet` and `findDefinition` of @fbp/spec do the
-// converting and the looking up: to them the folder is the `definitions` of
-// the graph, each node of it the graph of one definition.
-export const TYPES = 'definitions';
-export const ASSET = 'asset';
-export const typeName = (name: string) =>
-  definitionType({ category: ASSET, name });
-export const definitionsOf = (types: Node[]): NodeDefinition[] =>
-  types.map((type) => ({
-    context: '',
-    category: ASSET,
-    name: type.name,
-    graph: {
-      name: type.name,
-      nodes: type.nodes ?? [],
-      edges: type.edges ?? [],
-    },
-  }));
-// The node of /definitions a definition is kept as.
-export const typeOfDefinition = (definition: NodeDefinition): Node => ({
-  name: definition.name,
-  type: SUBNET,
-  nodes: definition.graph?.nodes ?? [],
-  edges: definition.graph?.edges ?? [],
-});
-// A node type there is, by its own name only: not `constructor`.
-export const isNodeType = (type: string) => Object.hasOwn(NODE_TYPES, type);
-export const definitionOf = (node: Node, types: Node[]) => {
-  const found = findDefinition({ definitions: definitionsOf(types) }, node);
-  return found && types.find((type) => type.name === found.name);
+// The definition a node is of, found the FBP way, by its context, category
+// and name: a registered one, or one of the graph's (`stored`), which is a
+// subnet made into a type and holds the nodes every node of it runs.
+export const definitionFor = (
+  node: Pick<Node, 'type' | 'context'>,
+  stored: NodeDefinition[] = []
+): NodeType | undefined =>
+  findDefinition(
+    { context: CONTEXT, definitions: [...REGISTRY.values(), ...stored] },
+    node
+  );
+// The same, when it is a subnet made into a type.
+export const definitionOf = (node: Node, stored: NodeDefinition[]) => {
+  const found = definitionFor(node, stored);
+  return found?.graph ? found : undefined;
 };
+const bodyOf = (node: Node, stored: NodeDefinition[]): Scope | undefined =>
+  node.type === SUBNET
+    ? { nodes: node.nodes ?? [], edges: node.edges ?? [] }
+    : definitionOf(node, stored)?.graph;
 
-// The port a node gives its value on, as FBP names it: `value` for a node on
-// the boundary of a subnet, the port the output node inside names for a
-// subnet or a node of a type made from one, and `out` for every other node.
-export const outOf = (node: Node, types: Node[] = []): string => {
+// The port a node gives its value on: `value` for a node on the boundary of
+// a subnet, the port the output node inside names for a subnet or a node of a
+// type made from one, and the one its definition names for every other node.
+export const outOf = (node: Node, stored: NodeDefinition[] = []): string => {
   if (BOUNDARY.includes(node.type)) return 'value';
-  const body = node.type === SUBNET ? node : definitionOf(node, types);
-  const out = body?.nodes?.find((n) => n.type === GRAPH_OUTPUT);
-  return (out && (portNameOf(out) || out.name)) || 'out';
+  const body = bodyOf(node, stored);
+  if (!body) return definitionFor(node, stored)?.outputs?.[0]?.name ?? 'value';
+  const out = body.nodes.find((n) => n.type === GRAPH_OUTPUT);
+  return (out && (portNameOf(out) || out.name)) || 'value';
 };
 
 // What a node takes and lets be set. A subnet has no type of its own: both
 // are read from the boundary nodes inside it, and for an instance from the
 // ones inside its definition.
-export function typeOf(
-  node: Node,
-  types: Node[] = []
-): Pick<NodeType, 'summary' | 'inputs' | 'props'> {
-  const body = node.type === SUBNET ? node : definitionOf(node, types);
-  if (!body)
-    return isNodeType(node.type)
-      ? NODE_TYPES[node.type]
-      : {
-          summary: `A ${node.type} node, a type that is not there.`,
-          inputs: [],
-          props: [],
-        };
+export function typeOf(node: Node, stored: NodeDefinition[] = []): Shape {
+  if (Object.hasOwn(STRUCTURAL, node.type)) return STRUCTURAL[node.type];
+  const body = bodyOf(node, stored);
+  const found = definitionFor(node, stored);
+  if (body)
+    return {
+      summary:
+        node.type === SUBNET
+          ? 'A subnet: nodes kept together as one.'
+          : `A ${found!.name}: a subnet made into a type.`,
+      inputs: derivePorts(body).inputs.map((port) => port.name),
+      props: derivePropDefinitions(body),
+    };
+  if (!found)
+    return {
+      summary: `A ${node.type} node, a type that is not there.`,
+      inputs: [],
+      props: [],
+    };
   return {
-    summary:
-      body === node
-        ? 'A subnet: nodes kept together as one.'
-        : `A ${body.name}: a subnet made into a type.`,
-    inputs: derivePorts(body).inputs.map((port) => port.name),
-    props: derivePropDefinitions(body),
+    summary: found.description ?? '',
+    inputs: (found.inputs ?? []).map((port) => port.name),
+    props: (found.props ?? []) as PropDefinition[],
   };
 }
 
 // Where a level of the flow is in the workspace: /graph, /graph/pricing.
 export const pathOf = (scope: string) => `/${ID}${scope && `/${scope}`}`;
 
-// Every type a node can be, as FBP node definitions: the ones registered,
-// and the subnets made into types (`types`, the nodes of /definitions) with
-// what each takes and lets be set. `validateGraph` and any other FBP tool
-// check a flow against them.
-export const nodeDefinitions = (types: Node[] = []): NodeDefinition[] => [
-  ...Object.entries(NODE_TYPES).map(([name, type]) => ({
-    context: '',
-    category: 'core',
-    name,
-    description: type.summary,
-    inputs: type.inputs.map((input) => ({
-      name: input,
-      type: 'json',
-      optional: true,
-    })),
-    outputs: [{ name: outOf({ name, type: name }), type: 'json' }],
-    props: type.props.map((prop) => ({
-      ...prop,
-      options: prop.options && [...prop.options],
-    })),
-  })),
-  ...definitionsOf(types).map((definition, at) => {
-    const type = typeOf({ ...types[at], type: SUBNET });
-    return {
-      ...definition,
-      description: type.summary,
-      inputs: type.inputs.map((input) => ({
-        name: input,
-        type: 'json',
-        optional: true,
-      })),
-      outputs: [{ name: outOf({ ...types[at], type: SUBNET }), type: 'json' }],
-      props: type.props.map((prop) => ({
-        ...prop,
-        options: prop.options && [...prop.options],
-      })),
-    };
-  }),
-];
+// Every type registered here, as FBP node definitions. With the graph's own
+// definitions (the subnets made into types, kept in the graph) they are all
+// a node can be: `validateGraph` and any other FBP tool check a flow against
+// them, and the evaluator of FBP runs it with them.
+export const nodeDefinitions = (): NodeType[] => [...REGISTRY.values()];
 
-// What "add-node" takes at a level of the flow, each with what it is: the
-// canvas, the command line and the command palette all list these.
-export const addable = (types: Node[], scope: string) =>
-  [
-    ...Object.entries(NODE_TYPES).map(([value, type]) => ({
-      value,
-      detail: type.summary,
-    })),
-    { value: SUBNET, detail: 'An empty subnet.' },
-    ...types.map((type) => ({
-      value: type.name,
-      detail: `A ${type.name}: a subnet made into a type.`,
-    })),
-    // The boundary of a subnet is added inside one.
-  ].filter(({ value }) => Boolean(scope) || !BOUNDARY.includes(value));
+// What "add-node" takes at a level of the flow, each by its type and with
+// the name a new node of it starts from and what it is: the canvas, the
+// command line and the command palette all list these.
+export const addable = (stored: NodeDefinition[], scope: string) => [
+  ...[...REGISTRY.values()].map((type) => ({
+    value: typeId(type),
+    stem: type.name,
+    detail: type.description ?? '',
+  })),
+  { value: SUBNET, stem: nameOf(SUBNET), detail: 'An empty subnet.' },
+  // The boundary of a subnet is added inside one.
+  ...(scope ? BOUNDARY : []).map((value) => ({
+    value,
+    stem: nameOf(value),
+    detail: STRUCTURAL[value].summary,
+  })),
+  ...stored.map((type) => ({
+    value: typeId(type),
+    stem: type.name,
+    detail: `A ${type.name}: a subnet made into a type.`,
+  })),
+];
 
 export const sourceOf = (graph: Scope, node: string, port: string) =>
   graph.edges.find(
@@ -304,11 +279,11 @@ export const refsIn = (graph: Scope, scope = '') =>
 // `read` gives the value a parameter refers to outside the flow, such as
 // /workspace.focus. Throws when the flow has a loop or a node gives no usable
 // number.
-// `types` are the definitions an instance runs.
+// `stored` are the graph's definitions, which an instance runs.
 export function evaluate(
   graph: Graph,
   read: (ref: string) => Json | undefined = () => undefined,
-  types: Node[] = []
+  stored: NodeDefinition[] = []
 ): Record<string, Json> {
   const all: Record<string, Json> = {};
   // The values of one level. `outer` is what the subnet it is was given.
@@ -319,7 +294,7 @@ export function evaluate(
     // The types being run above this level: one cannot hold itself.
     running: string[] = [],
     // The instance this level is inside of, whose nodes are kept in its type.
-    stored?: { at: string; type: string }
+    held?: { at: string; graph: Scope }
   ) => {
     const values = new Map<string, Json>();
     const refs = refsIn(scope, at);
@@ -330,9 +305,10 @@ export function evaluate(
       const node = scope.nodes.find((n) => n.name === name);
       const key = at ? `${at}/${name}` : name;
       if (!node) throw new Error(`The flow has no node "${key}".`);
-      const type = typeOf(node, types);
-      const definition = definitionOf(node, types);
-      if (!definition && node.type !== SUBNET && !isNodeType(node.type))
+      const type = typeOf(node, stored);
+      const found = definitionFor(node, stored);
+      const definition = definitionOf(node, stored);
+      if (!found && !CORE.includes(node.type))
         throw new Error(
           `${key} is a ${node.type} node, a type that is not there.`
         );
@@ -352,24 +328,30 @@ export function evaluate(
             scope.nodes.some((n) => n.name === leaf(full))
             ? visit(leaf(full), [...path, name])
             : fail(key, ref);
-        const held = stored && pathOf(stored.at);
-        const value = read(
-          held && full.startsWith(`${held}/`)
-            ? `/${TYPES}/${stored.type}${full.slice(held.length)}`
-            : full
-        );
+        // Inside an instance, the nodes are the ones its definition holds.
+        const inside = held && pathOf(held.at);
+        const value =
+          inside && full.startsWith(`${inside}/`)
+            ? valueAt({ name: ID, ...held.graph }, full.slice(inside.length))
+            : read(full);
         return value === undefined ? fail(key, ref) : value;
       });
       const value =
         node.type === SUBNET
-          ? inside(node, key, { inputs, params }, running, stored)
-          : definition
-            ? inside(
-                definition,
+          ? within(
+              { nodes: node.nodes ?? [], edges: node.edges ?? [] },
+              key,
+              { inputs, params },
+              running,
+              held
+            )
+          : definition?.graph
+            ? within(
+                definition.graph,
                 key,
                 { inputs, params },
                 [...running, definition.name],
-                { at: key, type: definition.name }
+                { at: key, graph: definition.graph }
               )
             : node.type === GRAPH_INPUT
               ? (outer?.inputs[portNameOf(node)] ?? null)
@@ -377,7 +359,9 @@ export function evaluate(
                 ? outer
                   ? (outer.params[propNameOf(node)] ?? null)
                   : params.default
-                : NODE_TYPES[node.type].run(inputs, params);
+                : node.type === GRAPH_OUTPUT
+                  ? (inputs.value ?? null)
+                  : run(found!, inputs, params);
       if (typeof value === 'number' && !Number.isFinite(value))
         throw new Error(`${key} has no finite result.`);
       values.set(name, value);
@@ -388,22 +372,27 @@ export function evaluate(
     return values;
   };
   // A subnet gives what its output node gets.
-  const inside = (
-    node: Node,
+  const within = (
+    body: Scope,
     at: string,
     outer: { inputs: Record<string, Json>; params: Record<string, Json> },
     running: string[],
-    stored?: { at: string; type: string }
+    held?: { at: string; graph: Scope }
   ): Json => {
-    const values = level(
-      { nodes: node.nodes ?? [], edges: node.edges ?? [] },
-      at,
-      outer,
-      running,
-      stored
-    );
-    const out = node.nodes?.find((n) => n.type === GRAPH_OUTPUT);
+    const values = level(body, at, outer, running, held);
+    const out = body.nodes.find((n) => n.type === GRAPH_OUTPUT);
     return out ? (values.get(out.name) ?? null) : null;
+  };
+  // A node gives the first output its definition names.
+  const run = (
+    type: NodeType,
+    inputs: Record<string, Json>,
+    params: Record<string, Json>
+  ): Json => {
+    const given = type.impl?.(inputs, params);
+    if (!given || given instanceof Promise)
+      throw new Error(`${typeId(type)} gives no value at once.`);
+    return (given[type.outputs?.[0]?.name ?? 'value'] ?? null) as Json;
   };
   const fail = (name: string, ref: string): never => {
     throw new Error(`${name} refers to ${ref}, which is not there.`);

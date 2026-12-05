@@ -29,19 +29,21 @@ import {
   WorkspaceError,
   type WorkspaceState,
   defineSubnet,
+  definitionsOf,
   instanceToSubnet,
+  setDefinitions,
 } from '@constructive-desktop/plugin-workspace/kit';
-import type { Graph, Node } from '@fbp/types';
+import type { Graph, Node, NodeDefinition } from '@fbp/types';
 
 import {
   addable,
   ASSET,
   BOUNDARY,
   definitionOf,
-  definitionsOf,
-  typeOfDefinition,
   evaluate,
-  isNodeType,
+  definitionFor,
+  CONTEXT,
+  typeId,
   outOf,
   ID,
   pathOf,
@@ -49,7 +51,6 @@ import {
   sourceOf,
   typeName,
   typeOf,
-  TYPES,
 } from './nodes.ts';
 
 export { ID };
@@ -73,12 +74,13 @@ export type FlowDoc = {
   // The value of each node after the last run, until the flow changes.
   values: Record<string, Json> | null;
   // The subnets made into types, which the instances in the flow run.
-  types: Node[];
+  types: NodeDefinition[];
 };
 
 type FlowView = Pick<FlowDoc, 'selected' | 'values' | 'scope'>;
 
-const typesOf = (state: WorkspaceState) => folderOf(state, TYPES).nodes;
+// The subnets made into types: the graph's own definitions.
+const typesOf = (state: WorkspaceState) => definitionsOf(state);
 
 // What @fbp/spec refuses is refused as a command is.
 const converted = (convert: () => Graph): Graph => {
@@ -90,17 +92,11 @@ const converted = (convert: () => Graph): Graph => {
 };
 
 // The workspace after @fbp/spec converted in it: the flow as it now is, and
-// the graph's definitions kept as the nodes of /definitions.
+// the definitions of the graph.
 const withTypes = (state: WorkspaceState, made: Graph): WorkspaceState => {
   const flow = made.nodes.find((n) => n.name === ID);
-  const types = (made.definitions ?? []).map(typeOfDefinition);
-  const kept = setAt(
-    state,
-    `/${TYPES}`,
-    folder(TYPES, { nodes: types, edges: [] })
-  );
   return setAt(
-    kept,
+    setDefinitions(state, made.definitions ?? []),
     `/${ID}`,
     folder(ID, { nodes: flow?.nodes ?? [], edges: flow?.edges ?? [] })
   );
@@ -121,7 +117,14 @@ function subnetAt(root: Scope, scope: string): Node | undefined {
 }
 
 export const flowOf = (state: WorkspaceState): FlowDoc => {
-  const root = { name: 'flow', ...folderOf(state, ID) };
+  // The flow as a graph of its own, of the context its definitions are of.
+  const types = typesOf(state);
+  const root = {
+    name: 'flow',
+    context: CONTEXT,
+    ...folderOf(state, ID),
+    ...(types.length ? { definitions: types } : {}),
+  };
   const view = viewOf<FlowView>(state, ID);
   // A subnet that is gone (an undo took it away) shows the top again.
   const inside = view?.scope ? subnetAt(root, view.scope) : undefined;
@@ -129,7 +132,7 @@ export const flowOf = (state: WorkspaceState): FlowDoc => {
     selected: null,
     values: null,
     ...view,
-    types: typesOf(state),
+    types,
     root,
     scope: inside ? view.scope : '',
     graph: inside
@@ -741,20 +744,18 @@ const SUBNET_COMMANDS: CommandSpec[] = [
       const name = (args.as as string) ?? target.name;
       if (!/^[\w-]+$/.test(name))
         fail('A type name is letters, digits, - or _.');
-      if (isNodeType(name) || name === SUBNET)
-        fail(`There is already a node type "${name}".`);
-      if (doc.types.some((type) => type.name === name))
+      if (doc.types.some((type) => typeId(type) === typeName(name)))
         fail(
-          `There is already a type "${name}": "add-node ${name}" adds one, or give this one another name with --as.`
+          `There is already a type "${typeName(name)}": "add-node ${typeName(name)}" adds one, or give this one another name with --as.`
         );
       // The flow is at /graph in the workspace, which is the graph given to
       // @fbp/spec: it refuses a subnet that reads a value outside itself.
       const made = converted(() =>
-        defineSubnet(
-          { ...state.graph, definitions: definitionsOf(doc.types) },
-          `${pathOf(doc.scope)}/${target.name}`,
-          { context: '', category: ASSET, name }
-        )
+        defineSubnet(state.graph, `${pathOf(doc.scope)}/${target.name}`, {
+          context: CONTEXT,
+          category: ASSET,
+          name,
+        })
       );
       return selectedIn(withTypes(state, made), target.name);
     },
@@ -777,10 +778,7 @@ const SUBNET_COMMANDS: CommandSpec[] = [
       if (!definitionOf(target, doc.types))
         fail(`${target.name} is not a node of a type made from a subnet.`);
       const made = converted(() =>
-        instanceToSubnet(
-          { ...state.graph, definitions: definitionsOf(doc.types) },
-          `${pathOf(doc.scope)}/${target.name}`
-        )
+        instanceToSubnet(state.graph, `${pathOf(doc.scope)}/${target.name}`)
       );
       return selectedIn(withTypes(state, made), target.name);
     },
@@ -792,7 +790,7 @@ export const graphCommands: CommandSpec[] = [
     name: 'graph.add',
     aliases: ['add-node'],
     summary:
-      'Add a node to the flow, for example "add-node number --name price".',
+      'Add a node to the flow, for example "add-node const:number --name price".',
     positional: ['type'],
     mutates: true,
     args: {
@@ -801,7 +799,7 @@ export const graphCommands: CommandSpec[] = [
         type: {
           type: 'string',
           description:
-            'A registered node type, subnet, or a subnet made into a type.',
+            'A node type as category:name: math:add, core:subnet, asset:pricing.',
         },
         name: {
           type: 'string',
@@ -817,18 +815,17 @@ export const graphCommands: CommandSpec[] = [
     },
     run: (state, args) => {
       const { graph, scope, types } = flowOf(state);
-      // A type is asked for by its name: pricing, or asset:pricing.
-      const made = types.find(
-        (type) => type.name === args.type || typeName(type.name) === args.type
+      // A type is asked for as a node names it: math:add, asset:pricing.
+      const asked = addable(types, scope).find(
+        (type) => type.value === args.type
       );
-      if (!made && args.type !== SUBNET && !isNodeType(args.type))
-        fail(`There is no node type "${args.type}".`);
-      const kind = made ? typeName(made.name) : (args.type as string);
-      const stem = made ? made.name : kind;
-      if (!scope && BOUNDARY.includes(args.type))
-        fail(
-          `A ${args.type} node goes inside a subnet: "dive" into one first.`
+      if (!asked)
+        return fail(
+          BOUNDARY.includes(args.type)
+            ? `A ${args.type} node goes inside a subnet: "dive" into one first.`
+            : `There is no node type "${args.type}".`
         );
+      const { value: kind, stem } = asked;
       const taken = new Set(graph.nodes.map((n) => n.name));
       let name = args.name as string;
       for (let n = 1; !name; n++)
@@ -849,7 +846,7 @@ export const graphCommands: CommandSpec[] = [
           x: args.x ?? 24,
           y: args.y ?? below + 110,
         },
-        ...(args.type === SUBNET ? { nodes: [], edges: [] } : {}),
+        ...(kind === SUBNET ? { nodes: [], edges: [] } : {}),
       };
       return change(state, { ...graph, nodes: [...graph.nodes, added] }, name);
     },
@@ -1189,27 +1186,25 @@ export function graphSelection(state: WorkspaceState): Selected | null {
 export const SUBNET_SCRIPT = [
   `insert right ${CANVAS} --name canvas`,
   'clear-graph',
-  'add-node number --name price --x 24 --y 24',
+  'add-node const:number --name price --x 24 --y 24',
   'param value 19.5',
-  'add-node number --name quantity --x 24 --y 134',
+  'add-node const:number --name quantity --x 24 --y 134',
   'param value 3',
-  'add-node math --name subtotal --x 204 --y 64',
-  'param op multiply',
+  'add-node math:multiply --name subtotal --x 204 --y 64',
   'connect price subtotal.a',
   'connect quantity subtotal.b',
-  'add-node math --name tax --x 384 --y 24',
-  'param op multiply',
+  'add-node math:multiply --name tax --x 384 --y 24',
   'connect subtotal tax.a',
-  'add-node number --name rate --x 384 --y 134',
+  'add-node const:number --name rate --x 384 --y 134',
   'param value 0.2',
   'connect rate tax.b',
-  'add-node math --name total --x 564 --y 64',
+  'add-node math:add --name total --x 564 --y 64',
   'connect subtotal total.a',
   'connect tax total.b',
-  'add-node format --name label --x 744 --y 64',
+  'add-node workspace:format --name label --x 744 --y 64',
   'param prefix "$"',
   'connect total label',
-  'add-node output --name result --x 924 --y 64',
+  'add-node workspace:output --name result --x 924 --y 64',
   'connect label result',
   'subnet pricing --nodes tax,rate,total,label',
   'dive pricing',
@@ -1232,18 +1227,17 @@ export const graphLayouts: Record<string, Layout> = {
     script: [
       `insert right ${CANVAS} --name canvas`,
       'clear-graph',
-      'add-node number --name price --x 24 --y 24',
+      'add-node const:number --name price --x 24 --y 24',
       'param value 19.5',
-      'add-node number --name quantity --x 24 --y 134',
+      'add-node const:number --name quantity --x 24 --y 134',
       'param value 3',
-      'add-node math --name subtotal --x 204 --y 64',
-      'param op multiply',
+      'add-node math:multiply --name subtotal --x 204 --y 64',
       'connect price subtotal.a',
       'connect quantity subtotal.b',
-      'add-node format --name label --x 384 --y 64',
+      'add-node workspace:format --name label --x 384 --y 64',
       'param prefix "$"',
       'connect subtotal label',
-      'add-node output --name result --x 564 --y 64',
+      'add-node workspace:output --name result --x 564 --y 64',
       'connect label result',
       'run',
       'select-node subtotal',

@@ -1,5 +1,5 @@
 import { validateGraph } from '@fbp/evaluator';
-import { getNode } from '@fbp/spec';
+import { type Edge, getNode, SUBNET } from '@fbp/spec';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -435,10 +435,27 @@ test('a saved workspace is a graph the FBP packages read', () => {
     'bind mod+j "split column terminal"',
   ]);
   const graph = JSON.parse(JSON.stringify(store.getSnapshot().graph));
-  assert.deepEqual(validateGraph(graph), []);
+  const definitions = store.definitions();
+  assert.deepEqual(validateGraph(graph, { definitions }), []);
+  assert.deepEqual(store.issues(), []);
   for (const pane of allPanes(graph))
     assert.equal(getNode(graph, pane.address)?.name, pane.name, pane.address);
-  assert.equal(getNode(graph, '/servers')?.type, 'subnet');
+  assert.equal(getNode(graph, '/servers')?.type, SUBNET);
+  // A node of a type nothing defines is found, and so is a type given twice.
+  const unknown = {
+    ...graph,
+    nodes: [...graph.nodes, { name: 'odd', type: 'pane:nothing' }],
+  };
+  assert.deepEqual(
+    validateGraph(unknown, { definitions }).map((issue) => issue.code),
+    ['UNKNOWN_TYPE']
+  );
+  assert.equal(
+    validateGraph(graph, {
+      definitions: [...definitions, definitions[0]],
+    })[0].code,
+    'DUPLICATE_DEFINITION'
+  );
 });
 
 test('a registered plugin pane opens by its own word and is reused', async () => {
@@ -634,14 +651,14 @@ test('the pane in use is a prop of the context node, saved but not an undo step'
     { name: 'scope', type: 'json', value: '/' },
     { name: 'focus', type: 'json', value: '/a' },
   ]);
-  assert.deepEqual(validateGraph(store.getSnapshot().graph), []);
+  assert.deepEqual(store.issues(), []);
 
   // It is not a pane: it is not listed, drawn or changed by pane commands.
   assert.equal(allPanes(store.getSnapshot().graph).length, 2);
   assert.equal(store.runLine('close /workspace').ok, false);
   assert.equal(store.runLine('enter /workspace').ok, false);
   store.runLine('insert right terminal --name workspace');
-  assert.equal(context().type, 'context');
+  assert.equal(context().type, 'workspace:context');
   store.runLine('undo');
 
   // A saved workspace opens on the pane that was in use.
@@ -721,6 +738,37 @@ test('a hash says what a graph holds, not how it is written down', () => {
     ],
   };
   assert.notEqual(hashOf(swapped), hashOf(graph));
+
+  // The definitions of a graph are part of what it holds, in any order.
+  const type = (name: string, value: number) => ({
+    context: 'js',
+    category: 'asset',
+    name,
+    graph: {
+      name,
+      nodes: [
+        {
+          name: 'n',
+          type: 'const:number',
+          props: [{ name: 'value', type: 'number', value }],
+        },
+      ],
+      edges: [] as Edge[],
+    },
+  });
+  const [one, two] = [type('one', 1), type('two', 2)];
+  const defined = { ...graph, definitions: [one, two] };
+  assert.notEqual(hashOf(defined), hashOf(graph));
+  assert.equal(hashOf({ ...graph, definitions: [two, one] }), hashOf(defined));
+  assert.notEqual(
+    hashOf({ ...graph, definitions: [one, type('two', 3)] }),
+    hashOf(defined)
+  );
+  assert.deepEqual(
+    changedPaths(graph, defined),
+    ['/'],
+    'definitions are of the graph itself'
+  );
 });
 
 test('a change moves the hash of its node and of the folders above it only', () => {
@@ -771,9 +819,9 @@ test('a change moves the hash of its node and of the folders above it only', () 
   store.runLine('save next');
   assert.deepEqual(store.changes(), []);
 
-  // What the graph itself holds, its key bindings, is a change at the top.
+  // The key bindings are a folder of the graph, and change as one.
   assert.equal(store.runLine('bind mod+j focus').ok, true);
-  assert.deepEqual(store.changes(), ['/']);
+  assert.deepEqual(store.changes(), ['/keys']);
   store.runLine('save next');
   store.runLine('load start');
   assert.deepEqual(store.changes(), []);

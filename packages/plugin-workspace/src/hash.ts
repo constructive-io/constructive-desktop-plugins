@@ -9,7 +9,7 @@
 //
 // These hashes are for comparing graphs here. A stored version is known by
 // the id its store gives it.
-import type { Edge, Graph, Node } from '@fbp/types';
+import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
@@ -19,6 +19,16 @@ type Tree = Graph | Node;
 
 const byName = <T extends { name: string }>(items: T[]) =>
   [...items].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+// Definitions are taken by what names them: context, category and name.
+const identity = (d: NodeDefinition) =>
+  JSON.stringify([d.context, d.category, d.name]);
+
+const byIdentity = (definitions: NodeDefinition[]) =>
+  [...definitions].sort((a, b) => {
+    const [x, y] = [identity(a), identity(b)];
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
 
 const arrival = (edge: Edge) => JSON.stringify([edge.dst.node, edge.dst.port]);
 
@@ -48,13 +58,22 @@ const known = new WeakMap<Tree, string>();
 export function hashOf(tree: Tree): string {
   const before = known.get(tree);
   if (before) return before;
-  const { nodes, edges, props, ...rest } = tree as Node;
+  const { nodes, edges, props, definitions, ...rest } = tree as Node &
+    Pick<Graph, 'definitions'>;
   const content = ordered({
     ...rest,
     ...(props?.length ? { props: byName(props) } : {}),
     ...(edges?.length ? { edges: byArrival(edges) } : {}),
     ...(nodes?.length
       ? { nodes: byName(nodes).map((node) => [node.name, hashOf(node)]) }
+      : {}),
+    ...(definitions?.length
+      ? {
+          definitions: byIdentity(definitions).map(({ graph, ...own }) => [
+            own,
+            ...(graph ? [hashOf(graph)] : []),
+          ]),
+        }
       : {}),
   });
   const hash = bytesToHex(sha256(JSON.stringify(content)));

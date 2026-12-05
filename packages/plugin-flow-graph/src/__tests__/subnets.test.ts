@@ -10,6 +10,10 @@ import {
   refOf,
   searchPalette,
   type WorkspaceExtension,
+  GRAPH_INPUT,
+  GRAPH_OUTPUT,
+  GRAPH_PROP,
+  SUBNET as SUBNET_TYPE,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Node } from '@fbp/types';
 import { evaluate, validateGraph } from '@fbp/evaluator';
@@ -24,7 +28,32 @@ import {
   graphSelection,
   ID,
 } from '../commands.ts';
-import { NODE_TYPES, nodeDefinitions, registerNodeType } from '../nodes.ts';
+import { nodeDefinitions, registerNodeType, typeId } from '../nodes.ts';
+
+// A node type a plugin adds, of its own category: one with a menu, which
+// none of FBP's has.
+registerNodeType({
+  context: 'js',
+  category: 'shop',
+  name: 'calc',
+  description: 'Adds, subtracts or multiplies two numbers.',
+  inputs: [
+    { name: 'a', type: 'number', optional: true },
+    { name: 'b', type: 'number', optional: true },
+  ],
+  outputs: [{ name: 'value', type: 'number' }],
+  props: [
+    {
+      name: 'op',
+      type: 'string',
+      default: 'add',
+      options: ['add', 'subtract', 'multiply'],
+    },
+  ],
+  impl: ({ a = 0, b = 0 }, { op }) => ({
+    value: op === 'subtract' ? a - b : op === 'multiply' ? a * b : a + b,
+  }),
+});
 
 // A showcase of subnets. Every test starts from the same order:
 //   subtotal = price 19.5 x quantity 3 = 58.5
@@ -38,6 +67,7 @@ const extension: WorkspaceExtension = {
   commands: graphCommands,
   layouts: graphLayouts,
   selection: graphSelection,
+  definitions: nodeDefinitions,
 };
 
 function flow(lines: string[], persistence = memoryPersistence()) {
@@ -59,27 +89,26 @@ const refused = (store: ReturnType<typeof flow>, line: string) => {
 };
 
 const FLAT = [
-  'add-node number --name price',
+  'add-node const:number --name price',
   'param value 19.5',
-  'add-node number --name quantity',
+  'add-node const:number --name quantity',
   'param value 3',
-  'add-node math --name subtotal',
-  'param op multiply',
+  'add-node math:multiply --name subtotal',
   'connect price subtotal.a',
   'connect quantity subtotal.b',
-  'add-node math --name tax',
+  'add-node shop:calc --name tax',
   'param op multiply',
   'connect subtotal tax.a',
-  'add-node number --name rate',
+  'add-node const:number --name rate',
   'param value 0.2',
   'connect rate tax.b',
-  'add-node math --name total',
+  'add-node shop:calc --name total',
   'connect subtotal total.a',
   'connect tax total.b',
-  'add-node format --name label',
+  'add-node workspace:format --name label',
   'param prefix "$"',
   'connect total label',
-  'add-node output --name result',
+  'add-node workspace:output --name result',
   'connect label result',
 ];
 
@@ -117,7 +146,7 @@ test('nodes put together in a subnet compute what they did apart', () => {
     ),
     [
       {
-        src: { node: 'subtotal', port: 'out' },
+        src: { node: 'subtotal', port: 'product' },
         dst: { node: 'pricing', port: 'subtotal' },
       },
       {
@@ -139,17 +168,22 @@ test('a subnet is a node of the workspace tree with its boundary inside it', () 
   const store = flow(SUBNET);
   const { graph } = store.getSnapshot();
   const pricing = nodeAt(graph, '/graph/pricing');
-  assert.equal(pricing?.type, 'subnet');
+  assert.equal(pricing?.type, SUBNET_TYPE);
   // Its input and output are not stored on it: they are nodes inside it.
-  assert.equal(pricing?.inputs, undefined);
-  assert.equal(pricing?.outputs, undefined);
+  assert.deepEqual(Object.keys(pricing ?? {}).sort(), [
+    'edges',
+    'meta',
+    'name',
+    'nodes',
+    'type',
+  ]);
   assert.equal(pricing?.props, undefined);
   assert.equal(
     nodeAt(graph, '/graph/pricing/input_subtotal')?.type,
-    'graphInput'
+    GRAPH_INPUT
   );
-  assert.equal(nodeAt(graph, '/graph/pricing/output_out')?.type, 'graphOutput');
-  assert.equal(nodeAt(graph, '/graph/pricing/tax')?.type, 'math');
+  assert.equal(nodeAt(graph, '/graph/pricing/output_out')?.type, GRAPH_OUTPUT);
+  assert.equal(nodeAt(graph, '/graph/pricing/tax')?.type, 'shop:calc');
   assert.equal(nodeAt(graph, '/graph/tax'), undefined);
 });
 
@@ -264,12 +298,12 @@ test('two subnets with the same inside can be set differently', () => {
   // The same promoted rate, in a second subnet built the same way.
   const store = flow([
     ...PROMOTED,
-    'add-node number --name net',
+    'add-node const:number --name net',
     'param value 100',
-    'add-node math --name vat',
+    'add-node shop:calc --name vat',
     'param op multiply',
     'connect net vat.a',
-    'add-node number --name share',
+    'add-node const:number --name share',
     'param value 0.2',
     'connect share vat.b',
     'subnet duty --nodes vat,share',
@@ -287,11 +321,11 @@ test('two subnets with the same inside can be set differently', () => {
 
 test('a parameter can be promoted again through a subnet in a subnet', () => {
   const store = flow([
-    'add-node number --name price',
+    'add-node const:number --name price',
     'param value 19.5',
-    'add-node number --name quantity',
+    'add-node const:number --name quantity',
     'param value 3',
-    'add-node math --name subtotal',
+    'add-node shop:calc --name subtotal',
     'param op multiply',
     'connect price subtotal.a',
     'connect quantity subtotal.b',
@@ -311,7 +345,7 @@ test('a parameter can be promoted again through a subnet in a subnet', () => {
     {
       name: 'mode',
       value: 'multiply',
-      options: ['add', 'subtract', 'multiply', 'divide'],
+      options: ['add', 'subtract', 'multiply'],
     },
   ]);
   store.runLine('param mode add --node outer');
@@ -347,7 +381,10 @@ test('demoting gives the node its parameter back with the value in use', () => {
 test('what does not make sense is refused, and says why', () => {
   const store = flow(PROMOTED);
   assert.match(refused(store, 'promote price.value') ?? '', /inside a subnet/);
-  assert.match(refused(store, 'add-node graphProp') ?? '', /inside a subnet/);
+  assert.match(
+    refused(store, `add-node ${GRAPH_PROP}`) ?? '',
+    /inside a subnet/
+  );
   assert.match(refused(store, 'dive price') ?? '', /not a subnet/);
   assert.match(refused(store, 'surface') ?? '', /top of the flow/);
   // Two nodes that both feed the outside cannot be one subnet.
@@ -431,7 +468,7 @@ test('a neighbour referred to inside a subnet stays referred to when the subnet 
   const store = flow([
     ...SUBNET,
     'dive pricing',
-    'add-node number --name sign',
+    'add-node const:number --name sign',
     'param value 3',
     'refer label.decimals sign',
     'surface',
@@ -449,8 +486,8 @@ test('a neighbour referred to inside a subnet stays referred to when the subnet 
 
 test('a subnet does not make a second node of a name it holds', () => {
   const store = flow([
-    'add-node number --name price',
-    'add-node math --name input_price',
+    'add-node const:number --name price',
+    'add-node math:add --name input_price',
     'connect price input_price.a',
   ]);
   assert.match(
@@ -497,19 +534,19 @@ test('demoting leaves nothing behind on the subnet, and nothing cut off', () => 
 
   // A parameter node that a wire starts at is not taken away.
   store.runLine('dive pricing');
-  store.runLine('add-node math --name extra');
+  store.runLine('add-node math:add --name extra');
   store.runLine('connect prop_rate extra.a');
   assert.match(refused(store, 'demote rate.value') ?? '', /A wire starts at/);
   assert.equal(
     nodeAt(store.getSnapshot().graph, '/graph/pricing/prop_rate')?.type,
-    'graphProp'
+    GRAPH_PROP
   );
 });
 
 test('a parameter promoted twice is demoted from the top down', () => {
   const store = flow([
-    'add-node number --name price',
-    'add-node math --name subtotal',
+    'add-node const:number --name price',
+    'add-node shop:calc --name subtotal',
     'connect price subtotal.a',
     'subnet outer --nodes subtotal',
     'dive outer',
@@ -570,7 +607,7 @@ test('options cleared on a parameter node are no options', () => {
 });
 
 // A subnet made into a type. The pricing subnet becomes the type "pricing",
-// kept once at /definitions/pricing; what was the subnet is a node of that
+// kept once in the definitions of the graph; what was the subnet is a node of that
 // type, and so is every other one added.
 const DEFINED = [...PROMOTED, 'define pricing'];
 
@@ -590,8 +627,9 @@ test('a subnet made into a type is kept once, and its node holds only its values
   assert.equal(instance?.nodes, undefined);
   // What it runs is in the one place every node of the type reads.
   assert.deepEqual(
-    nodeAt(graph, '/definitions/pricing')
-      ?.nodes?.map((n) => n.name)
+    graph.definitions
+      ?.find((d) => d.context === 'js' && typeId(d) === 'asset:pricing')
+      ?.graph?.nodes.map((n) => n.name)
       .sort(),
     [
       'input_subtotal',
@@ -616,7 +654,7 @@ test('a subnet made into a type is kept once, and its node holds only its values
 test('more nodes of the type run the same definition with their own values', () => {
   const store = flow([
     ...DEFINED,
-    'add-node pricing --name local',
+    'add-node asset:pricing --name local',
     'connect subtotal local.subtotal',
     'param rate 0.05',
     'param currency "EUR "',
@@ -644,7 +682,7 @@ test('a node of a type cannot be entered: there is nothing inside it', () => {
 test('a node of a type made a subnet again has its own copy to change', () => {
   const store = flow([
     ...DEFINED,
-    'add-node pricing --name local',
+    'add-node asset:pricing --name local',
     'connect subtotal local.subtotal',
     'inline local',
     'dive local',
@@ -672,12 +710,26 @@ test('a type reads nothing outside itself, and has one name', () => {
   made.runLine('subnet pricing2 --nodes price');
   assert.match(
     refused(made, 'define pricing2 --as pricing') ?? '',
-    /already a type "pricing"/
+    /already a type "asset:pricing"/
   );
+  // "/" separates node paths, so no type is named with one.
   assert.match(
-    refused(made, 'define pricing2 --as math') ?? '',
-    /already a node type/
+    refused(made, 'define pricing2 --as shop/pricing') ?? '',
+    /letters, digits, - or _/
   );
+  for (const part of ['context', 'category', 'name'])
+    assert.throws(
+      () =>
+        registerNodeType({
+          context: 'js',
+          category: 'shop',
+          name: 'half',
+          outputs: [{ name: 'value', type: 'number' }],
+          impl: () => ({ value: 0 }),
+          [part]: 'a/b',
+        }),
+      /letters, digits, - or _/
+    );
   assert.match(refused(made, 'add-node nothing') ?? '', /no node type/);
   // A name every object has is not a node type.
   assert.match(refused(made, 'add-node constructor') ?? '', /no node type/);
@@ -691,7 +743,7 @@ test('a type keeps what its nodes read from each other', () => {
     [
       ...SUBNET,
       'dive pricing',
-      'add-node number --name precision',
+      'add-node const:number --name precision',
       'param value 1',
       'surface',
       'save reads',
@@ -718,7 +770,7 @@ test('a type keeps what its nodes read from each other', () => {
   assert.equal(values(store).result, '$70.2');
   for (const line of [
     'define pricing',
-    'add-node pricing --name local',
+    'add-node asset:pricing --name local',
     'connect subtotal local.subtotal',
   ])
     assert.equal(store.runLine(line).ok, true, line);
@@ -738,13 +790,15 @@ test('a type is saved, loaded, undone and hashed with the workspace', () => {
   const before = store.hash('/graph');
   store.runLine('define pricing');
   assert.notEqual(store.hash('/graph'), before);
-  assert.ok(store.hash('/definitions'));
+  // The type is in the graph's own table, which is hashed with it.
+  assert.equal(store.getSnapshot().graph.definitions?.length, 1);
   // Making a type is one step to undo.
   store.runLine('undo');
   assert.equal(
     nodeAt(store.getSnapshot().graph, '/graph/pricing')?.type,
-    'subnet'
+    SUBNET_TYPE
   );
+  assert.equal(store.getSnapshot().graph.definitions, undefined);
   assert.equal(store.hash('/graph'), before);
   store.runLine('redo');
   store.runLine('save types');
@@ -758,11 +812,14 @@ test('a type is saved, loaded, undone and hashed with the workspace', () => {
 
 test('the palette finds every type there is to add, and FBP runs the flow', async () => {
   // A type a plugin brings, beside the ones here and the one made of a subnet.
-  const remove = registerNodeType('double', {
-    summary: 'Twice a number.',
-    inputs: ['in'],
-    props: [],
-    run: (inputs) => Number(inputs.in ?? 0) * 2,
+  const remove = registerNodeType({
+    context: 'js',
+    category: 'shop',
+    name: 'double',
+    description: 'Twice a number.',
+    inputs: [{ name: 'in', type: 'number', optional: true }],
+    outputs: [{ name: 'value', type: 'number' }],
+    impl: (inputs) => ({ value: Number(inputs.in ?? 0) * 2 }),
   });
   try {
     const store = flow(DEFINED);
@@ -771,12 +828,12 @@ test('the palette finds every type there is to add, and FBP runs the flow', asyn
       const rows = paletteItems(store.registry, keysOf(state.graph), state);
       return searchPalette(rows, query)[0];
     };
-    assert.equal(found('math').line, 'add-node math');
+    assert.equal(found('math:add').line, 'add-node math:add');
     // A row is something that can be done here: nothing is promoted at the top.
     assert.equal(found('promote').line, 'promote');
 
     assert.equal(found('double').summary, 'Twice a number.');
-    assert.equal(found('pricing').line, 'add-node pricing');
+    assert.equal(found('pricing').line, 'add-node asset:pricing');
     assert.equal(found('pricing').needsArgs, false);
     // What a row says is the line that is run.
     for (const line of [
@@ -791,41 +848,34 @@ test('the palette finds every type there is to add, and FBP runs the flow', asyn
     assert.equal(all.pricing1, '$64.35');
     assert.equal(all.double1, 117);
 
-    const { root, types } = flowOf(store.getSnapshot());
-    const definitions = nodeDefinitions(types);
+    const { root } = flowOf(store.getSnapshot());
+    const definitions = nodeDefinitions();
     assert.deepEqual(
-      definitions.find((d) => d.name === 'pricing')?.props?.map((p) => p.name),
+      root.definitions
+        ?.find((d) => d.name === 'pricing')
+        ?.props?.map((p) => p.name),
       ['rate', 'currency', 'decimals']
     );
     assert.deepEqual(validateGraph(root, { definitions }), []);
     // The evaluator of FBP runs the same flow from the same definitions, each
     // registered type computing as it does here, and gets what Workspace got.
-    const runnable = definitions.map((definition) =>
-      definition.graph
-        ? definition
-        : {
-            ...definition,
-            impl: (
-              inputs: Record<string, Json>,
-              props: Record<string, Json>
-            ) => ({
-              out: NODE_TYPES[definition.name].run(inputs, props),
-            }),
-          }
-    );
-    const graph = { ...root, definitions: definitions.filter((d) => d.graph) };
-    for (const outputNode of ['pricing', 'pricing1', 'double1'])
+    const [runnable, graph] = [definitions, root];
+    for (const [outputNode, outputPort] of [
+      ['pricing', 'out'],
+      ['pricing1', 'out'],
+      ['double1', 'value'],
+    ])
       assert.equal(
         await evaluate(graph, {
           definitions: runnable,
           outputNode,
-          outputPort: 'out',
+          outputPort,
         }),
         all[outputNode],
         outputNode
       );
     remove();
-    assert.match(refused(store, 'add-node double') ?? '', /no node type/);
+    assert.match(refused(store, 'add-node shop:double') ?? '', /no node type/);
   } finally {
     remove();
   }
@@ -839,7 +889,7 @@ test('a wire is named by the port FBP gives the value on', async () => {
     'disconnect result.in',
     'dive pricing',
     'param portName net --node output_out',
-    'add-node format --name copy',
+    'add-node workspace:format --name copy',
     'connect output_out copy.in',
     'surface',
     'connect pricing result.in',
@@ -863,30 +913,17 @@ test('a wire is named by the port FBP gives the value on', async () => {
     { node: 'pricing', port: 'net' }
   );
   assert.deepEqual(
-    types[0].edges?.find((edge) => edge.dst.node === 'copy')?.src,
+    types[0].graph?.edges.find((edge) => edge.dst.node === 'copy')?.src,
     { node: 'output_out', port: 'value' }
   );
-  const definitions = nodeDefinitions(types);
+  const definitions = nodeDefinitions();
   assert.deepEqual(validateGraph(root, { definitions }), []);
   assert.equal(
-    await evaluate(
-      { ...root, definitions: definitions.filter((d) => d.graph) },
-      {
-        definitions: definitions.map((definition) =>
-          definition.graph
-            ? definition
-            : {
-                ...definition,
-                impl: (
-                  inputs: Record<string, Json>,
-                  props: Record<string, Json>
-                ) => ({ out: NODE_TYPES[definition.name].run(inputs, props) }),
-              }
-        ),
-        outputNode: 'result',
-        outputPort: 'out',
-      }
-    ),
+    await evaluate(root, {
+      definitions,
+      outputNode: 'result',
+      outputPort: 'value',
+    }),
     all.result
   );
 });

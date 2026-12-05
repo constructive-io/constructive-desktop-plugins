@@ -1,16 +1,14 @@
 import {
   coreDefinitions,
   evaluate,
-  graphInputDef,
-  graphOutputDef,
-  graphPropDef,
   mathDefinitions,
   netDefinitions,
   uiDefinitions,
   validateGraph,
   type NodeDefinitionWithImpl,
 } from '@fbp/evaluator';
-import type { Edge, Graph, Node } from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP } from '@fbp/spec';
+import type { Edge, Graph, Node } from '@fbp/spec';
 
 import { graphAtPath, nodePorts, replaceAtPath } from './canvas-model.ts';
 import type { FunctionDefinition, Step } from './flows-api.ts';
@@ -20,7 +18,7 @@ type Functions = ReadonlyMap<string, FunctionDefinition>;
 
 export function graphInputs(graph: Graph) {
   return Object.fromEntries(graph.nodes.flatMap((node) => {
-    if (node.type !== 'graphInput') return [];
+    if (node.type !== GRAPH_INPUT) return [];
     const name = node.props?.find((prop) => prop.name === 'portName')?.value;
     const value = node.props?.find((prop) => prop.name === 'value')?.value;
     const fallback = node.props?.find((prop) => prop.name === 'default')?.value;
@@ -37,7 +35,7 @@ export function runInputs(graph: Graph, overrides: string) {
 }
 
 export function outputTarget(graph: Graph, preferred?: string | null) {
-  const outputs = graph.nodes.filter(({ type }) => type === 'graphOutput');
+  const outputs = graph.nodes.filter(({ type }) => type === GRAPH_OUTPUT);
   return outputs.find(({ name }) => name === preferred)?.name ?? outputs[0]?.name;
 }
 
@@ -70,7 +68,7 @@ export function wireValues<T extends Graph>(graph: T, functions: Functions): T {
       const value = node.props?.find((prop) => prop.name === port)?.value;
       if (value == null) continue;
       const name = `${node.name} ${port}`;
-      nodes.push({ name, type: 'graphProp', props: [{ name: 'value', type: 'any', value }] });
+      nodes.push({ name, type: GRAPH_PROP, props: [{ name: 'value', type: 'any', value }] });
       edges.push({ src: { node: name, port: 'value' }, dst: { node: node.name, port } });
     }
   }
@@ -101,7 +99,7 @@ function neededBy(graph: Graph, node: string) {
 export function emptyFlowInput(graph: Graph, node: string, inputs: Record<string, unknown>): string | undefined {
   const needed = neededBy(graph, node);
   return graph.nodes
-    .filter(({ name, type }) => type === 'graphInput' && needed.has(name))
+    .filter(({ name, type }) => type === GRAPH_INPUT && needed.has(name))
     .map(authoredName)
     .find((name) => inputs[name] === undefined);
 }
@@ -120,7 +118,7 @@ export function stepGraph(root: Graph, path: string[], step: string, port: strin
     ...root,
     nodes: [
       ...root.nodes.filter(({ name }) => needed.has(name)),
-      { name: result, type: 'graphOutput', props: [{ name: 'portName', type: 'string', value: result }] },
+      { name: result, type: GRAPH_OUTPUT, props: [{ name: 'portName', type: 'string', value: result }] },
     ],
     edges: [
       ...root.edges.filter(({ dst }) => needed.has(dst.node)),
@@ -129,10 +127,7 @@ export function stepGraph(root: Graph, path: string[], step: string, port: strin
   };
 }
 
-const local = [
-  ...mathDefinitions, ...coreDefinitions, ...uiDefinitions, ...netDefinitions,
-  graphInputDef, graphOutputDef, graphPropDef,
-];
+const local = [...mathDefinitions, ...coreDefinitions, ...uiDefinitions, ...netDefinitions];
 
 export async function previewFlow(
   graph: Graph, functions: FunctionDefinition[], output: string | undefined,
@@ -163,9 +158,9 @@ export async function previewFlow(
       context: 'js',
       nodes: current.nodes.map((node) => {
         // The evaluator gives a graphProp no value of its own. A graphInput has the same role.
-        if (node.type === 'graphProp') {
+        if (node.type === GRAPH_PROP) {
           return {
-            name: node.name, type: 'graphInput', context: 'js',
+            name: node.name, type: GRAPH_INPUT, context: 'js',
             props: [
               { name: 'portName', type: 'string', value: authoredName(node) },
               { name: 'default', type: 'any', value: node.props?.find(({ name }) => name === 'value')?.value },

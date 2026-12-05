@@ -1,10 +1,20 @@
 import type { Graph } from '@fbp/types';
 
 import type { CommandSpec } from './commands.ts';
-import { WorkspaceError, type WorkspaceState } from './model.ts';
+import {
+  FOLDER,
+  type Json,
+  setAt,
+  WorkspaceError,
+  type WorkspaceState,
+} from './model.ts';
 
-// A key map is workspace state: each key runs one terminal line. It lives in
-// the graph's `meta`, so it saves, loads and undoes with the workspace.
+// A key map is workspace state: each key runs one terminal line. It is the
+// `bindings` of the folder at /keys, so it saves, loads and undoes with the
+// workspace. With no folder there, the keys are the default ones.
+const KEYS = 'keys';
+const BINDINGS = 'bindings';
+
 export type KeyMap = Record<string, string>;
 
 export const DEFAULT_KEYS: KeyMap = {
@@ -19,7 +29,10 @@ export const DEFAULT_KEYS: KeyMap = {
 };
 
 export const keysOf = (graph: Graph): KeyMap =>
-  (graph.meta?.keys as KeyMap | undefined) ?? DEFAULT_KEYS;
+  (graph.nodes
+    .find((node) => node.name === KEYS && node.type === FOLDER)
+    ?.props?.find((prop) => prop.name === BINDINGS)?.value as
+    KeyMap | undefined) ?? DEFAULT_KEYS;
 
 const MODIFIERS = ['mod', 'alt', 'shift'];
 
@@ -71,13 +84,16 @@ export function keyOf(event: KeyPress): string {
     .join('+');
 }
 
-function withKeys(state: WorkspaceState, keys: KeyMap | null): WorkspaceState {
-  const { keys: _, ...meta } = state.graph.meta ?? {};
-  return {
-    ...state,
-    graph: { ...state.graph, meta: keys ? { ...meta, keys } : meta },
-  };
-}
+const withKeys = (state: WorkspaceState, keys: KeyMap | null) =>
+  setAt(
+    state,
+    `/${KEYS}`,
+    keys && {
+      name: KEYS,
+      type: FOLDER,
+      props: [{ name: BINDINGS, type: 'json', value: keys as Json }],
+    }
+  );
 
 const key = { type: 'string' as const, description: 'u, enter, mod+k.' };
 

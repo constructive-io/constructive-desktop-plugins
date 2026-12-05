@@ -1,4 +1,5 @@
-import type { Edge, Graph, Node } from '@fbp/types';
+import { GRAPH_OUTPUT, SUBNET } from '@fbp/spec';
+import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
 // The workspace is an FBP graph. Panes, splits and groups are nodes; a child is
 // wired to its container through an edge, and the order of a container's
@@ -48,17 +49,21 @@ export type LayoutNode =
     };
 
 export const ROOT = 'root';
-export const SPLIT = 'layout/split';
+// The context of the graph and of every definition: FBP's for JavaScript.
+export const GRAPH_CONTEXT = 'js';
+// What Workspace's own nodes are, named the FBP way, category:name.
+export const SPLIT = 'workspace:split';
 // A group is an FBP subnet: a node that holds its own nodes and edges.
-export const GROUP = 'subnet';
+export const GROUP = SUBNET;
 // An extension's data: a folder of nodes that is not on screen.
-export const FOLDER = 'folder';
+export const FOLDER = 'workspace:folder';
 // Where the workspace keeps what it shows: the pane in use, the group it is
 // in and what each extension shows. /workspace is not on screen, and a change
 // to it alone is not an undo step.
-export const CONTEXT = 'context';
+export const CONTEXT = 'workspace:context';
 const HOME = 'workspace';
-const PANE = 'pane/';
+// A pane is of the category `pane`, named by its kind: pane:terminal.
+const PANE = 'pane:';
 
 export type Scope = { nodes: Node[]; edges: Edge[] };
 
@@ -74,7 +79,7 @@ function fail(code: string, message: string): never {
   throw new WorkspaceError(code, message);
 }
 
-const rootNode = (): Node => ({ name: ROOT, type: 'graphOutput' });
+const rootNode = (): Node => ({ name: ROOT, type: GRAPH_OUTPUT });
 
 const valued = (values: Record<string, Json>) =>
   Object.entries(values)
@@ -136,7 +141,12 @@ export function restored(graph: Graph): WorkspaceState {
 
 export function emptyState(): WorkspaceState {
   return settled({
-    graph: { name: 'workspace', nodes: [rootNode()], edges: [] },
+    graph: {
+      name: 'workspace',
+      context: GRAPH_CONTEXT,
+      nodes: [rootNode()],
+      edges: [],
+    },
     view: { scope: '/', focus: null },
   });
 }
@@ -183,6 +193,23 @@ export function setAt(
   return { graph, view: shown ? viewFrom(graph) : state.view };
 }
 
+// The types the graph holds, as FBP keeps them: one table at its root, each
+// by its context, category and name. They are part of the graph, so they
+// undo, save, load and hash with it.
+export const definitionsOf = (state: WorkspaceState): NodeDefinition[] =>
+  state.graph.definitions ?? [];
+export function setDefinitions(
+  given: WorkspaceState,
+  definitions: NodeDefinition[]
+): WorkspaceState {
+  const state = settled(given);
+  const { definitions: _, ...graph } = state.graph;
+  return {
+    ...state,
+    graph: definitions.length ? { ...graph, definitions } : graph,
+  };
+}
+
 // A folder of nodes, to keep an extension's data at /<name>.
 export const folder = (name: string, { nodes, edges }: Scope): Node => ({
   name,
@@ -220,7 +247,52 @@ export function viewOf<T extends Record<string, Json>>(
   return state.view.docs?.[id] as T | undefined;
 }
 
+export const paneType = (kind: string) => `${PANE}${kind}`;
 export const isPane = (node: Node) => node.type.startsWith(PANE);
+
+const element = [{ name: 'element', type: 'element' }];
+const children = [{ name: 'children', type: 'element', multi: true }];
+
+// What the nodes of a workspace are, as FBP definitions: the types Workspace
+// has of its own and a pane type for each kind of pane. A graph is checked
+// against these, so a node of a type nothing defines is found.
+export const workspaceDefinitions = (kinds: string[]): NodeDefinition[] => [
+  {
+    context: GRAPH_CONTEXT,
+    category: 'workspace',
+    name: 'split',
+    description: 'Panes side by side, or one above the other.',
+    inputs: children,
+    outputs: element,
+    props: [
+      { name: 'direction', type: 'string', options: ['row', 'column'] },
+      { name: 'sizes', type: 'json' },
+    ],
+  },
+  {
+    context: GRAPH_CONTEXT,
+    category: 'workspace',
+    name: 'folder',
+    description: 'Nodes an extension keeps, as a folder of the workspace.',
+  },
+  {
+    context: GRAPH_CONTEXT,
+    category: 'workspace',
+    name: 'context',
+    description: 'What is shown and in use: not an undo step.',
+  },
+  ...kinds.map((kind) => ({
+    context: GRAPH_CONTEXT,
+    category: PANE.slice(0, -1),
+    name: kind,
+    description: `A ${kind} pane.`,
+    outputs: element,
+    props: [
+      { name: 'id', type: 'string' },
+      { name: 'context', type: 'json' },
+    ],
+  })),
+];
 export const paneKind = (node: Node) => node.type.slice(PANE.length);
 
 export function segments(path: string): string[] {

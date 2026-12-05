@@ -12,7 +12,7 @@ import {
 import { buttonVariants } from '@constructive-io/ui/button';
 import { EmptyState } from '@constructive-io/ui/workspace-kit';
 import { LoaderCircle } from 'lucide-react';
-import type { Graph } from '@fbp/types';
+import type { Graph } from '@fbp/spec';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import { Notice } from './floating';

@@ -4,6 +4,7 @@ import {
   focus,
   groupNode,
   insertPane,
+  isPane,
   type Json,
   leaf,
   movePane,
@@ -217,7 +218,7 @@ function newPane(
   for (const key of ['cwd', 'resource', 'renderer', 'title'])
     if (args[key] !== undefined) context[key] = args[key];
   // A new pane is like the one beside it, unless that kind cannot be inserted.
-  const like = from?.type.startsWith('pane/') ? paneKind(from) : 'terminal';
+  const like = from && isPane(from) ? paneKind(from) : 'terminal';
   return {
     kind: (args.kind as string) ?? (kinds.includes(like) ? like : 'terminal'),
     name: args.name as string | undefined,

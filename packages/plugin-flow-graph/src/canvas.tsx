@@ -10,7 +10,9 @@ import {
 import { Workflow } from 'lucide-react';
 
 import { flowOf } from './commands.ts';
-import { addable, BOUNDARY, definitionOf, refsIn, typeOf } from './nodes.ts';
+import { SUBNET } from '@constructive-desktop/plugin-workspace/kit';
+
+import { addable, BOUNDARY, nameOf, refsIn, typeOf } from './nodes.ts';
 
 const WIDTH = 140;
 const HEAD = 32;
@@ -92,7 +94,7 @@ export function Canvas({ store, pane }: PaneProps) {
         <button
           type="button"
           className={`${BUTTON} gap-1.5`}
-          disabled={picked?.type !== 'subnet'}
+          disabled={picked?.type !== SUBNET}
           title="Make the selected subnet a type: it is kept once, and nodes of that type run it"
           onClick={() => run('define')}
         >
@@ -227,7 +229,7 @@ export function Canvas({ store, pane }: PaneProps) {
                       // other node, has nothing inside: Enter selects it.
                       if (
                         event.key !== 'Enter' ||
-                        node.type !== 'subnet' ||
+                        node.type !== SUBNET ||
                         event.ctrlKey ||
                         event.metaKey ||
                         event.altKey ||
@@ -246,7 +248,7 @@ export function Canvas({ store, pane }: PaneProps) {
                   >
                     {node.name}
                   </button>
-                  {node.type === 'subnet' ? (
+                  {node.type === SUBNET ? (
                     <button
                       type="button"
                       aria-label={`Open ${node.name}`}
@@ -258,8 +260,7 @@ export function Canvas({ store, pane }: PaneProps) {
                     </button>
                   ) : (
                     <span className="truncate text-muted-foreground">
-                      {definitionOf(node, types)?.name ??
-                        node.type.replace(/^graph/, '').toLowerCase()}
+                      {nameOf(node.type)}
                     </span>
                   )}
                   <button

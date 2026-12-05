@@ -8,7 +8,8 @@ import {
   wirePath,
   type WirePoint,
 } from '@constructive-io/ui/workspace-kit';
-import type { EdgeEndpoint, Graph } from '@fbp/types';
+import { GRAPH_INPUT, GRAPH_PROP } from '@fbp/spec';
+import type { PortRef as EdgeEndpoint, Graph } from '@fbp/spec';
 import { type PointerEvent, type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import type { FunctionDefinition, Step } from './flows-api';
@@ -340,7 +341,7 @@ export function FlowsCanvas({
             const label = `${edge.src.node}.${edge.src.port} → ${edge.dst.node}.${edge.dst.port}`;
             const src = steps?.get(edge.src.node);
             const dst = steps?.get(edge.dst.node);
-            const boundary = ['graphInput', 'graphProp'].includes(byName.get(edge.src.node)?.node.type ?? '');
+            const boundary = [GRAPH_INPUT, GRAPH_PROP].includes(byName.get(edge.src.node)?.node.type ?? '');
             const state = src?.status === 'failed' || dst?.status === 'failed' ? 'failed'
               : src?.status === 'running' ? 'running'
               : src?.status === 'completed' || (boundary && dst) ? 'delivered'
