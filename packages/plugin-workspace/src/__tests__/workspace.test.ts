@@ -439,6 +439,8 @@ test('a registered plugin pane opens by its own word and is reused', async () =>
   assert.equal(store.getSnapshot().view.focus, open[0].address);
   // Only its own word opens it, and only once.
   assert.equal(store.runLine('insert left reports.screen').ok, false);
+  assert.equal(store.runLine('split').ok, true);
+  assert.equal(store.runLine('insert left').ok, true);
   assert.equal(store.runLine('focus /explorer').ok, true);
   assert.equal(store.runLine('reports').ok, true);
   assert.equal(

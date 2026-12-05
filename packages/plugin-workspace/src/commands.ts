@@ -207,6 +207,7 @@ const paneArgsFor = (kinds: string[]): Record<string, ArgSchema> => ({
 });
 
 function newPane(
+  kinds: string[],
   state: WorkspaceState,
   args: Record<string, any>,
   anchor?: string
@@ -215,10 +216,10 @@ function newPane(
   const context: Record<string, Json> = {};
   for (const key of ['cwd', 'resource', 'renderer', 'title'])
     if (args[key] !== undefined) context[key] = args[key];
+  // A new pane is like the one beside it, unless that kind cannot be inserted.
+  const like = from?.type.startsWith('pane/') ? paneKind(from) : 'terminal';
   return {
-    kind:
-      (args.kind as string) ??
-      (from?.type.startsWith('pane/') ? paneKind(from) : 'terminal'),
+    kind: (args.kind as string) ?? (kinds.includes(like) ? like : 'terminal'),
     name: args.name as string | undefined,
     context,
   };
@@ -254,7 +255,7 @@ export function coreCommandsFor(kinds: string[]): CommandSpec[] {
           state,
           args.anchor,
           args.side,
-          newPane(state, args, args.anchor)
+          newPane(kinds, state, args, args.anchor)
         ),
     },
     {
@@ -283,7 +284,7 @@ export function coreCommandsFor(kinds: string[]): CommandSpec[] {
           state,
           args.target,
           args.direction === 'column' ? 'down' : 'right',
-          newPane(state, args, args.target)
+          newPane(kinds, state, args, args.target)
         ),
     },
     {
