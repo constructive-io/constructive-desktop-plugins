@@ -40,9 +40,9 @@ import {
   type WorkspaceStore,
 } from './store.ts';
 
-const PREFIX = 'workspace-panes:';
-
-function browserPersistence(): WorkspacePersistence {
+// Saved workspaces are kept per project, so two projects can use one name.
+function browserPersistence(projectId?: string): WorkspacePersistence {
+  const PREFIX = `workspace-panes:${projectId ? `${projectId}:` : ''}`;
   return {
     save: (name, json) => localStorage.setItem(PREFIX + name, json),
     load: (name) => localStorage.getItem(PREFIX + name),
@@ -98,7 +98,7 @@ export default function WorkspaceScreen({
   });
   const [store] = useState<WorkspaceStore>(() => {
     const created = createWorkspaceStore({
-      persistence: persistence ?? browserPersistence(),
+      persistence: persistence ?? browserPersistence(host?.project?.id),
       extensions,
     });
     created.runLine(`layout ${initialLayout}`);
