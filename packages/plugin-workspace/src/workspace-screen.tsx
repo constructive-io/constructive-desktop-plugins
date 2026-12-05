@@ -322,6 +322,7 @@ export default function WorkspaceScreen({
           data-pane={node.address}
           className={`flex min-h-0 min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card ${border}`}
           onMouseDownCapture={focusIt}
+          onFocusCapture={focusIt}
           onDoubleClick={() =>
             send({ name: 'nav.enter', args: { target: node.address } })
           }
@@ -345,6 +346,7 @@ export default function WorkspaceScreen({
         aria-label={`${node.name} pane`}
         className={`${surfaceInsetClass} flex min-h-0 min-w-0 flex-col rounded-xl bg-card shadow-card ${border}`}
         onMouseDownCapture={focusIt}
+        onFocusCapture={focusIt}
       >
         <SurfaceBody className="flex min-h-0 flex-1 flex-col">
           <header className="flex min-h-9 max-h-full shrink-0 flex-wrap items-center gap-2 overflow-auto border-b border-dashed border-border bg-muted/30 px-3 py-1 text-xs">
