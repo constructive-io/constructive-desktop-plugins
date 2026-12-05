@@ -279,15 +279,20 @@ function paramOf(state: WorkspaceState, text: unknown) {
   return { target, def };
 }
 
-const params = (_: string, state: WorkspaceState) =>
-  flowOf(state)
-    .graph.nodes.filter((n) => !BOUNDARY.includes(n.type))
+// The parameters there are to promote or demote: none at the top of the flow,
+// where there is no subnet to give them to.
+const params = (_: string, state: WorkspaceState) => {
+  const { graph, scope } = flowOf(state);
+  if (!scope) return [];
+  return graph.nodes
+    .filter((n) => !BOUNDARY.includes(n.type))
     .flatMap((n) =>
       typeOf(n, typesOf(state)).props.map((prop) => ({
         value: `${n.name}.${prop.name}`,
         detail: prop.type,
       }))
     );
+};
 
 // Subnets: nodes kept together as one node, with the parameters picked from
 // inside it shown as its own.

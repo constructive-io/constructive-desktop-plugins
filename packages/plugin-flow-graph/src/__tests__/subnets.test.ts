@@ -772,6 +772,9 @@ test('the palette finds every type there is to add, and FBP runs the flow', asyn
       return searchPalette(rows, query)[0];
     };
     assert.equal(found('math').line, 'add-node math');
+    // A row is something that can be done here: nothing is promoted at the top.
+    assert.equal(found('promote').line, 'promote');
+
     assert.equal(found('double').summary, 'Twice a number.');
     assert.equal(found('pricing').line, 'add-node pricing');
     assert.equal(found('pricing').needsArgs, false);
