@@ -1,4 +1,4 @@
-import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP, SUBNET } from '@fbp/spec';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP, plainValue, SUBNET } from '@fbp/spec';
 import type { Edge, PortRef as EdgeEndpoint, Graph, Node, PortDef as Port, PropDef as PropDefinition } from '@fbp/spec';
 
 import type { FunctionDefinition } from './flows-api.ts';
@@ -25,7 +25,7 @@ export function interfaceOf(graph: Pick<Graph, 'nodes'>) {
         const valueType = node.props?.find((prop) =>
           ['valueType', 'portType', 'propType'].includes(prop.name),
         )?.value;
-        const fallback = node.props?.find((prop) => prop.name === 'default')?.value;
+        const fallback = plainValue(node.props?.find((prop) => prop.name === 'default')?.value);
         return {
           name: authoredName(node),
           type: typeof valueType === 'string' ? valueType : 'any',

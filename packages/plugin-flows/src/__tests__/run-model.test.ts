@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { GRAPH_INPUT, GRAPH_OUTPUT, SUBNET } from '@fbp/spec';
 import type { Graph } from '@fbp/spec';
 import type { FunctionDefinition } from '../flows-api.ts';
+import { setNodeProperty } from '../graph-model.ts';
 import { durationMs, emptyFlowInput, missingInput, outputTarget, previewFlow, runInputs, stepGraph, wireValues } from '../run-model.ts';
 
 const graph: Graph = {
@@ -25,6 +26,13 @@ test('boundary values preserve falsy data and overrides reach the chosen output'
   assert.equal(await previewFlow(graph, [], outputTarget(graph, 'second'), runInputs(graph, '{"message":0}')), 0);
   assert.throws(() => runInputs(graph, '[]'), /JSON object/);
   assert.throws(() => runInputs(graph, '{'), SyntaxError);
+});
+
+test('a preview gives JSON shaped like a literal as it was typed', async () => {
+  const typed = { literal: 1 };
+  const flow = setNodeProperty(graph, 'input', { name: 'value', type: 'any' }, typed);
+  assert.deepEqual(runInputs(flow, '{}'), { message: typed });
+  assert.deepEqual(await previewFlow(flow, [], 'second', runInputs(flow, '{}')), typed);
 });
 
 test('a preview names the step that needs the server, and checks required inputs first', async () => {

@@ -7,7 +7,7 @@ import {
   validateGraph,
   type NodeDefinitionWithImpl,
 } from '@fbp/evaluator';
-import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP } from '@fbp/spec';
+import { GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP, plainValue } from '@fbp/spec';
 import type { Edge, Graph, Node } from '@fbp/spec';
 
 import { graphAtPath, nodePorts, replaceAtPath } from './canvas-model.ts';
@@ -20,8 +20,8 @@ export function graphInputs(graph: Graph) {
   return Object.fromEntries(graph.nodes.flatMap((node) => {
     if (node.type !== GRAPH_INPUT) return [];
     const name = node.props?.find((prop) => prop.name === 'portName')?.value;
-    const value = node.props?.find((prop) => prop.name === 'value')?.value;
-    const fallback = node.props?.find((prop) => prop.name === 'default')?.value;
+    const value = plainValue(node.props?.find((prop) => prop.name === 'value')?.value);
+    const fallback = plainValue(node.props?.find((prop) => prop.name === 'default')?.value);
     const input = value ?? fallback;
     return input == null ? [] : [[String(name || node.name), input]];
   }));
@@ -66,7 +66,7 @@ export function wireValues<T extends Graph>(graph: T, functions: Functions): T {
     );
     for (const { name: port } of openInputs(graph, node, functions)) {
       const value = node.props?.find((prop) => prop.name === port)?.value;
-      if (value == null) continue;
+      if (plainValue(value) == null) continue;
       const name = `${node.name} ${port}`;
       nodes.push({ name, type: GRAPH_PROP, props: [{ name: 'value', type: 'any', value }] });
       edges.push({ src: { node: name, port: 'value' }, dst: { node: node.name, port } });
@@ -82,7 +82,7 @@ export function missingInput(graph: Graph, functions: Functions): { node: string
     if (inside) return inside;
     const port = openInputs(graph, node, functions).find(
       ({ name, optional, multi }) =>
-        !optional && !multi && node.props?.find((prop) => prop.name === name)?.value == null,
+        !optional && !multi && plainValue(node.props?.find((prop) => prop.name === name)?.value) == null,
     );
     if (port) return { node: authoredName(node), port: port.name };
   }

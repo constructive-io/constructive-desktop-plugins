@@ -1,3 +1,4 @@
+import { plainValue, storedValue } from '@fbp/spec';
 import type { Graph } from '@fbp/types';
 
 import type { CommandSpec } from './commands.ts';
@@ -29,10 +30,11 @@ export const DEFAULT_KEYS: KeyMap = {
 };
 
 export const keysOf = (graph: Graph): KeyMap =>
-  (graph.nodes
-    .find((node) => node.name === KEYS && node.type === FOLDER)
-    ?.props?.find((prop) => prop.name === BINDINGS)?.value as
-    KeyMap | undefined) ?? DEFAULT_KEYS;
+  (plainValue(
+    graph.nodes
+      .find((node) => node.name === KEYS && node.type === FOLDER)
+      ?.props?.find((prop) => prop.name === BINDINGS)?.value
+  ) as KeyMap | undefined) ?? DEFAULT_KEYS;
 
 const MODIFIERS = ['mod', 'alt', 'shift'];
 
@@ -94,7 +96,9 @@ const withKeys = (state: WorkspaceState, keys: KeyMap | null) =>
         keys && {
           name: KEYS,
           type: FOLDER,
-          props: [{ name: BINDINGS, type: 'json', value: keys as Json }],
+          props: [
+            { name: BINDINGS, type: 'json', value: storedValue(keys as Json) },
+          ],
         }
       );
 

@@ -42,6 +42,7 @@ export {
   type PropsOf,
   propsOf,
   refOf,
+  storedOf,
   withProp,
   withRef,
 } from './props.ts';

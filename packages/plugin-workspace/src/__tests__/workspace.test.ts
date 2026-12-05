@@ -25,9 +25,11 @@ import { complete, help, parseLine } from '../parse.ts';
 import {
   checkProp,
   defineProps,
+  linksOf,
   paramsOf,
   propsOf,
   withProp,
+  withRef,
 } from '../props.ts';
 import {
   createRegistryWithPlugins,
@@ -611,6 +613,41 @@ test('a malformed Workspace version is refused with a reason and never throws', 
     '7 was offered to Workspace, which is not a plugin.',
     'A plugin with no id names Workspace version 2n, which is not a version number.',
   ]);
+});
+
+test('a value shaped like a reference or a literal is saved as a literal and read back as given', () => {
+  const data = { name: 'data', type: 'json', default: { a: 1 } };
+  const node = { name: 'n', type: 't' };
+  for (const value of [
+    { ref: '/graph/price' },
+    { literal: 1 },
+    { literal: null },
+  ]) {
+    const set = withProp(node, data, value);
+    // Saved as the FBP escape, so nothing reads it as a reference.
+    assert.deepEqual(set.props, [
+      { name: 'data', type: 'json', value: { literal: value } },
+    ]);
+    assert.deepEqual(propsOf(set, [data]), { data: value });
+    assert.deepEqual(
+      propsOf(set, [data], () => assert.fail('It is not a reference.')),
+      { data: value }
+    );
+    assert.deepEqual(paramsOf(set, [data]), [
+      { name: 'data', value, options: undefined },
+    ]);
+    assert.deepEqual(linksOf([set], '/graph'), []);
+  }
+  // A reference is still one, and a value with nothing kept is the default.
+  const fed = withRef(node, data, '/graph/price');
+  assert.deepEqual(
+    propsOf(fed, [data], () => 7),
+    { data: 7 }
+  );
+  assert.deepEqual(paramsOf(fed, [data]), [
+    { name: 'data', value: '@/graph/price' },
+  ]);
+  assert.deepEqual(propsOf(node, [data]), { data: { a: 1 } });
 });
 
 test('a property is checked against its definition and a default is not stored', () => {

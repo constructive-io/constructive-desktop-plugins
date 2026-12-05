@@ -1,4 +1,4 @@
-import { GRAPH_OUTPUT, SUBNET } from '@fbp/spec';
+import { GRAPH_OUTPUT, plainValue, storedValue, SUBNET } from '@fbp/spec';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
 // The workspace is an FBP graph. Panes, splits and groups are nodes; a child is
@@ -84,10 +84,16 @@ const rootNode = (): Node => ({ name: ROOT, type: GRAPH_OUTPUT });
 const valued = (values: Record<string, Json>) =>
   Object.entries(values)
     .filter(([, value]) => value !== null && value !== undefined)
-    .map(([name, value]) => ({ name, type: 'json', value }));
+    .map(([name, value]) => ({
+      name,
+      type: 'json',
+      value: storedValue(value),
+    }));
 
 const valuesOf = (node: Node): Record<string, Json> =>
-  Object.fromEntries((node.props ?? []).map((p) => [p.name, p.value as Json]));
+  Object.fromEntries(
+    (node.props ?? []).map((p) => [p.name, plainValue(p.value) as Json])
+  );
 
 function contextNode(view: View): Node {
   const shown = Object.entries(view.docs ?? {}).map(([name, doc]) => ({
@@ -236,7 +242,7 @@ export function valueAt(graph: Graph, ref: string): Json | undefined {
   const node = nodeAt(graph, path);
   if (!node) return undefined;
   const prop = node.props?.find((p) => p.name === ref.slice(dot + 1));
-  return (prop?.value ?? null) as Json;
+  return (plainValue(prop?.value) ?? null) as Json;
 }
 
 // What an extension shows of its data, under its own id.
@@ -314,12 +320,15 @@ export function leaf(address: string): string {
 
 function prop<T>(node: Node, name: string, fallback: T): T {
   const found = node.props?.find((p) => p.name === name);
-  return found?.value === undefined ? fallback : (found.value as T);
+  return found?.value === undefined ? fallback : (plainValue(found.value) as T);
 }
 
 function withProp(node: Node, name: string, value: Json): Node {
   const props = (node.props ?? []).filter((p) => p.name !== name);
-  return { ...node, props: [...props, { name, type: 'json', value }] };
+  return {
+    ...node,
+    props: [...props, { name, type: 'json', value: storedValue(value) }],
+  };
 }
 
 export function contextOf(node: Node): PaneContext {
