@@ -143,7 +143,7 @@ export default function WorkspaceScreen({
     if (typing && (!/^(mod|alt)\+/.test(key) || /\+z$/.test(key))) return;
     // Enter and Space on a focused button or link press it.
     if (
-      (key === 'enter' || event.key === ' ') &&
+      (key === 'enter' || key === 'space') &&
       target.closest?.('button, a[href]')
     )
       return;
