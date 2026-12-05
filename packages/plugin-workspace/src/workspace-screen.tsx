@@ -70,7 +70,11 @@ function Slot({
       if (host.parentNode === slot) slot.removeChild(host);
     };
   }, [host]);
-  return <div ref={ref} className="flex min-h-0 min-w-0 flex-1 flex-col" />;
+  // Host Panel content is a block, not a flex container. An explicit height
+  // keeps the native composer/footer pinned to the bottom in frameless mode.
+  return (
+    <div ref={ref} className="flex size-full min-h-0 min-w-0 flex-1 flex-col" />
+  );
 }
 
 export default function WorkspaceScreen({
@@ -368,7 +372,7 @@ export default function WorkspaceScreen({
         style={style}
         data-pane={node.address}
         aria-label={`${node.name} pane`}
-        className={`flex min-h-0 min-w-0 flex-col border-2 bg-background ${border}`}
+        className={`flex min-h-0 min-w-0 flex-col border-2 bg-background ${shell ? 'h-full' : ''} ${border}`}
         onMouseDownCapture={focusIt}
       >
         <header className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/50 px-2 py-1 text-xs">

@@ -22,6 +22,7 @@ export default function WorkspaceWindow({ host }: PluginScreenProps) {
     return <p role="alert">Open this view from Desktop’s Workspace tab.</p>;
   return (
     <WorkspaceScreen
+      key={host.project?.id ?? 'no-project'}
       host={host}
       extensions={extensions}
       initialLayout="desktop"

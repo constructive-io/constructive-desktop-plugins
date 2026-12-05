@@ -9,7 +9,7 @@ export function browserPersistence(
 ): WorkspacePersistence {
   const namespace =
     presentation === 'window' ? 'workspace-window' : 'workspace-panes';
-  const prefix = `${namespace}:${projectId ? `${projectId}:` : ''}`;
+  const prefix = `${namespace}:${projectId ?? 'no-project'}:`;
   return {
     save: (name, json) => storage.setItem(prefix + name, json),
     load: (name) => storage.getItem(prefix + name),
