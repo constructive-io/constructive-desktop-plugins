@@ -15,12 +15,32 @@ export function paramsDocument(
   title: string,
   definitions: readonly ParamDefinition[]
 ): UIDocument {
-  const document = schemaToDocument(
-    paramsSchema(definitions, title) as JSONSchema,
-    {
-      id: `parameters:${title}`,
-    }
-  );
+  const schema = paramsSchema(definitions);
+  // The schema says what each value is; which control shows it is ours to
+  // say: a number with both ends of its range is a slider, and what is not
+  // a number, text or a switch is edited as JSON.
+  for (const [index, def] of definitions.entries()) {
+    const field = schema.properties[def.name];
+    const ranged =
+      (field.type === 'number' || field.type === 'integer') &&
+      field.minimum !== undefined &&
+      field.maximum !== undefined;
+    const plain = ['number', 'integer', 'string', 'boolean'].includes(
+      field.type
+    );
+    if (!plain) delete field.type;
+    field.title ??= def.name;
+    field['x-ui'] = {
+      label: def.label ?? def.name,
+      order: index,
+      ...(ranged ? { widget: 'Slider' } : {}),
+      ...(plain ? {} : { widget: 'JsonEditor' }),
+      ...field['x-ui'],
+    };
+  }
+  const document = schemaToDocument({ ...schema, title } as JSONSchema, {
+    id: `parameters:${title}`,
+  });
   const form = document.page.children?.find((node) => node.type === 'Form');
   // A parameter window is compact: one line of text, and a menu for options.
   const compact: Record<string, string> = {

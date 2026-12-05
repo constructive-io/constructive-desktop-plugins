@@ -59,10 +59,6 @@ const form = (definitions: ParamDefinition[]) =>
 
 test('a parameter window is generated from the definitions of its parameters', () => {
   assert.deepEqual(outline(form(PRICING)), [
-    // Parameters with no group come first.
-    'Section -',
-    '  Select op "op"',
-    '  Switch rounded "rounded"',
     'Section Tax',
     // A number with a range is a slider.
     '  Slider rate "Tax rate"',
@@ -71,6 +67,10 @@ test('a parameter window is generated from the definitions of its parameters', (
     '  Row of 2',
     '    Input currency "Currency"',
     '    Slider decimals "Decimals"',
+    // A section is where its first parameter is; these have no group.
+    'Section -',
+    '  Select op "op"',
+    '  Switch rounded "rounded"',
   ]);
 });
 

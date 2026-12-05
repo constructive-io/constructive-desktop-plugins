@@ -201,7 +201,6 @@ param rate 0.1 --node pricing
 `layout subnet` builds this example, and `demote rate.value` takes a
 promotion back.
 
-> **Temporary stand-in.** `src/subnet.ts` is a copy of helpers that now live
-> in `@fbp/spec` (constructive-io/fbp#15, merged, not yet published; npm has
-> 1.3.1, which does not have them). Once a release with them is published,
-> import them from `@fbp/spec` and delete the copy.
+The subnet and parameter helpers (`derivePorts`, `derivePropDefinitions`,
+`promoteParam`, `unpromoteParam`, `paramsSchema`, `paramsLayout`) come from
+`@fbp/spec` 1.4.0 and are re-exported by the kit.

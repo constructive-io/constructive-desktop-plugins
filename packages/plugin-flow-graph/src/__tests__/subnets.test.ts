@@ -229,7 +229,7 @@ test('setting a parameter of the subnet changes the nodes inside it', () => {
   // The inner node is fed by the parameter, not holding a value of its own.
   assert.deepEqual(
     nodeAt(store.getSnapshot().graph, '/graph/pricing/rate')?.props,
-    [{ name: 'value', type: 'number', value: { ref: './prop_rate' } }]
+    [{ name: 'value', value: { ref: './prop_rate' } }]
   );
   // Going back to the default stores nothing again.
   store.runLine('param rate 0.2');
@@ -325,7 +325,7 @@ test('demoting gives the node its parameter back with the value in use', () => {
   ]);
   const { graph } = store.getSnapshot();
   assert.deepEqual(nodeAt(graph, '/graph/pricing/rate')?.props, [
-    { name: 'value', type: 'number', value: 0.1 },
+    { name: 'value', value: 0.1 },
   ]);
   assert.equal(nodeAt(graph, '/graph/pricing/prop_rate'), undefined);
   store.runLine('surface');
@@ -487,11 +487,11 @@ test('demoting leaves nothing behind on the subnet, and nothing cut off', () => 
     options: undefined,
   });
 
-  // A parameter node that a wire starts at stays when its reader is demoted.
+  // A parameter node that a wire starts at is not taken away.
   store.runLine('dive pricing');
   store.runLine('add-node math --name extra');
   store.runLine('connect prop_rate extra.a');
-  store.runLine('demote rate.value');
+  assert.match(refused(store, 'demote rate.value') ?? '', /A wire starts at/);
   assert.equal(
     nodeAt(store.getSnapshot().graph, '/graph/pricing/prop_rate')?.type,
     'graphProp'
@@ -523,5 +523,40 @@ test('a port that is wired outside keeps its name', () => {
   assert.match(
     refused(store, 'param portName net --node input_subtotal') ?? '',
     /disconnect it there/
+  );
+});
+
+test('a node of another type keeps the value it computed with when demoted', () => {
+  // Text "3" promoted from the label, and read by a number node as 3.
+  const store = flow([
+    ...SUBNET,
+    'dive pricing',
+    'param suffix 3 --node label',
+    'promote label.suffix --as places',
+    'refer rate.value prop_places',
+    'demote label.suffix',
+  ]);
+  const { graph } = store.getSnapshot();
+  assert.deepEqual(nodeAt(graph, '/graph/pricing/rate')?.props, [
+    { name: 'value', type: 'number', value: 3 },
+  ]);
+  assert.equal(nodeAt(graph, '/graph/pricing/prop_places'), undefined);
+});
+
+test('options cleared on a parameter node are no options', () => {
+  const store = flow([
+    ...SUBNET,
+    'dive pricing',
+    'promote tax.op --as op',
+    'param options [] --node prop_op',
+    'surface',
+    'select-node pricing',
+    // Any text is taken once there is no list to pick from.
+    'param op anything',
+  ]);
+  assert.equal(
+    graphSelection(store.getSnapshot())?.params.find((p) => p.name === 'op')
+      ?.options,
+    undefined
   );
 });

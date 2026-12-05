@@ -260,8 +260,8 @@ export function evaluate(
       at,
       outer
     );
-    const [out] = derivePorts(node).outputs;
-    return out ? (values.get(out.node) ?? null) : null;
+    const out = node.nodes?.find((n) => n.type === GRAPH_OUTPUT);
+    return out ? (values.get(out.name) ?? null) : null;
   };
   const fail = (name: string, ref: string): never => {
     throw new Error(`${name} refers to ${ref}, which is not there.`);

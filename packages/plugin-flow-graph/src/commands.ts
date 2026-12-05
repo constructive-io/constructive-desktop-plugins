@@ -1,4 +1,5 @@
 import {
+  checkProp,
   type CommandSpec,
   derivePropDefinitions,
   folder,
@@ -344,6 +345,7 @@ const SUBNET_COMMANDS: CommandSpec[] = [
           ...sources.map((source, index) => ({
             name: `input_${source}`,
             type: GRAPH_INPUT,
+            props: [{ name: 'portName', type: 'string', value: source }],
             meta: { x: 24, y: 24 + index * 110 },
           })),
           ...inside.map((n) => ({
@@ -373,6 +375,7 @@ const SUBNET_COMMANDS: CommandSpec[] = [
                 {
                   name: 'output_out',
                   type: GRAPH_OUTPUT,
+                  props: [{ name: 'portName', type: 'string', value: 'out' }],
                   meta: {
                     x: right - left + 384,
                     y:
@@ -545,13 +548,22 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         fail(
           `${args.param} takes ${minimum ?? 'any'} to ${maximum ?? 'any'}: the range can be narrower, not wider.`
         );
-      const promoted = promoteParam(doc.graph, target.name, def, {
-        name,
-        label: args.label,
-        group: args.group,
-        row: args.row,
-        schema: range,
-      });
+      // The level in view is a graph of its own to the spec: /label.
+      const promoted = promoteParam(
+        { nodes: doc.graph.nodes, edges: doc.graph.edges },
+        `/${target.name}`,
+        def.name,
+        {
+          definition: {
+            ...def,
+            schema: Object.keys(range).length ? range : undefined,
+          },
+          as: name,
+          label: args.label,
+          group: args.group,
+          row: args.row,
+        }
+      );
       // The parameter node goes to the left of the node it came from.
       const count = doc.graph.nodes.filter((n) => n.type === GRAPH_PROP).length;
       return change(state, {
@@ -595,33 +607,49 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         fail(
           `${subnet.name}.${propNameOf(boundary)} takes its value from ${refOf(value)} outside: give it a value of its own there first.`
         );
-      const level = unpromoteParam(doc.graph, target.name, def, value);
-      const next = change(state, { ...doc.graph, ...level });
-      if (level.nodes.includes(boundary)) return next;
-      // The parameter is gone, and so is what the subnet was set to for it.
-      const drop = (within: Scope, [name, ...rest]: string[]): Scope => ({
-        edges: within.edges,
-        nodes: within.nodes.map((n) =>
-          n.name !== name
-            ? n
-            : rest.length
+      if (doc.graph.edges.some((e) => e.src.node === boundary.name))
+        fail(
+          `A wire starts at ${boundary.name}: disconnect it before demoting.`
+        );
+      // Every node that took the parameter keeps the value the subnet had,
+      // and the subnet no longer holds one for it.
+      const root = unpromoteParam(
+        { nodes: doc.root.nodes, edges: doc.root.edges },
+        `/${doc.scope}`,
+        propNameOf(boundary)
+      );
+      const demoted = subnetAt(root, doc.scope) as Node;
+      // A reader of another type took the value as its own type (a number
+      // node reading text "3" computed 3): the value it keeps is that one.
+      const level = {
+        ...demoted,
+        nodes: (demoted.nodes ?? []).map((node) => {
+          const was = doc.graph.nodes.find((n) => n.name === node.name);
+          const read = (was?.props ?? []).filter(
+            (p) => refOf(p.value) === `./${boundary.name}`
+          );
+          return read.reduce((kept, { name }) => {
+            const own = typeOf(node).props.find((p) => p.name === name);
+            const left = kept.props?.find((p) => p.name === name)?.value;
+            return own && left !== undefined
               ? {
-                  ...n,
-                  ...drop({ nodes: n.nodes ?? [], edges: n.edges ?? [] }, rest),
-                }
-              : {
-                  ...n,
-                  props: n.props?.filter(
-                    (p) => p.name !== propNameOf(boundary)
+                  ...kept,
+                  props: kept.props?.map((p) =>
+                    p.name === name
+                      ? { ...p, value: checkProp(own, left as Json) }
+                      : p
                   ),
                 }
-        ),
-      });
-      return setAt(
-        next,
+              : kept;
+          }, node);
+        }),
+      };
+      const next = setAt(
+        state,
         `/${ID}`,
-        folder(ID, drop(flowOf(next).root, names(doc.scope)))
+        folder(ID, within(root, doc.scope, level as Scope))
       );
+      return change(next, flowOf(next).graph);
     },
   },
 ];
