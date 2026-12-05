@@ -1,10 +1,21 @@
 import {
   type CommandSpec,
+  derivePropDefinitions,
   folder,
   folderOf,
+  GRAPH_INPUT,
+  GRAPH_OUTPUT,
+  GRAPH_PROP,
   type Json,
   paramsOf,
+  promoteParam,
+  propNameOf,
+  propsOf,
   refOf,
+  resolveRef,
+  type Scope,
+  SUBNET,
+  unpromoteParam,
   type Layout,
   type Selected,
   setAt,
@@ -18,7 +29,16 @@ import {
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Graph, Node } from '@fbp/types';
 
-import { evaluate, ID, NODE_TYPES, refsIn, sourceOf } from './nodes.ts';
+import {
+  BOUNDARY,
+  evaluate,
+  ID,
+  NODE_TYPES,
+  pathOf,
+  refsIn,
+  sourceOf,
+  typeOf,
+} from './nodes.ts';
 
 export { ID };
 export const CANVAS = 'graph.canvas';
@@ -29,32 +49,98 @@ export const CANVAS = 'graph.canvas';
 // it is shown, so they are kept in the workspace context (/workspace/graph):
 // saved with the rest, and not an undo step.
 export type FlowDoc = {
+  // The level of the flow being looked at: the whole flow, or the inside of
+  // the subnet at `scope`. Every command acts on this level.
   graph: Graph;
+  // The whole flow.
+  root: Graph;
+  // The subnet being looked into, as its path in the flow (pricing, or
+  // pricing/tax), and '' for the top.
+  scope: string;
   selected: string | null;
   // The value of each node after the last run, until the flow changes.
   values: Record<string, Json> | null;
 };
 
-type FlowView = Pick<FlowDoc, 'selected' | 'values'>;
+type FlowView = Pick<FlowDoc, 'selected' | 'values' | 'scope'>;
 
-export const flowOf = (state: WorkspaceState): FlowDoc => ({
-  graph: { name: 'flow', ...folderOf(state, ID) },
-  selected: null,
-  values: null,
-  ...viewOf<FlowView>(state, ID),
-});
+const names = (scope: string) => scope.split('/').filter(Boolean);
+
+// The subnet at a path of the flow, when there is one.
+function subnetAt(root: Scope, scope: string): Node | undefined {
+  let found: Node | undefined;
+  let level = root;
+  for (const name of names(scope)) {
+    found = level.nodes.find((n) => n.name === name && n.type === SUBNET);
+    if (!found) return undefined;
+    level = { nodes: found.nodes ?? [], edges: found.edges ?? [] };
+  }
+  return found;
+}
+
+export const flowOf = (state: WorkspaceState): FlowDoc => {
+  const root = { name: 'flow', ...folderOf(state, ID) };
+  const view = viewOf<FlowView>(state, ID);
+  // A subnet that is gone (an undo took it away) shows the top again.
+  const inside = view?.scope ? subnetAt(root, view.scope) : undefined;
+  return {
+    selected: null,
+    values: null,
+    ...view,
+    root,
+    scope: inside ? view.scope : '',
+    graph: inside
+      ? { name: inside.name, nodes: inside.nodes, edges: inside.edges }
+      : root,
+  };
+};
+
+// The flow with one of its levels put in place of what was there.
+function within(root: Scope, scope: string, level: Scope): Scope {
+  const [name, ...rest] = names(scope);
+  if (!name) return { nodes: level.nodes, edges: level.edges };
+  return {
+    edges: root.edges,
+    nodes: root.nodes.map((n) =>
+      n.name === name
+        ? {
+            ...n,
+            ...within(
+              { nodes: n.nodes ?? [], edges: n.edges ?? [] },
+              rest.join('/'),
+              level
+            ),
+          }
+        : n
+    ),
+  };
+}
 
 const fail = (message: string): never => {
   throw new WorkspaceError('invalid_args', message);
 };
 
-const save = (state: WorkspaceState, doc: FlowDoc) => {
-  const { nodes, edges } = flowOf(state).graph;
-  const changed = doc.graph.nodes !== nodes || doc.graph.edges !== edges;
+// Keeps a level of the flow (the one `doc.scope` names) and how it is shown.
+const save = (state: WorkspaceState, doc: Omit<FlowDoc, 'root'>) => {
+  const now = flowOf(state);
+  const level = subnetAt(now.root, doc.scope) ?? now.root;
+  const changed =
+    doc.graph.nodes !== level.nodes || doc.graph.edges !== level.edges;
   return setAt(
-    changed ? setAt(state, `/${ID}`, folder(ID, doc.graph)) : state,
+    changed
+      ? setAt(
+          state,
+          `/${ID}`,
+          folder(ID, within(now.root, doc.scope, doc.graph))
+        )
+      : state,
     `/workspace/${ID}`,
-    shown(ID, { selected: doc.selected, values: doc.values })
+    shown(ID, {
+      selected: doc.selected,
+      values: doc.values,
+      // Kept only while a subnet is being looked into.
+      ...(doc.scope ? { scope: doc.scope } : {}),
+    })
   );
 };
 
@@ -66,9 +152,19 @@ const change = (
 ) =>
   save(state, {
     graph,
+    scope: flowOf(state).scope,
     selected: selected === undefined ? flowOf(state).selected : selected,
     values: null,
   });
+
+// Whether a value is a reference to a node of the level at `scope`.
+const refers = (value: unknown, scope: string, name: string) => {
+  const ref = refOf(value);
+  return (
+    ref !== null &&
+    resolveRef(ref, pathOf(scope)) === `${pathOf(scope)}/${name}`
+  );
+};
 
 function nodeOf(state: WorkspaceState, name?: string): Node {
   const doc = flowOf(state);
@@ -82,8 +178,8 @@ function nodeOf(state: WorkspaceState, name?: string): Node {
 
 // Whether a value would come back into the node it leaves, by a wire or by
 // a parameter that refers to another node.
-function loops(graph: Graph, from: string, to: string): boolean {
-  const all = [...graph.edges, ...refsIn(graph)];
+function loops(graph: Graph, scope: string, from: string, to: string): boolean {
+  const all = [...graph.edges, ...refsIn(graph, scope)];
   const seen = new Set<string>();
   const reaches = (name: string): boolean =>
     name === from ||
@@ -109,7 +205,7 @@ function inputOf(state: WorkspaceState, text: string) {
   const [name, port, ...rest] = text.split('.');
   if (port === '' || rest.length) fail(`"${text}" is not node.input.`);
   const target = nodeOf(state, name);
-  const { inputs } = NODE_TYPES[target.type];
+  const { inputs } = typeOf(target);
   const { graph } = flowOf(state);
   const free = inputs.find((input) => !sourceOf(graph, name, input));
   if (port ? !inputs.includes(port) : !inputs.length)
@@ -118,6 +214,351 @@ function inputOf(state: WorkspaceState, text: string) {
     );
   return { node: name, port: port ?? free ?? inputs[0] };
 }
+
+const place = (n: Node) => ({
+  x: Number(n.meta?.x ?? 0),
+  y: Number(n.meta?.y ?? 0),
+});
+
+// node.parameter, as the node and the definition of the parameter.
+function paramOf(state: WorkspaceState, text: unknown) {
+  const [name, key, ...rest] = String(text).split('.');
+  if (!key || rest.length) fail(`"${text}" is not node.parameter.`);
+  const target = nodeOf(state, name);
+  const def =
+    typeOf(target).props.find((p) => p.name === key) ??
+    fail(`A ${target.type} node has no parameter "${key}".`);
+  return { target, def };
+}
+
+const params = (_: string, state: WorkspaceState) =>
+  flowOf(state)
+    .graph.nodes.filter((n) => !BOUNDARY.includes(n.type))
+    .flatMap((n) =>
+      typeOf(n).props.map((prop) => ({
+        value: `${n.name}.${prop.name}`,
+        detail: prop.type,
+      }))
+    );
+
+// Subnets: nodes kept together as one node, with the parameters picked from
+// inside it shown as its own.
+const SUBNET_COMMANDS: CommandSpec[] = [
+  {
+    name: 'graph.subnet',
+    aliases: ['subnet'],
+    summary:
+      'Put nodes together in a subnet, for example "subnet pricing --nodes tax,total".',
+    positional: ['name'],
+    mutates: true,
+    args: {
+      properties: {
+        name: { type: 'string', description: 'Default: subnet and a number.' },
+        nodes: {
+          type: 'string',
+          description: 'Nodes, with commas. Default: the selected node.',
+        },
+      },
+    },
+    run: (state, args) => {
+      const { graph, scope } = flowOf(state);
+      const inside = (
+        args.nodes
+          ? String(args.nodes).split(',').filter(Boolean)
+          : [nodeOf(state).name]
+      ).map((n) => nodeOf(state, n));
+      const moved = new Set(inside.map((n) => n.name));
+      const boundary = inside.find((n) => BOUNDARY.includes(n.type));
+      if (boundary)
+        fail(
+          `${boundary.name} belongs to the subnet it is in and stays there.`
+        );
+      const taken = new Set(graph.nodes.map((n) => n.name));
+      let name = args.name as string;
+      for (let n = 1; !name; n++)
+        if (!taken.has(`subnet${n}`)) name = `subnet${n}`;
+      if (taken.has(name) && !moved.has(name))
+        fail(`The flow already has a node "${name}".`);
+      if (!/^[\w-]+$/.test(name))
+        fail('A node name is letters, digits, - or _.');
+      // A parameter that refers across the edge of the subnet would have to
+      // be promoted, which is a choice: it is not made here.
+      const crossing = refsIn(graph, scope).find(
+        (link) => moved.has(link.src.node) !== moved.has(link.dst.node)
+      );
+      if (crossing)
+        fail(
+          `${crossing.dst.node}.${crossing.dst.port} refers to ${crossing.src.node}: put both in the subnet, or neither.`
+        );
+      const coming = graph.edges.filter(
+        (e) => !moved.has(e.src.node) && moved.has(e.dst.node)
+      );
+      const going = graph.edges.filter(
+        (e) => moved.has(e.src.node) && !moved.has(e.dst.node)
+      );
+      // One input for each node outside that feeds it, named after it.
+      const sources = [...new Set(coming.map((e) => e.src.node))];
+      const givers = [...new Set(going.map((e) => e.src.node))];
+      if (givers.length > 1)
+        fail(
+          `A subnet gives one value, and ${givers.join(' and ')} both feed nodes outside it.`
+        );
+      // With nothing wired out yet, the one node that feeds no other is it.
+      const ends = inside.filter(
+        (n) => !graph.edges.some((e) => e.src.node === n.name)
+      );
+      const giver = givers[0] ?? (ends.length === 1 ? ends[0].name : null);
+      const left = Math.min(...inside.map((n) => place(n).x));
+      const top = Math.min(...inside.map((n) => place(n).y));
+      const right = Math.max(...inside.map((n) => place(n).x));
+      const subnet: Node = {
+        name,
+        type: SUBNET,
+        meta: { x: left, y: top },
+        nodes: [
+          ...sources.map((source, index) => ({
+            name: `input_${source}`,
+            type: GRAPH_INPUT,
+            meta: { x: 24, y: 24 + index * 110 },
+          })),
+          ...inside.map((n) => ({
+            ...n,
+            meta: {
+              ...n.meta,
+              x: place(n).x - left + 204,
+              y: place(n).y - top + 24,
+            },
+            // A reference to a node that comes along is written from where
+            // it stands, so it holds in the subnet.
+            ...(n.props
+              ? {
+                  props: n.props.map((p) => {
+                    const ref = refOf(p.value);
+                    const full = ref && resolveRef(ref, pathOf(scope));
+                    return full?.startsWith(`${pathOf(scope)}/`) &&
+                      moved.has(full.slice(pathOf(scope).length + 1))
+                      ? { ...p, value: { ref: `./${full.split('/').pop()}` } }
+                      : p;
+                  }),
+                }
+              : {}),
+          })),
+          ...(giver
+            ? [
+                {
+                  name: 'output_out',
+                  type: GRAPH_OUTPUT,
+                  meta: {
+                    x: right - left + 384,
+                    y:
+                      place(inside.find((n) => n.name === giver) as Node).y -
+                      top +
+                      24,
+                  },
+                },
+              ]
+            : []),
+        ],
+        edges: [
+          ...coming.map((e) => ({
+            src: { node: `input_${e.src.node}`, port: 'out' },
+            dst: e.dst,
+          })),
+          ...graph.edges.filter(
+            (e) => moved.has(e.src.node) && moved.has(e.dst.node)
+          ),
+          ...(giver
+            ? [
+                {
+                  src: { node: giver, port: 'out' },
+                  dst: { node: 'output_out', port: 'in' },
+                },
+              ]
+            : []),
+        ],
+      };
+      return change(
+        state,
+        {
+          ...graph,
+          nodes: [...graph.nodes.filter((n) => !moved.has(n.name)), subnet],
+          edges: graph.edges.flatMap((e) => {
+            const from = moved.has(e.src.node);
+            const to = moved.has(e.dst.node);
+            if (from && to) return [];
+            if (to) return [{ ...e, dst: { node: name, port: e.src.node } }];
+            if (from) return [{ ...e, src: { node: name, port: 'out' } }];
+            return [e];
+          }),
+        },
+        name
+      );
+    },
+  },
+  {
+    name: 'graph.dive',
+    aliases: ['dive'],
+    summary: 'Look inside a subnet. Default: the selected one.',
+    positional: ['node'],
+    mutates: true,
+    args: { properties: { node } },
+    complete: (_, state) =>
+      flowOf(state)
+        .graph.nodes.filter((n) => n.type === SUBNET)
+        .map((n) => ({ value: n.name, detail: n.type })),
+    run: (state, args) => {
+      const doc = flowOf(state);
+      const target = nodeOf(state, args.node);
+      if (target.type !== SUBNET) fail(`${target.name} is not a subnet.`);
+      return save(state, {
+        ...doc,
+        graph: {
+          name: target.name,
+          nodes: target.nodes ?? [],
+          edges: target.edges ?? [],
+        },
+        scope: doc.scope ? `${doc.scope}/${target.name}` : target.name,
+        selected: null,
+      });
+    },
+  },
+  {
+    name: 'graph.surface',
+    aliases: ['surface'],
+    summary: 'Go back out of the subnet being looked into.',
+    mutates: true,
+    args: { properties: {} },
+    run: (state) => {
+      const doc = flowOf(state);
+      const path = names(doc.scope);
+      const left = path.pop() ?? fail('This is the top of the flow.');
+      const scope = path.join('/');
+      const outer = subnetAt(doc.root, scope) ?? doc.root;
+      return save(state, {
+        ...doc,
+        graph: {
+          name: 'flow',
+          nodes: outer.nodes ?? [],
+          edges: outer.edges ?? [],
+        },
+        scope,
+        selected: left,
+      });
+    },
+  },
+  {
+    name: 'graph.promote',
+    aliases: ['promote'],
+    summary:
+      'Make a parameter of a node a parameter of the subnet it is in, for example "promote tax.rate --label "Tax rate" --min 0 --max 1".',
+    positional: ['param'],
+    mutates: true,
+    args: {
+      required: ['param'],
+      properties: {
+        param: { type: 'string', description: 'node.parameter.' },
+        as: {
+          type: 'string',
+          description: 'Its name on the subnet. Default: the same name.',
+        },
+        label: { type: 'string', description: 'What its field is called.' },
+        group: {
+          type: 'string',
+          description: 'The section of the window its field is in.',
+        },
+        row: {
+          type: 'string',
+          description:
+            'Fields of a section with the same row sit side by side.',
+        },
+        min: { type: 'number', description: 'The least it can be.' },
+        max: { type: 'number', description: 'The most it can be.' },
+      },
+    },
+    complete: params,
+    run: (state, args) => {
+      const doc = flowOf(state);
+      const subnet =
+        subnetAt(doc.root, doc.scope) ??
+        fail(
+          'Only a node inside a subnet has a parameter to promote: "dive" into a subnet first.'
+        );
+      const { target, def } = paramOf(state, args.param);
+      if (BOUNDARY.includes(target.type))
+        fail(`${target.name} is already part of the subnet's own interface.`);
+      const held = target.props?.find((p) => p.name === def.name)?.value;
+      if (refOf(held))
+        fail(`${args.param} already takes its value from ${refOf(held)}.`);
+      const name = (args.as as string) ?? def.name;
+      if (!/^[\w-]+$/.test(name))
+        fail('A parameter name is letters, digits, - or _.');
+      if (derivePropDefinitions(subnet).some((p) => p.name === name))
+        fail(
+          `${subnet.name} already has a parameter "${name}": name this one with --as.`
+        );
+      if (doc.graph.nodes.some((n) => n.name === `prop_${name}`))
+        fail(`The subnet already has a node "prop_${name}".`);
+      const range = {
+        ...def.schema,
+        ...(args.min === undefined ? {} : { minimum: args.min }),
+        ...(args.max === undefined ? {} : { maximum: args.max }),
+      };
+      if (range.minimum > range.maximum)
+        fail('--min must not be more than --max.');
+      const promoted = promoteParam(doc.graph, target.name, def, {
+        name,
+        label: args.label,
+        group: args.group,
+        row: args.row,
+        schema: range,
+      });
+      // The parameter node goes to the left of the node it came from.
+      const count = doc.graph.nodes.filter((n) => n.type === GRAPH_PROP).length;
+      return change(state, {
+        ...doc.graph,
+        ...promoted,
+        nodes: promoted.nodes.map((n) =>
+          n.name === `prop_${name}`
+            ? { ...n, meta: { x: 24, y: 300 + count * 60 } }
+            : n
+        ),
+      });
+    },
+  },
+  {
+    name: 'graph.demote',
+    aliases: ['demote'],
+    summary:
+      'Give a node its own parameter back, with the value the subnet has for it.',
+    positional: ['param'],
+    mutates: true,
+    args: {
+      required: ['param'],
+      properties: { param: { type: 'string', description: 'node.parameter.' } },
+    },
+    complete: params,
+    run: (state, args) => {
+      const doc = flowOf(state);
+      const subnet =
+        subnetAt(doc.root, doc.scope) ?? fail('This is the top of the flow.');
+      const { target, def } = paramOf(state, args.param);
+      const ref = refOf(target.props?.find((p) => p.name === def.name)?.value);
+      const boundary = doc.graph.nodes.find(
+        (n) => n.type === GRAPH_PROP && ref === `./${n.name}`
+      );
+      if (!boundary) return fail(`${args.param} is not a promoted parameter.`);
+      const defs = derivePropDefinitions(subnet);
+      const value = propsOf(subnet, defs)[propNameOf(boundary)];
+      const kept = refOf(value)
+        ? (defs.find((d) => d.name === propNameOf(boundary))?.default ?? null)
+        : value;
+      return change(state, {
+        ...doc.graph,
+        ...unpromoteParam(doc.graph, target.name, def, kept),
+      });
+    },
+  },
+];
 
 export const graphCommands: CommandSpec[] = [
   {
@@ -130,7 +571,7 @@ export const graphCommands: CommandSpec[] = [
     args: {
       required: ['type'],
       properties: {
-        type: { type: 'string', enum: Object.keys(NODE_TYPES) },
+        type: { type: 'string', enum: [...Object.keys(NODE_TYPES), SUBNET] },
         name: {
           type: 'string',
           description: 'Default: the type and a number.',
@@ -140,7 +581,11 @@ export const graphCommands: CommandSpec[] = [
       },
     },
     run: (state, args) => {
-      const { graph } = flowOf(state);
+      const { graph, scope } = flowOf(state);
+      if (!scope && BOUNDARY.includes(args.type))
+        fail(
+          `A ${args.type} node goes inside a subnet: "dive" into one first.`
+        );
       const taken = new Set(graph.nodes.map((n) => n.name));
       let name = args.name as string;
       for (let n = 1; !name; n++)
@@ -161,6 +606,7 @@ export const graphCommands: CommandSpec[] = [
           x: args.x ?? 24,
           y: args.y ?? below + 110,
         },
+        ...(args.type === SUBNET ? { nodes: [], edges: [] } : {}),
       };
       return change(state, { ...graph, nodes: [...graph.nodes, added] }, name);
     },
@@ -184,11 +630,11 @@ export const graphCommands: CommandSpec[] = [
           nodes: doc.graph.nodes
             .filter((n) => n.name !== name)
             .map((n) =>
-              n.props?.some((p) => refOf(p.value) === `/${ID}/${name}`)
+              n.props?.some((p) => refers(p.value, doc.scope, name))
                 ? {
                     ...n,
                     props: n.props.filter(
-                      (p) => refOf(p.value) !== `/${ID}/${name}`
+                      (p) => !refers(p.value, doc.scope, name)
                     ),
                   }
                 : n
@@ -222,7 +668,7 @@ export const graphCommands: CommandSpec[] = [
     run: (state, args) => {
       const src = { node: nodeOf(state, args.from).name, port: 'out' };
       const dst = inputOf(state, args.to);
-      const { graph } = flowOf(state);
+      const { graph, scope } = flowOf(state);
       // An input takes one wire: a new one replaces the old.
       const edges = [
         ...graph.edges.filter(
@@ -230,7 +676,7 @@ export const graphCommands: CommandSpec[] = [
         ),
         { src, dst },
       ];
-      if (loops({ ...graph, edges }, src.node, dst.node))
+      if (loops({ ...graph, edges }, scope, src.node, dst.node))
         fail(`${src.node} -> ${dst.node} is a loop.`);
       return change(state, { ...graph, edges });
     },
@@ -287,9 +733,7 @@ export const graphCommands: CommandSpec[] = [
     },
     run: (state, args) => {
       const target = nodeOf(state, args.node);
-      const def = NODE_TYPES[target.type].props.find(
-        (prop) => prop.name === args.key
-      );
+      const def = typeOf(target).props.find((prop) => prop.name === args.key);
       if (!def) fail(`A ${target.type} node has no parameter "${args.key}".`);
       const set = withProp(target, def, args.value);
       const { graph } = flowOf(state);
@@ -317,7 +761,7 @@ export const graphCommands: CommandSpec[] = [
     complete: (arg, state) =>
       arg === 'to'
         ? flowOf(state).graph.nodes.flatMap((n) =>
-            NODE_TYPES[n.type].props.map((prop) => ({
+            typeOf(n).props.map((prop) => ({
               value: `${n.name}.${prop.name}`,
               detail: prop.type,
             }))
@@ -330,8 +774,9 @@ export const graphCommands: CommandSpec[] = [
       const [name, key, ...rest] = String(args.to).split('.');
       if (!key || rest.length) fail(`"${args.to}" is not node.parameter.`);
       const target = nodeOf(state, name);
-      const def = NODE_TYPES[target.type].props.find((p) => p.name === key);
+      const def = typeOf(target).props.find((p) => p.name === key);
       if (!def) fail(`A ${target.type} node has no parameter "${key}".`);
+      const { graph, scope } = flowOf(state);
       // A path names a value kept elsewhere in the workspace.
       const outside = String(args.from).startsWith('/');
       if (outside && String(args.from).startsWith(`/${ID}/`))
@@ -339,13 +784,16 @@ export const graphCommands: CommandSpec[] = [
       if (outside && valueAt(state.graph, args.from) === undefined)
         fail(`The workspace has no value at ${args.from}.`);
       const from = outside ? null : nodeOf(state, args.from).name;
-      const bound = withRef(target, def, from ? `/${ID}/${from}` : args.from);
-      const { graph } = flowOf(state);
+      const bound = withRef(
+        target,
+        def,
+        from ? `${pathOf(scope)}/${from}` : args.from
+      );
       const next = {
         ...graph,
         nodes: graph.nodes.map((n) => (n === target ? bound : n)),
       };
-      if (from && loops(next, from, name))
+      if (from && loops(next, scope, from, name))
         fail(`${from} -> ${name} is a loop.`);
       return change(state, next);
     },
@@ -388,10 +836,11 @@ export const graphCommands: CommandSpec[] = [
     args: { properties: {} },
     run: (state) => {
       const doc = flowOf(state);
-      if (!doc.graph.nodes.length) fail('The flow has no nodes.');
+      if (!doc.root.nodes.length) fail('The flow has no nodes.');
       let values: Record<string, Json>;
+      // The flow runs whole, whichever level is being looked at.
       try {
-        values = evaluate(doc.graph, (ref) => valueAt(state.graph, ref));
+        values = evaluate(doc.root, (ref) => valueAt(state.graph, ref));
       } catch (stopped) {
         return fail((stopped as Error).message);
       }
@@ -410,12 +859,14 @@ export const graphCommands: CommandSpec[] = [
     mutates: true,
     args: { properties: {} },
     run: (state) =>
-      save(state, {
+      save(save(state, { ...flowOf(state), scope: '', selected: null }), {
         graph: { name: 'flow', nodes: [], edges: [] },
+        scope: '',
         selected: null,
         values: null,
       }),
   },
+  ...SUBNET_COMMANDS,
 ];
 
 // What the other panes show for the selected node.
@@ -423,29 +874,81 @@ export function graphSelection(state: WorkspaceState): Selected | null {
   const doc = flowOf(state);
   const selected = doc.graph.nodes.find((n) => n.name === doc.selected);
   if (!selected) return null;
-  const type = NODE_TYPES[selected.type];
+  const type = typeOf(selected);
+  const key = doc.scope ? `${doc.scope}/${selected.name}` : selected.name;
   return {
     title: selected.name,
     type: selected.type,
     params: paramsOf(selected, type.props),
+    definitions: type.props,
     // A parameter fed by another node is listed with the wired inputs.
     inputs: [
       ...type.inputs.map((name) => ({
         name,
         from: sourceOf(doc.graph, selected.name, name),
       })),
-      ...refsIn(doc.graph)
+      ...refsIn(doc.graph, doc.scope)
         .filter((link) => link.dst.node === selected.name)
         .map((link) => ({ name: link.dst.port, from: link.src.node })),
     ],
-    output: doc.values?.[selected.name] ?? null,
+    output: doc.values?.[key] ?? null,
     source: selected as unknown as Json,
     set: (key, value) => ({
       name: 'graph.set',
       args: { key, value, node: selected.name },
     }),
+    // Inside a subnet, a parameter can be made a parameter of the subnet.
+    ...(doc.scope && !BOUNDARY.includes(selected.type)
+      ? {
+          promote: (name) => ({
+            name: 'graph.promote',
+            args: { param: `${selected.name}.${name}` },
+          }),
+        }
+      : {}),
   };
 }
+
+// Tax, total and label are put together as one node, "pricing". Three of the
+// parameters inside it are promoted, so the subnet has a parameter window of
+// its own: a tax rate with a range, and a currency and decimals side by side.
+export const SUBNET_SCRIPT = [
+  `insert right ${CANVAS} --name canvas`,
+  'clear-graph',
+  'add-node number --name price --x 24 --y 24',
+  'param value 19.5',
+  'add-node number --name quantity --x 24 --y 134',
+  'param value 3',
+  'add-node math --name subtotal --x 204 --y 64',
+  'param op multiply',
+  'connect price subtotal.a',
+  'connect quantity subtotal.b',
+  'add-node math --name tax --x 384 --y 24',
+  'param op multiply',
+  'connect subtotal tax.a',
+  'add-node number --name rate --x 384 --y 134',
+  'param value 0.2',
+  'connect rate tax.b',
+  'add-node math --name total --x 564 --y 64',
+  'connect subtotal total.a',
+  'connect tax total.b',
+  'add-node format --name label --x 744 --y 64',
+  'param prefix "$"',
+  'connect total label',
+  'add-node output --name result --x 924 --y 64',
+  'connect label result',
+  'subnet pricing --nodes tax,rate,total,label',
+  'dive pricing',
+  'promote rate.value --as rate --label "Tax rate" --group Tax --min 0 --max 1',
+  'promote label.prefix --as currency --label Currency --group Display --row money',
+  'promote label.decimals --as decimals --label Decimals --group Display --row money',
+  'surface',
+  'run',
+  'select-node pricing',
+  'split column terminal --name commands',
+  'set sizes 3,1 --target /split1',
+  'focus /canvas',
+];
 
 // The layout builds its flow the way a person would: one command per node
 // and per wire.
@@ -474,5 +977,10 @@ export const graphLayouts: Record<string, Layout> = {
       'set sizes 3,1 --target /split1',
       'focus /canvas',
     ],
+  },
+  subnet: {
+    summary:
+      'An order priced by a subnet, with its tax rate and currency as parameters.',
+    script: SUBNET_SCRIPT,
   },
 };

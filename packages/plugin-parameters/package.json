@@ -19,11 +19,16 @@
     "react-dom": "^19.2.6"
   },
   "peerDependencies": {
-    "@constructive-io/ui": "^0.16.1",
-    "motion": "^13.4.0",
     "@constructive-desktop/plugin-workspace": "0.0.0",
+    "@constructive-io/ui": "^0.16.1",
     "lucide-react": "^1.16.0",
+    "motion": "^13.4.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
+  },
+  "dependencies": {
+    "blocks-renderer": "0.4.8",
+    "blocks-schema": "^0.5.7",
+    "json-schema-to-blocks": "0.5.7"
   }
 }

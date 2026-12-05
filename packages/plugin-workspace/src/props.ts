@@ -83,7 +83,11 @@ export function paramsOf(node: Node, definitions: readonly PropDefinition[]) {
 export function linksOf(nodes: Node[], scope: string): Edge[] {
   return nodes.flatMap((node) =>
     (node.props ?? []).flatMap((prop) => {
-      const ref = refOf(prop.value);
+      const written = refOf(prop.value);
+      // ./price is the node beside this one.
+      const ref = written?.startsWith('./')
+        ? `${scope === '/' ? '' : scope}/${written.slice(2)}`
+        : written;
       // A reference to a value of a node (/workspace.focus) is not a wire.
       return ref && !leaf(ref).includes('.') && parentScope(ref) === scope
         ? [

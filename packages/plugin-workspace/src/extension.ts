@@ -2,6 +2,7 @@ import type { Command, CommandSpec } from './commands.ts';
 import type { Layout } from './layouts.ts';
 import type { Json, WorkspaceState } from './model.ts';
 import type { PaneDefinition } from './panes/panes.tsx';
+import type { ParamDefinition } from './subnet.ts';
 
 // What another plugin adds to the workspace. Everything it adds is named
 // `<id>.*`, so two extensions cannot take each other's words.
@@ -23,10 +24,16 @@ export type Selected = {
   title: string;
   type: string;
   params: { name: string; value: Json; options?: readonly string[] }[];
+  // What each parameter is and how its field is shown: its type, range,
+  // label, and the section and row of the window it goes in.
+  definitions?: readonly ParamDefinition[];
   inputs: { name: string; from: string | null }[];
   // What it last produced, or null when it has not run.
   output: Json | null;
   source: Json;
   // The command that sets one parameter.
   set(name: string, value: Json): Command;
+  // The command that makes one parameter a parameter of the subnet this is
+  // in, when it is in one.
+  promote?(name: string): Command;
 };
