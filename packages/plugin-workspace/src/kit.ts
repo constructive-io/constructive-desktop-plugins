@@ -53,7 +53,6 @@ export {
   paramsLayout,
   type ParamsLayout,
   paramsSchema,
-  type Port,
   portNameOf,
   promoteParam,
   propNameOf,

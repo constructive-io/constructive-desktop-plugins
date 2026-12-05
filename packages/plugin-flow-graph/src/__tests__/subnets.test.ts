@@ -229,7 +229,7 @@ test('setting a parameter of the subnet changes the nodes inside it', () => {
   // The inner node is fed by the parameter, not holding a value of its own.
   assert.deepEqual(
     nodeAt(store.getSnapshot().graph, '/graph/pricing/rate')?.props,
-    [{ name: 'value', type: 'number', value: { ref: './prop_rate' } }]
+    [{ name: 'value', value: { ref: './prop_rate' } }]
   );
   // Going back to the default stores nothing again.
   store.runLine('param rate 0.2');
@@ -325,7 +325,7 @@ test('demoting gives the node its parameter back with the value in use', () => {
   ]);
   const { graph } = store.getSnapshot();
   assert.deepEqual(nodeAt(graph, '/graph/pricing/rate')?.props, [
-    { name: 'value', type: 'number', value: 0.1 },
+    { name: 'value', value: 0.1 },
   ]);
   assert.equal(nodeAt(graph, '/graph/pricing/prop_rate'), undefined);
   store.runLine('surface');
@@ -487,11 +487,11 @@ test('demoting leaves nothing behind on the subnet, and nothing cut off', () => 
     options: undefined,
   });
 
-  // A parameter node that a wire starts at stays when its reader is demoted.
+  // A parameter node that a wire starts at is not taken away.
   store.runLine('dive pricing');
   store.runLine('add-node math --name extra');
   store.runLine('connect prop_rate extra.a');
-  store.runLine('demote rate.value');
+  assert.match(refused(store, 'demote rate.value') ?? '', /A wire starts at/);
   assert.equal(
     nodeAt(store.getSnapshot().graph, '/graph/pricing/prop_rate')?.type,
     'graphProp'

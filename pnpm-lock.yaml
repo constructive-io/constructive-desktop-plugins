@@ -272,6 +272,9 @@ importers:
       '@constructive-io/ui':
         specifier: ^0.16.1
         version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+      '@fbp/spec':
+        specifier: ^1.4.0
+        version: 1.4.0
       '@fbp/types':
         specifier: ^1.4.0
         version: 1.4.0
@@ -291,9 +294,6 @@ importers:
       '@fbp/evaluator':
         specifier: 1.5.0
         version: 1.5.0
-      '@fbp/spec':
-        specifier: ^1.3.0
-        version: 1.3.0
       '@tailwindcss/vite':
         specifier: ^4.1.0
         version: 4.3.5(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
@@ -905,8 +905,8 @@ packages:
   '@fbp/examples@0.4.0':
     resolution: {integrity: sha512-NEaAWSouw2WSvXiYACcP0yFj/tpFcfKk5d8UVrWtY923KEOdNyEmylcvqwyW4TZawBSF7zAWYTiAxTIXwsrmCw==}
 
-  '@fbp/spec@1.3.0':
-    resolution: {integrity: sha512-SZQlgmXi53Gtb0RzpfOywI2uGZQ2tayiusTJlKVS1D7f1YJ1ZmUNhesvRPJ27wT/nmlU9ml0NTHLhSdIJiEunQ==}
+  '@fbp/spec@1.4.0':
+    resolution: {integrity: sha512-OtL/S5H9100hrZq8ZaNkMwMYwT4AkQVCah34z5EziCXG51beJS84IekFpokb+P6BSQUN9xzcCHGGkTJfFhUPsA==}
 
   '@fbp/types@1.4.0':
     resolution: {integrity: sha512-GcI+ku2gpHePaTt1yjj5aNhxE/Bp823UEh3onabZXol5GSzzAVrglKgUvfbHJNwKER6DyNkHdRXWUtHF8nPGwg==}
@@ -5979,7 +5979,7 @@ snapshots:
     dependencies:
       '@fbp/types': 1.4.0
 
-  '@fbp/spec@1.3.0':
+  '@fbp/spec@1.4.0':
     dependencies:
       schema-typescript: 0.14.6
 
