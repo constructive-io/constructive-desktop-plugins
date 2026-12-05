@@ -89,14 +89,14 @@ const withKeys = (state: WorkspaceState, keys: KeyMap | null) =>
   !keys && !state.graph.nodes.some((n) => n.name === KEYS && n.type === FOLDER)
     ? state
     : setAt(
-    state,
-    `/${KEYS}`,
-    keys && {
-      name: KEYS,
-      type: FOLDER,
-      props: [{ name: BINDINGS, type: 'json', value: keys as Json }],
-    }
-  );
+        state,
+        `/${KEYS}`,
+        keys && {
+          name: KEYS,
+          type: FOLDER,
+          props: [{ name: BINDINGS, type: 'json', value: keys as Json }],
+        }
+      );
 
 const key = { type: 'string' as const, description: 'u, enter, mod+k.' };
 
