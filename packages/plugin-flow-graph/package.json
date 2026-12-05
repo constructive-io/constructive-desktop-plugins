@@ -14,8 +14,9 @@
     "test": "node --experimental-strip-types --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@fbp/evaluator": "1.8.0",
-    "@fbp/types": "^1.5.0"
+    "@fbp/evaluator": "2.0.0",
+    "@fbp/spec": "^2.0.0",
+    "@fbp/types": "^2.0.0"
   },
   "devDependencies": {
     "@constructive-desktop/plugin-workspace": "workspace:*",
