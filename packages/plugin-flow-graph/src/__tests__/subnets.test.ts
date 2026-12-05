@@ -560,3 +560,139 @@ test('options cleared on a parameter node are no options', () => {
     undefined
   );
 });
+
+// A subnet made into a type. The pricing subnet becomes the type "pricing",
+// kept once at /definitions/pricing; what was the subnet is a node of that
+// type, and so is every other one added.
+const DEFINED = [...PROMOTED, 'define pricing'];
+
+test('a subnet made into a type is kept once, and its node holds only its values', () => {
+  const store = flow([
+    ...PROMOTED,
+    'param rate 0.1 --node pricing',
+    'define pricing',
+  ]);
+  const { graph } = store.getSnapshot();
+  // The node in the flow: a type, the values set on it, and nothing inside.
+  const instance = nodeAt(graph, '/graph/pricing');
+  assert.equal(instance?.type, 'asset:pricing');
+  assert.deepEqual(instance?.props, [
+    { name: 'rate', type: 'number', value: 0.1 },
+  ]);
+  assert.equal(instance?.nodes, undefined);
+  // What it runs is in the one place every node of the type reads.
+  assert.deepEqual(
+    nodeAt(graph, '/definitions/pricing')
+      ?.nodes?.map((n) => n.name)
+      .sort(),
+    [
+      'input_subtotal',
+      'label',
+      'output_out',
+      'prop_currency',
+      'prop_decimals',
+      'prop_rate',
+      'rate',
+      'tax',
+      'total',
+    ].sort()
+  );
+  // It computes what the subnet did, and still has its parameters.
+  assert.equal(values(store).result, '$64.35');
+  assert.deepEqual(
+    graphSelection(store.getSnapshot())?.params.map((p) => p.name),
+    ['rate', 'currency', 'decimals']
+  );
+});
+
+test('more nodes of the type run the same definition with their own values', () => {
+  const store = flow([
+    ...DEFINED,
+    'add-node pricing --name local',
+    'connect subtotal local.subtotal',
+    'param rate 0.05',
+    'param currency "EUR "',
+    'param decimals 0',
+  ]);
+  const all = values(store);
+  assert.equal(all.pricing, '$70.20');
+  assert.equal(all.local, 'EUR 61');
+  // The nodes inside each are computed apart.
+  assert.equal(Number(all['pricing/tax']).toFixed(3), '11.700');
+  assert.equal(Number(all['local/tax']).toFixed(3), '2.925');
+  // The second one stores its three values and no copy of the nodes.
+  const local = nodeAt(store.getSnapshot().graph, '/graph/local');
+  assert.equal(local?.type, 'asset:pricing');
+  assert.equal(local?.props?.length, 3);
+  assert.equal(local?.nodes, undefined);
+});
+
+test('a node of a type cannot be entered: there is nothing inside it', () => {
+  const store = flow(DEFINED);
+  assert.match(refused(store, 'dive pricing') ?? '', /nothing inside it/);
+  assert.equal(flowOf(store.getSnapshot()).scope, '');
+});
+
+test('a node of a type made a subnet again has its own copy to change', () => {
+  const store = flow([
+    ...DEFINED,
+    'add-node pricing --name local',
+    'connect subtotal local.subtotal',
+    'inline local',
+    'dive local',
+    'param op subtract --node total',
+    'surface',
+  ]);
+  const all = values(store);
+  // Only the copy changed: the type and its other node did not.
+  assert.equal(all.local, '$46.80');
+  assert.equal(all.pricing, '$70.20');
+});
+
+test('a type reads nothing outside itself, and has one name', () => {
+  const store = flow([
+    ...SUBNET,
+    'dive pricing',
+    'refer label.prefix /workspace.focus',
+    'surface',
+  ]);
+  assert.match(
+    refused(store, 'define pricing') ?? '',
+    /label.prefix takes its value from \/workspace.focus/
+  );
+  const made = flow(DEFINED);
+  made.runLine('subnet pricing2 --nodes price');
+  assert.match(
+    refused(made, 'define pricing2 --as pricing') ?? '',
+    /already a type "pricing"/
+  );
+  assert.match(
+    refused(made, 'define pricing2 --as math') ?? '',
+    /already a node type/
+  );
+  assert.match(refused(made, 'add-node nothing') ?? '', /no node type/);
+});
+
+test('a type is saved, loaded, undone and hashed with the workspace', () => {
+  const persistence = memoryPersistence();
+  const store = flow([...PROMOTED, 'save types'], persistence);
+  const before = store.hash('/graph');
+  store.runLine('define pricing');
+  assert.notEqual(store.hash('/graph'), before);
+  assert.ok(store.hash('/definitions'));
+  // Making a type is one step to undo.
+  store.runLine('undo');
+  assert.equal(
+    nodeAt(store.getSnapshot().graph, '/graph/pricing')?.type,
+    'subnet'
+  );
+  assert.equal(store.hash('/graph'), before);
+  store.runLine('redo');
+  store.runLine('save types');
+  const again = flow(['load types'], persistence);
+  assert.equal(
+    nodeAt(again.getSnapshot().graph, '/graph/pricing')?.type,
+    'asset:pricing'
+  );
+  assert.equal(values(again).result, '$70.20');
+});

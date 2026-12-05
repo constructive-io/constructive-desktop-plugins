@@ -142,16 +142,39 @@ export const NODE_TYPES: Record<string, NodeType> = {
 
 export const BOUNDARY = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP];
 
+// A subnet made into a type is kept once, as a node of the folder
+// /definitions named as the type is: its nodes and wires are what every node
+// of that type runs. Such a node (an instance) holds only its own values, and
+// its type is the FBP one for a definition, category:name (asset:pricing).
+export const TYPES = 'definitions';
+export const ASSET = 'asset';
+export const typeName = (name: string) => `${ASSET}:${name}`;
+export const definitionOf = (node: Node, types: Node[]) =>
+  types.find((type) => typeName(type.name) === node.type);
+
 // What a node takes and lets be set. A subnet has no type of its own: both
-// are read from the boundary nodes inside it.
+// are read from the boundary nodes inside it, and for an instance from the
+// ones inside its definition.
 export function typeOf(
-  node: Node
+  node: Node,
+  types: Node[] = []
 ): Pick<NodeType, 'summary' | 'inputs' | 'props'> {
-  if (node.type !== SUBNET) return NODE_TYPES[node.type];
+  const body = node.type === SUBNET ? node : definitionOf(node, types);
+  if (!body)
+    return (
+      NODE_TYPES[node.type] ?? {
+        summary: `A ${node.type} node, a type that is not there.`,
+        inputs: [],
+        props: [],
+      }
+    );
   return {
-    summary: 'A subnet: nodes kept together as one.',
-    inputs: derivePorts(node).inputs.map((port) => port.name),
-    props: derivePropDefinitions(node),
+    summary:
+      body === node
+        ? 'A subnet: nodes kept together as one.'
+        : `A ${body.name}: a subnet made into a type.`,
+    inputs: derivePorts(body).inputs.map((port) => port.name),
+    props: derivePropDefinitions(body),
   };
 }
 
@@ -194,16 +217,20 @@ export const refsIn = (graph: Scope, scope = '') =>
 // `read` gives the value a parameter refers to outside the flow, such as
 // /workspace.focus. Throws when the flow has a loop or a node gives no usable
 // number.
+// `types` are the definitions an instance runs.
 export function evaluate(
   graph: Graph,
-  read: (ref: string) => Json | undefined = () => undefined
+  read: (ref: string) => Json | undefined = () => undefined,
+  types: Node[] = []
 ): Record<string, Json> {
   const all: Record<string, Json> = {};
   // The values of one level. `outer` is what the subnet it is was given.
   const level = (
     scope: Scope,
     at: string,
-    outer?: { inputs: Record<string, Json>; params: Record<string, Json> }
+    outer?: { inputs: Record<string, Json>; params: Record<string, Json> },
+    // The types being run above this level: one cannot hold itself.
+    running: string[] = []
   ) => {
     const values = new Map<string, Json>();
     const refs = refsIn(scope, at);
@@ -214,7 +241,16 @@ export function evaluate(
       const node = scope.nodes.find((n) => n.name === name);
       const key = at ? `${at}/${name}` : name;
       if (!node) throw new Error(`The flow has no node "${key}".`);
-      const type = typeOf(node);
+      const type = typeOf(node, types);
+      const definition = definitionOf(node, types);
+      if (!definition && node.type !== SUBNET && !NODE_TYPES[node.type])
+        throw new Error(
+          `${key} is a ${node.type} node, a type that is not there.`
+        );
+      if (definition && running.includes(definition.name))
+        throw new Error(
+          `${key} is a ${definition.name} inside a ${definition.name}.`
+        );
       const inputs: Record<string, Json> = {};
       for (const port of type.inputs) {
         const from = sourceOf(scope, name, port);
@@ -232,14 +268,19 @@ export function evaluate(
       });
       const value =
         node.type === SUBNET
-          ? inside(node, key, { inputs, params })
-          : node.type === GRAPH_INPUT
-            ? (outer?.inputs[portNameOf(node)] ?? null)
-            : node.type === GRAPH_PROP
-              ? outer
-                ? (outer.params[propNameOf(node)] ?? null)
-                : params.default
-              : NODE_TYPES[node.type].run(inputs, params);
+          ? inside(node, key, { inputs, params }, running)
+          : definition
+            ? inside(definition, key, { inputs, params }, [
+                ...running,
+                definition.name,
+              ])
+            : node.type === GRAPH_INPUT
+              ? (outer?.inputs[portNameOf(node)] ?? null)
+              : node.type === GRAPH_PROP
+                ? outer
+                  ? (outer.params[propNameOf(node)] ?? null)
+                  : params.default
+                : NODE_TYPES[node.type].run(inputs, params);
       if (typeof value === 'number' && !Number.isFinite(value))
         throw new Error(`${key} has no finite result.`);
       values.set(name, value);
@@ -253,12 +294,14 @@ export function evaluate(
   const inside = (
     node: Node,
     at: string,
-    outer: { inputs: Record<string, Json>; params: Record<string, Json> }
+    outer: { inputs: Record<string, Json>; params: Record<string, Json> },
+    running: string[]
   ): Json => {
     const values = level(
       { nodes: node.nodes ?? [], edges: node.edges ?? [] },
       at,
-      outer
+      outer,
+      running
     );
     const out = node.nodes?.find((n) => n.type === GRAPH_OUTPUT);
     return out ? (values.get(out.name) ?? null) : null;
