@@ -1,0 +1,32 @@
+{
+  "name": "@constructive-desktop/plugin-flow-graph",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "files": [
+    "src",
+    "!src/**/__tests__",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fbp/types": "^1.4.0"
+  },
+  "devDependencies": {
+    "@constructive-desktop/plugin-workspace": "workspace:*",
+    "@fbp/evaluator": "1.5.0",
+    "lucide-react": "^1.16.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6"
+  },
+  "peerDependencies": {
+    "@constructive-desktop/plugin-workspace": "0.0.0",
+    "lucide-react": "^1.16.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6"
+  }
+}

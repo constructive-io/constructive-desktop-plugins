@@ -9,7 +9,7 @@ import {
   execute,
   PANE_KINDS,
 } from './commands.ts';
-import type { WorkspaceExtension } from './extension.ts';
+import type { Selected, WorkspaceExtension } from './extension.ts';
 import { ideCommands } from './ide-commands.ts';
 import { keyCommands } from './keys.ts';
 import { type Layout, layoutCommandFor, LAYOUTS } from './layouts.ts';
@@ -33,7 +33,13 @@ export function memoryPersistence(): WorkspacePersistence {
   };
 }
 
-export type LogEntry = { command: Command; ok: boolean; source: string };
+export type LogEntry = {
+  command: Command;
+  ok: boolean;
+  source: string;
+  // What the command printed, or why it was refused.
+  output?: string;
+};
 export type Result = Executed;
 
 export type WorkspaceStore = {
@@ -49,6 +55,7 @@ export type WorkspaceStore = {
   canUndo(): boolean;
   canRedo(): boolean;
   log(): readonly LogEntry[];
+  selection(): Selected | null;
   saved(): string[];
 };
 
@@ -207,6 +214,7 @@ export function createWorkspaceStore(
         command: { name: spec?.name ?? command.name, args: command.args ?? {} },
         ok: result.ok,
         source: opts.source ?? 'api',
+        output: result.ok === false ? result.error.message : result.output,
       },
     ].slice(-200);
     if (result.ok === false || !spec?.mutates)
@@ -234,6 +242,13 @@ export function createWorkspaceStore(
     canUndo: () => undo.length > 0,
     canRedo: () => redo.length > 0,
     log: () => log,
+    selection() {
+      for (const extension of options.extensions ?? []) {
+        const selected = extension.selection?.(state);
+        if (selected) return selected;
+      }
+      return null;
+    },
     saved: () => persistence.list(),
   };
 }

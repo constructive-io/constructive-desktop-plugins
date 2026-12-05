@@ -6,11 +6,13 @@ export type {
   CommandSpec,
   Suggestion,
 } from './commands.ts';
-export type { WorkspaceExtension } from './extension.ts';
+export type { Selected, WorkspaceExtension } from './extension.ts';
 export type { Layout } from './layouts.ts';
 export {
   allPanes,
+  docOf,
   insertPane,
+  type Json,
   layoutOf,
   nodeAt,
   type PaneContext,
@@ -18,6 +20,7 @@ export {
   parentScope,
   type ResourceRef,
   setContext,
+  setDoc,
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';

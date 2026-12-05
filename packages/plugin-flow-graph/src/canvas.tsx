@@ -1,0 +1,210 @@
+import type { PaneProps } from '@constructive-desktop/plugin-workspace/kit';
+import { Play, Trash2 } from 'lucide-react';
+import { type PointerEvent, useRef, useState } from 'react';
+
+import { flowOf } from './commands.ts';
+import { NODE_TYPES } from './nodes.ts';
+
+const WIDTH = 140;
+const HEAD = 24;
+const ROW = 18;
+const BUTTON =
+  'rounded border border-border px-1.5 py-0.5 hover:bg-muted disabled:opacity-40';
+
+const inputY = (index: number) => HEAD + ROW * index + ROW / 2;
+
+// The canvas draws the flow and changes nothing itself: a click, a drag and a
+// wire each run one command, the same ones a terminal line runs.
+export function Canvas({ store, pane }: PaneProps) {
+  const { graph, selected, values } = flowOf(store.getSnapshot());
+  const run = (line: string) =>
+    store.runLine(line, { focus: pane.address, source: 'canvas' });
+  // The output being wired from, until an input is clicked.
+  const [wire, setWire] = useState<string | null>(null);
+  const drag = useRef<{ name: string; dx: number; dy: number } | null>(null);
+  const [dragged, setDragged] = useState<{
+    name: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const place = (name: string) => {
+    const node = graph.nodes.find((n) => n.name === name);
+    return dragged?.name === name
+      ? dragged
+      : { x: Number(node?.meta?.x ?? 0), y: Number(node?.meta?.y ?? 0) };
+  };
+
+  function move(event: PointerEvent) {
+    if (!drag.current) return;
+    setDragged({
+      name: drag.current.name,
+      x: Math.max(0, Math.round(event.clientX - drag.current.dx)),
+      y: Math.max(0, Math.round(event.clientY - drag.current.dy)),
+    });
+  }
+
+  function drop() {
+    // The node moves on screen while dragged; letting go stores the place.
+    if (dragged) run(`move-node ${dragged.name} ${dragged.x} ${dragged.y}`);
+    drag.current = null;
+    setDragged(null);
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col text-xs">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-2 py-1">
+        <span className="text-muted-foreground">Add</span>
+        {Object.entries(NODE_TYPES).map(([type, { summary }]) => (
+          <button
+            key={type}
+            type="button"
+            title={summary}
+            className={BUTTON}
+            onClick={() => run(`add-node ${type}`)}
+          >
+            {type}
+          </button>
+        ))}
+        <span className="flex-1" />
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={!selected}
+          aria-label="Remove the selected node"
+          onClick={() => run('remove-node')}
+        >
+          <Trash2 className="size-3" />
+        </button>
+        <button
+          type="button"
+          className={`${BUTTON} flex items-center gap-1`}
+          onClick={() => run('run')}
+        >
+          <Play className="size-3" /> Run
+        </button>
+      </div>
+      {wire && (
+        <p className="shrink-0 border-b border-border px-2 py-1 text-muted-foreground">
+          Click an input to wire {wire} into it.{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setWire(null)}
+          >
+            Cancel
+          </button>
+        </p>
+      )}
+      <div
+        className="relative min-h-0 flex-1 overflow-auto"
+        onPointerMove={move}
+        onPointerUp={drop}
+        onPointerLeave={drop}
+        onClick={() => selected && run('select-node --none')}
+      >
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 size-full overflow-visible text-muted-foreground"
+        >
+          {graph.edges.map((edge) => {
+            const from = place(edge.src.node);
+            const to = place(edge.dst.node);
+            const target = graph.nodes.find((n) => n.name === edge.dst.node);
+            const x1 = from.x + WIDTH;
+            const y1 = from.y + HEAD / 2;
+            const y2 =
+              to.y +
+              inputY(NODE_TYPES[target.type].inputs.indexOf(edge.dst.port));
+            const bend = Math.max(30, (to.x - x1) / 2);
+            return (
+              <path
+                key={`${edge.dst.node}.${edge.dst.port}`}
+                d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${to.x - bend} ${y2}, ${to.x} ${y2}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.5}
+              />
+            );
+          })}
+        </svg>
+        {graph.nodes.map((node) => {
+          const { x, y } = place(node.name);
+          const type = NODE_TYPES[node.type];
+          return (
+            <div
+              key={node.name}
+              data-node={node.name}
+              className={`absolute rounded border bg-background shadow-sm ${
+                node.name === selected
+                  ? 'border-primary ring-1 ring-primary'
+                  : 'border-border'
+              }`}
+              style={{ left: x, top: y, width: WIDTH }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div
+                className="flex cursor-grab items-center gap-1 border-b border-border px-1.5"
+                style={{ height: HEAD }}
+                onPointerDown={(event) => {
+                  drag.current = {
+                    name: node.name,
+                    dx: event.clientX - x,
+                    dy: event.clientY - y,
+                  };
+                }}
+              >
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate text-left font-medium"
+                  onClick={() => run(`select-node ${node.name}`)}
+                >
+                  {node.name}
+                </button>
+                <span className="text-muted-foreground">{node.type}</span>
+                <button
+                  type="button"
+                  aria-label={`Wire from ${node.name}`}
+                  title="Wire this node into an input"
+                  className={`-mr-3 size-3 shrink-0 rounded-full border border-border ${
+                    wire === node.name ? 'bg-primary' : 'bg-background'
+                  }`}
+                  onClick={() => setWire(wire === node.name ? null : node.name)}
+                />
+              </div>
+              {type.inputs.map((input) => (
+                <div
+                  key={input}
+                  className="flex items-center gap-1"
+                  style={{ height: ROW }}
+                >
+                  <button
+                    type="button"
+                    aria-label={`Input ${input} of ${node.name}`}
+                    className="-ml-1.5 size-3 shrink-0 rounded-full border border-border bg-background hover:bg-primary"
+                    onClick={() => {
+                      if (!wire) return;
+                      run(`connect ${wire} ${node.name}.${input}`);
+                      setWire(null);
+                    }}
+                  />
+                  <span className="text-muted-foreground">{input}</span>
+                </div>
+              ))}
+              {values && node.name in values && (
+                <div className="truncate border-t border-border px-1.5 py-0.5 font-mono text-[11px] text-primary">
+                  {JSON.stringify(values[node.name])}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {graph.nodes.length === 0 && (
+          <p className="p-3 text-muted-foreground">
+            The flow is empty. Add a node above, or type "add-node number".
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
-import type { CommandSpec } from './commands.ts';
+import type { Command, CommandSpec } from './commands.ts';
 import type { Layout } from './layouts.ts';
+import type { Json, WorkspaceState } from './model.ts';
 import type { PaneDefinition } from './panes/panes.tsx';
 
 // What another plugin adds to the workspace. Everything it adds is named
@@ -10,4 +11,19 @@ export type WorkspaceExtension = {
   panes?: Record<string, PaneDefinition>;
   commands?: CommandSpec[];
   layouts?: Record<string, Layout>;
+  // The thing selected in this extension's panes, if any. Panes of other
+  // extensions show and edit it without knowing where it came from.
+  selection?(state: WorkspaceState): Selected | null;
+};
+
+export type Selected = {
+  title: string;
+  type: string;
+  params: { name: string; value: Json; options?: string[] }[];
+  inputs: { name: string; from: string | null }[];
+  // What it last produced, or null when it has not run.
+  output: Json | null;
+  source: Json;
+  // The command that sets one parameter.
+  set(name: string, value: Json): Command;
 };
