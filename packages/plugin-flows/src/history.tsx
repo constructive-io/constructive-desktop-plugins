@@ -1,4 +1,5 @@
-import { Check } from 'lucide-react';
+import { Check, History, LoaderCircle } from 'lucide-react';
+import { EmptyState } from '@constructive-io/ui/workspace-kit';
 import { useEffect, useEffectEvent, useState } from 'react';
 
 import { type Commit, type createFlowsApi, errorMessage, type Execution, type Store } from './flows-api';
@@ -35,7 +36,7 @@ function ListState({ error, empty }: { error?: string; empty?: string }) {
   return error ? (
     <p role='alert' className='text-destructive [overflow-wrap:anywhere]'>{error}</p>
   ) : (
-    <p role='status' className='text-muted-foreground'>{empty ?? 'Loading…'}</p>
+    <div role='status'><EmptyState icon={empty ? History : LoaderCircle} title={empty ?? 'Loading history…'} description={empty ? 'Saved versions and completed runs appear here as you work.' : 'Fetching the latest entries.'} className='px-2 py-6' /></div>
   );
 }
 

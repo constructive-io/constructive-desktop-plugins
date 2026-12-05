@@ -22,6 +22,8 @@ import { keyOf } from '../keys.ts';
 import { allPanes, outline, type PaneEntry } from '../model.ts';
 import type { WorkspaceStore } from '../store.ts';
 import { Console } from './console.tsx';
+import { EmptyState, Panel } from '@constructive-io/ui/workspace-kit';
+import { Input } from '@constructive-io/ui/input';
 
 export type PaneProps = { store: WorkspaceStore; pane: PaneEntry };
 export type PaneDefinition = {
@@ -57,7 +59,7 @@ function Row({
   return (
     <button
       type="button"
-      className="flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left text-xs hover:bg-muted"
+      className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={onClick}
     >
       {children}
@@ -116,6 +118,13 @@ function Explorer({ store, pane }: PaneProps) {
     );
   return (
     <div className="min-h-0 flex-1 overflow-auto p-1.5">
+      {listDir(cwd).length === 0 && (
+        <EmptyState
+          icon={FolderTree}
+          title="This folder is empty"
+          description="Choose another folder, or use a layout above to explore the sample workspace."
+        />
+      )}
       {cwd !== '/' && (
         <Row onClick={() => act('ide.cd', '..')}>
           <Folder className="size-3 text-muted-foreground" />
@@ -153,7 +162,8 @@ function Editor({ pane }: PaneProps) {
   return (
     <textarea
       aria-label={`Editor for ${pane.context.resource?.id ?? ''}`}
-      className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-xs leading-5 outline-none"
+      className="min-h-0 flex-1 resize-none bg-card p-4 font-mono text-xs leading-6 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
+      placeholder="Start typing to edit this file…"
       spellCheck={false}
       value={text}
       onChange={(event) => {
@@ -168,13 +178,15 @@ function Preview({ pane }: PaneProps) {
   const url = pane.context.resource?.id ?? 'http://localhost:3000';
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-border bg-muted px-2 py-1 font-mono text-xs">
+      <div className="border-b border-dashed border-border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
         {url}
       </div>
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-background p-4 text-center">
-        <h2 className="text-lg font-semibold">Acme</h2>
-        <p className="text-xs text-muted-foreground">Stand-in page for {url}</p>
-      </div>
+      <EmptyState
+        icon={Globe}
+        title="Preview your app here"
+        description={`This is a sample preview for ${url}. No page is loaded in this demo.`}
+        className="my-auto"
+      />
     </div>
   );
 }
@@ -189,19 +201,19 @@ function Chat() {
   const [draft, setDraft] = useState('');
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-2 overflow-auto p-2 text-xs">
+      <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3 text-[13px] leading-5">
         {messages.map((message, index) => (
           <p
             key={index}
-            className={`max-w-[85%] rounded-lg px-2 py-1 ${message.from === 'you' ? 'ml-auto bg-primary text-primary-foreground' : 'bg-muted'}`}
+            className={`max-w-[90%] rounded-xl px-3 py-2 ${message.from === 'you' ? 'ml-auto bg-primary text-primary-foreground' : 'bg-muted/70'}`}
           >
             {message.text}
           </p>
         ))}
       </div>
-      <input
+      <Input
         aria-label="Message"
-        className="m-2 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
+        className="m-3 w-auto text-xs"
         placeholder="Message the agent"
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
@@ -221,9 +233,11 @@ function Changes({ store, pane }: PaneProps) {
   return (
     <div className="min-h-0 flex-1 overflow-auto p-1.5">
       {changes.length === 0 && (
-        <p className="p-2 text-xs text-muted-foreground">
-          No changes in {cwd}.
-        </p>
+        <EmptyState
+          icon={GitCompare}
+          title="All caught up"
+          description={`No changes in ${cwd}. Changed files will appear here.`}
+        />
       )}
       {changes.map((change) => (
         <Row
@@ -253,10 +267,22 @@ const logText = (store: WorkspaceStore) =>
     .join('\n');
 
 function Log({ store }: PaneProps) {
+  if (!store.log().length)
+    return (
+      <EmptyState
+        icon={ScrollText}
+        title="No commands yet"
+        description="Use the command line or a pane action to see its history here."
+      />
+    );
   return (
-    <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-2 font-mono text-[11px] leading-4 text-muted-foreground">
-      {logText(store) || 'Commands appear here as JSON.'}
-    </pre>
+    <div className="min-h-0 flex-1 overflow-auto p-3">
+      <Panel title="Command history">
+        <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-muted-foreground">
+          {logText(store)}
+        </pre>
+      </Panel>
+    </div>
   );
 }
 
@@ -368,9 +394,11 @@ export function PaneBody(
   const definition = (props.definitions ?? PANES)[props.pane.kind];
   if (!definition)
     return (
-      <p className="p-3 text-xs text-muted-foreground">
-        No pane is registered for "{props.pane.kind}".
-      </p>
+      <EmptyState
+        icon={ListTree}
+        title="Pane unavailable"
+        description={`No plugin is registered for “${props.pane.kind}”. Close this pane and choose an available one.`}
+      />
     );
   if (
     props.pane.context.renderer === 'terminal' &&

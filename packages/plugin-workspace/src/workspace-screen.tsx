@@ -20,6 +20,13 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Button } from '@constructive-io/ui/button';
+import {
+  EmptyState,
+  SurfaceBody,
+  nativeSelectClass,
+  surfaceInsetClass,
+} from '@constructive-io/ui/workspace-kit';
 
 import type { Command } from './commands.ts';
 import type { WorkspaceExtension } from './extension.ts';
@@ -55,9 +62,9 @@ function browserPersistence(): WorkspacePersistence {
 }
 
 const BUTTON =
-  'inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-40';
+  'inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium shadow-2xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40';
 const ICON_BUTTON =
-  'rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground';
+  'rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function Slot({ host }: { host: HTMLElement }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -262,7 +269,7 @@ export default function WorkspaceScreen({
                 key={`${child.address}:handle`}
                 role="separator"
                 aria-label={`Resize ${node.name}`}
-                className={`shrink-0 bg-border hover:bg-primary ${row ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize'}`}
+                className={`shrink-0 rounded-full bg-transparent transition-colors hover:bg-primary/40 ${row ? 'w-2 cursor-col-resize' : 'h-2 cursor-row-resize'}`}
                 onPointerDown={(event) => startResize(event, node, index - 1)}
               />
             ),
@@ -274,14 +281,14 @@ export default function WorkspaceScreen({
     const focused = state.view.focus === node.address;
     const focusIt = () =>
       !focused && send({ name: 'pane.focus', args: { target: node.address } });
-    const border = focused ? 'border-primary' : 'border-transparent';
+    const border = focused ? 'ring-2 ring-primary/35' : '';
     if (node.type === 'group')
       return (
         <div
           key={node.address}
           style={style}
           data-pane={node.address}
-          className={`flex min-h-0 min-w-0 flex-col items-center justify-center gap-2 border-2 bg-muted/40 ${border}`}
+          className={`flex min-h-0 min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card ${border}`}
           onMouseDownCapture={focusIt}
           onDoubleClick={() =>
             send({ name: 'nav.enter', args: { target: node.address } })
@@ -304,70 +311,77 @@ export default function WorkspaceScreen({
         style={style}
         data-pane={node.address}
         aria-label={`${node.name} pane`}
-        className={`flex min-h-0 min-w-0 flex-col border-2 bg-background ${border}`}
+        className={`${surfaceInsetClass} flex min-h-0 min-w-0 flex-col rounded-xl bg-card shadow-card ${border}`}
         onMouseDownCapture={focusIt}
       >
-        <header className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/50 px-2 py-1 text-xs">
-          <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate font-medium">{node.name}</span>
-          {node.context.cwd && (
-            <span
-              className="truncate rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground"
-              title="This pane's folder"
-            >
-              {node.context.cwd}
-            </span>
-          )}
-          <span className="flex-1" />
-          {node.kind !== 'terminal' && definition?.text && (
+        <SurfaceBody className="flex min-h-0 flex-1 flex-col">
+          <header className="flex h-9 shrink-0 items-center gap-2 border-b border-dashed border-border bg-muted/30 px-3 text-xs">
+            <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate font-medium">{node.name}</span>
+            {node.context.cwd && (
+              <span
+                className="truncate rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground"
+                title="This pane's folder"
+              >
+                {node.context.cwd}
+              </span>
+            )}
+            <span className="flex-1" />
+            {node.kind !== 'terminal' && definition?.text && (
+              <button
+                type="button"
+                className={ICON_BUTTON}
+                title={
+                  terminal ? 'Show as a visual view' : 'Show as a terminal'
+                }
+                onClick={() =>
+                  send({
+                    name: 'pane.setRenderer',
+                    args: { ...at, renderer: terminal ? 'visual' : 'terminal' },
+                  })
+                }
+              >
+                {terminal ? (
+                  <Eye className="size-3.5" />
+                ) : (
+                  <TerminalSquare className="size-3.5" />
+                )}
+              </button>
+            )}
             <button
               type="button"
               className={ICON_BUTTON}
-              title={terminal ? 'Show as a visual view' : 'Show as a terminal'}
+              title="Split right"
+              onClick={() =>
+                send({ name: 'pane.split', args: { ...at, direction: 'row' } })
+              }
+            >
+              <Columns2 className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              className={ICON_BUTTON}
+              title="Split down"
               onClick={() =>
                 send({
-                  name: 'pane.setRenderer',
-                  args: { ...at, renderer: terminal ? 'visual' : 'terminal' },
+                  name: 'pane.split',
+                  args: { ...at, direction: 'column' },
                 })
               }
             >
-              {terminal ? (
-                <Eye className="size-3.5" />
-              ) : (
-                <TerminalSquare className="size-3.5" />
-              )}
+              <Rows2 className="size-3.5" />
             </button>
-          )}
-          <button
-            type="button"
-            className={ICON_BUTTON}
-            title="Split right"
-            onClick={() =>
-              send({ name: 'pane.split', args: { ...at, direction: 'row' } })
-            }
-          >
-            <Columns2 className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            className={ICON_BUTTON}
-            title="Split down"
-            onClick={() =>
-              send({ name: 'pane.split', args: { ...at, direction: 'column' } })
-            }
-          >
-            <Rows2 className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            className={ICON_BUTTON}
-            title="Close"
-            onClick={() => send({ name: 'pane.close', args: at })}
-          >
-            <X className="size-3.5" />
-          </button>
-        </header>
-        <Slot host={hostOf(node.id)} />
+            <button
+              type="button"
+              className={ICON_BUTTON}
+              title="Close"
+              onClick={() => send({ name: 'pane.close', args: at })}
+            >
+              <X className="size-3.5" />
+            </button>
+          </header>
+          <Slot host={hostOf(node.id)} />
+        </SurfaceBody>
       </section>
     );
   }
@@ -381,11 +395,11 @@ export default function WorkspaceScreen({
   return (
     <PaneHost value={host ?? null}>
       <div
-        className="flex h-full min-h-0 w-full flex-col bg-background text-foreground outline-none"
+        className="flex h-full min-h-0 w-full flex-col bg-muted/30 text-foreground outline-none"
         ref={root}
         tabIndex={0}
       >
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-card px-3 py-2">
           <button
             type="button"
             className={BUTTON}
@@ -432,7 +446,7 @@ export default function WorkspaceScreen({
           </button>
           <input
             aria-label="Name to save the workspace under"
-            className="w-28 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
+            className="h-7 w-28 rounded-md border border-input bg-card px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
             value={saveName}
             onChange={(event) => setSaveName(event.target.value)}
           />
@@ -448,7 +462,7 @@ export default function WorkspaceScreen({
           </button>
           <select
             aria-label="Load a saved workspace"
-            className="rounded border border-input bg-background px-1 py-1 text-xs"
+            className={`${nativeSelectClass} h-7 text-xs`}
             value=""
             onChange={(event) =>
               event.target.value &&
@@ -467,17 +481,30 @@ export default function WorkspaceScreen({
           </select>
         </div>
 
-        <div className="flex min-h-0 flex-1 p-1">
+        <div className="flex min-h-0 flex-1 p-2">
           {layout ? (
             frame(layout, 1)
           ) : (
-            <p className="m-auto text-sm text-muted-foreground">
-              This group is empty. Type "insert right terminal".
-            </p>
+            <div className="m-auto">
+              <EmptyState
+                icon={Boxes}
+                title="Make this workspace yours"
+                description="Add a pane to get started, or choose a layout above."
+                action={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => runLine('insert right terminal')}
+                  >
+                    Add a terminal
+                  </Button>
+                }
+              />
+            </div>
           )}
         </div>
 
-        <div className="shrink-0 border-t border-border px-2 py-1.5 font-mono text-xs">
+        <div className="shrink-0 border-t border-border bg-card px-3 py-2 font-mono text-xs">
           {hints.length > 0 && (
             <p className="mb-1 flex flex-wrap gap-x-3 text-primary">
               {hints.map((hint) => (

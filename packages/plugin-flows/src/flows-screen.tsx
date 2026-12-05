@@ -10,7 +10,8 @@ import {
   AlertDialogTitle,
 } from '@constructive-io/ui/alert-dialog';
 import { buttonVariants } from '@constructive-io/ui/button';
-import { Spinner } from '@constructive-io/ui/spinner';
+import { EmptyState } from '@constructive-io/ui/workspace-kit';
+import { LoaderCircle } from 'lucide-react';
 import type { Graph } from '@fbp/types';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
@@ -225,7 +226,7 @@ export default function FlowsScreen() {
           loading ? 'opacity-100 delay-150 duration-250' : 'pointer-events-none opacity-0 duration-150'
         }`}
       >
-        {loading && <Spinner label='Opening flow' className='size-5 text-muted-foreground' />}
+        {loading && <div role='status' aria-live='polite'><EmptyState icon={LoaderCircle} title='Opening flow…' description='Loading your flow and available nodes.' /></div>}
       </div>
       <div className='pointer-events-none absolute inset-x-0 top-10 z-30 *:pointer-events-auto'>
         <Notice message={error} onClose={() => setError('')} />
