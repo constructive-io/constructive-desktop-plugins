@@ -36,7 +36,9 @@ function language(path: string): Extension {
       return html();
     case 'md':
     case 'mdx':
-      return markdown();
+      // Highlight Markdown without rewriting list/quote continuation text.
+      // Enter and Backspace retain the regular editor's predictable behavior.
+      return markdown({ addKeymap: false });
     case 'yml':
     case 'yaml':
       return yaml();
