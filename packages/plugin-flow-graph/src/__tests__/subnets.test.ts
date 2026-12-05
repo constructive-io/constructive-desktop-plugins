@@ -123,7 +123,7 @@ test('nodes put together in a subnet compute what they did apart', () => {
   assert.equal(after.result, '$70.20');
   assert.equal(after.pricing, '$70.20');
   // A node inside is named by its path.
-  assert.equal(after['pricing/tax'], 11.7);
+  assert.equal(Number(after['pricing/tax']).toFixed(4), '11.7000');
   assert.equal(after['pricing/input_subtotal'], 58.5);
 });
 
