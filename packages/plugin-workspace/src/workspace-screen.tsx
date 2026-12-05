@@ -22,7 +22,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import type { Command } from './commands.ts';
-import { LAYOUTS } from './layouts.ts';
+import type { WorkspaceExtension } from './extension.ts';
 import { keyOf, keysOf } from './keys.ts';
 import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
@@ -67,17 +67,27 @@ function Slot({ host }: { host: HTMLElement }) {
 
 export default function WorkspaceScreen({
   persistence,
+  extensions,
+  initialLayout = 'ide',
 }: {
   persistence?: WorkspacePersistence;
   host?: unknown;
+  // Panes, commands and layouts other plugins add.
+  extensions?: WorkspaceExtension[];
+  // The layout the workspace opens with.
+  initialLayout?: string;
 }) {
   const [store] = useState<WorkspaceStore>(() => {
     const created = createWorkspaceStore({
       persistence: persistence ?? browserPersistence(),
+      extensions,
     });
-    created.runLine('layout ide');
+    created.runLine(`layout ${initialLayout}`);
     return created;
   });
+  const [definitions] = useState(() =>
+    Object.assign({}, PANES, ...(extensions ?? []).map((e) => e.panes))
+  );
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   useEffect(() => store.subscribe(refresh), [store]);
 
@@ -131,6 +141,12 @@ export default function WorkspaceScreen({
     const key = keyOf(event);
     // While typing, plain keys are text and undo belongs to the text field.
     if (typing && (!/^(mod|alt)\+/.test(key) || /\+z$/.test(key))) return;
+    // Enter and Space on a focused button or link press it.
+    if (
+      (key === 'enter' || key === 'space') &&
+      target.closest?.('button, a[href]')
+    )
+      return;
     const line = keysOf(store.getSnapshot().graph)[key];
     if (line) {
       event.preventDefault();
@@ -257,7 +273,7 @@ export default function WorkspaceScreen({
           </p>
         </div>
       );
-    const definition = PANES[node.kind];
+    const definition = definitions[node.kind];
     const Icon = definition?.icon ?? Boxes;
     const terminal = node.context.renderer === 'terminal';
     const at = { target: node.address };
@@ -364,7 +380,7 @@ export default function WorkspaceScreen({
         </span>
         <span className="mx-1 h-4 w-px bg-border" />
         <span className="text-xs text-muted-foreground">Layouts</span>
-        {Object.entries(LAYOUTS).map(([name, { summary }]) => (
+        {Object.entries(store.layouts).map(([name, { summary }]) => (
           <button
             key={name}
             type="button"
@@ -497,7 +513,7 @@ export default function WorkspaceScreen({
               send({ name: 'pane.focus', args: { target: pane.address } })
             }
           >
-            <PaneBody store={store} pane={pane} />
+            <PaneBody store={store} pane={pane} definitions={definitions} />
           </div>,
           hostOf(pane.id),
           pane.id

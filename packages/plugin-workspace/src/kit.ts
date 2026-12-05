@@ -1,0 +1,30 @@
+// What an extension builds on. Nothing here needs React, so an extension's
+// commands can be tested without a browser.
+export type {
+  ArgSchema,
+  Command,
+  CommandSpec,
+  Suggestion,
+} from './commands.ts';
+export type { WorkspaceExtension } from './extension.ts';
+export type { Layout } from './layouts.ts';
+export {
+  allPanes,
+  insertPane,
+  layoutOf,
+  nodeAt,
+  type PaneContext,
+  type PaneEntry,
+  parentScope,
+  type ResourceRef,
+  setContext,
+  WorkspaceError,
+  type WorkspaceState,
+} from './model.ts';
+export type { PaneDefinition, PaneProps } from './panes/panes.tsx';
+export {
+  createWorkspaceStore,
+  memoryPersistence,
+  type WorkspacePersistence,
+  type WorkspaceStore,
+} from './store.ts';
