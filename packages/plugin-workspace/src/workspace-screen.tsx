@@ -317,7 +317,7 @@ export default function WorkspaceScreen({
         onMouseDownCapture={focusIt}
       >
         <SurfaceBody className="flex min-h-0 flex-1 flex-col">
-          <header className="flex h-9 shrink-0 items-center gap-2 border-b border-dashed border-border bg-muted/30 px-3 text-xs">
+          <header className="flex min-h-9 max-h-full shrink-0 flex-wrap items-center gap-2 overflow-auto border-b border-dashed border-border bg-muted/30 px-3 py-1 text-xs">
             <Icon className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate font-medium">{node.name}</span>
             {node.context.cwd && (
