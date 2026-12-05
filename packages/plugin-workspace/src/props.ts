@@ -1,4 +1,9 @@
-import type { Edge, Node, PropDef as Definition } from '@fbp/spec';
+import {
+  type Edge,
+  type Node,
+  plainValue,
+  type PropDef as Definition,
+} from '@fbp/spec';
 
 import { type Json, leaf, parentScope, WorkspaceError } from './model.ts';
 
@@ -66,7 +71,7 @@ export function propsOf<const D extends readonly PropDefinition[]>(
         def.name,
         ref && resolve
           ? checkProp(def, resolve(ref))
-          : ((stored ?? def.default ?? null) as Json),
+          : ((plainValue(stored) ?? def.default ?? null) as Json),
       ];
     })
   ) as PropsOf<D>;
@@ -76,7 +81,7 @@ export function propsOf<const D extends readonly PropDefinition[]>(
 export function paramsOf(node: Node, definitions: readonly PropDefinition[]) {
   const values: Record<string, Json> = propsOf(node, definitions);
   return definitions.map((def) => {
-    const ref = refOf(values[def.name]);
+    const ref = refOf(node.props?.find((p) => p.name === def.name)?.value);
     return ref
       ? { name: def.name, value: `@${ref}` }
       : { name: def.name, value: values[def.name], options: def.options };

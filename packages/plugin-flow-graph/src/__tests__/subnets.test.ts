@@ -1018,3 +1018,45 @@ test('an input with no wire and no prop takes the default of its type', async ()
     remove();
   }
 });
+
+test('a value kept as a literal is given as the JSON it holds', async () => {
+  // A default that reads as a reference is not one: FBP keeps it wrapped.
+  const remove = registerNodeType({
+    context: 'js',
+    category: 'shop',
+    name: 'pick',
+    description: 'What it is given.',
+    inputs: [{ name: 'in', type: 'json' }],
+    outputs: [{ name: 'value', type: 'json' }],
+    props: [{ name: 'in', type: 'json', default: { ref: 'nowhere' } }],
+    impl: (inputs) => ({ value: inputs.in }),
+  });
+  try {
+    const graph = (props?: Node['props']) => ({
+      name: 'picks',
+      context: 'js',
+      nodes: [{ name: 'picked', type: 'shop:pick', props }],
+      edges: [],
+    });
+    const definitions = nodeDefinitions();
+    for (const [props, expected] of [
+      [undefined, { ref: 'nowhere' }],
+      [[{ name: 'in', value: { literal: { literal: 1 } } }], { literal: 1 }],
+    ] as const) {
+      assert.deepEqual(
+        valuesOf(graph(props as Node['props'])).picked,
+        expected
+      );
+      assert.deepEqual(
+        await evaluate(graph(props as Node['props']), {
+          definitions,
+          outputNode: 'picked',
+          outputPort: 'value',
+        }),
+        expected
+      );
+    }
+  } finally {
+    remove();
+  }
+});
