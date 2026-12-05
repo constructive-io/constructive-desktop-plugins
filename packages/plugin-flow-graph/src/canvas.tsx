@@ -1,5 +1,5 @@
 import type { PaneProps } from '@constructive-desktop/plugin-workspace/kit';
-import { Play, Trash2 } from 'lucide-react';
+import { Boxes, ChevronRight, LogIn, Play, Trash2 } from 'lucide-react';
 import { type PointerEvent, useRef, useState } from 'react';
 import { Button } from '@constructive-io/ui/button';
 import {
@@ -10,7 +10,7 @@ import {
 import { Workflow } from 'lucide-react';
 
 import { flowOf } from './commands.ts';
-import { NODE_TYPES, refsIn } from './nodes.ts';
+import { BOUNDARY, NODE_TYPES, refsIn, typeOf } from './nodes.ts';
 
 const WIDTH = 140;
 const HEAD = 32;
@@ -23,7 +23,13 @@ const inputY = (index: number) => HEAD + ROW * index + ROW / 2;
 // The canvas draws the flow and changes nothing itself: a click, a drag and a
 // wire each run one command, the same ones a terminal line runs.
 export function Canvas({ store, pane }: PaneProps) {
-  const { graph, selected, values } = flowOf(store.getSnapshot());
+  const { graph, selected, values, scope } = flowOf(store.getSnapshot());
+  const path = scope.split('/').filter(Boolean);
+  // The boundary of a subnet is added inside one.
+  const kinds = [...Object.keys(NODE_TYPES), 'subnet'].filter(
+    (type) => Boolean(scope) || !BOUNDARY.includes(type)
+  );
+  const picked = graph.nodes.find((n) => n.name === selected);
   const run = (line: string) =>
     store.runLine(line, { focus: pane.address, source: 'canvas' });
   // The output being wired from, until an input is clicked.
@@ -65,11 +71,11 @@ export function Canvas({ store, pane }: PaneProps) {
     <div className="flex min-h-0 flex-1 flex-col text-xs">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-dashed border-border bg-card px-3 py-2">
         <span className="mr-1 text-muted-foreground">Add node</span>
-        {Object.entries(NODE_TYPES).map(([type, { summary }]) => (
+        {kinds.map((type) => (
           <button
             key={type}
             type="button"
-            title={summary}
+            title={NODE_TYPES[type]?.summary ?? 'An empty subnet.'}
             className={BUTTON}
             onClick={() => run(`add-node ${type}`)}
           >
@@ -77,6 +83,15 @@ export function Canvas({ store, pane }: PaneProps) {
           </button>
         ))}
         <span className="flex-1" />
+        <button
+          type="button"
+          className={`${BUTTON} gap-1.5`}
+          disabled={!picked || BOUNDARY.includes(picked.type)}
+          title="Put the selected node in a subnet"
+          onClick={() => run('subnet')}
+        >
+          <Boxes className="size-3" /> Subnet
+        </button>
         <button
           type="button"
           className={BUTTON}
@@ -94,6 +109,34 @@ export function Canvas({ store, pane }: PaneProps) {
           <Play className="size-3" /> Run
         </button>
       </div>
+      {scope && (
+        <nav
+          aria-label="Subnet"
+          className="flex shrink-0 items-center gap-1 border-b border-border bg-muted/40 px-3 py-1.5"
+        >
+          {['flow', ...path].map((name, depth) => (
+            <span key={depth} className="flex items-center gap-1">
+              {depth > 0 && (
+                <ChevronRight className="size-3 text-muted-foreground" />
+              )}
+              {depth === path.length ? (
+                <span className="font-medium">{name}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="text-muted-foreground underline-offset-2 hover:underline"
+                  onClick={() => {
+                    // One command for each level gone back out of.
+                    for (let n = depth; n < path.length; n++) run('surface');
+                  }}
+                >
+                  {name}
+                </button>
+              )}
+            </span>
+          ))}
+        </nav>
+      )}
       {wire && (
         <p className="shrink-0 border-b border-border px-2 py-1 text-muted-foreground">
           Click an input to wire {wire} into it.{' '}
@@ -117,7 +160,7 @@ export function Canvas({ store, pane }: PaneProps) {
           aria-hidden="true"
           className="pointer-events-none absolute left-0 top-0 size-full overflow-visible text-muted-foreground"
         >
-          {[...graph.edges, ...refsIn(graph)].map((edge) => {
+          {[...graph.edges, ...refsIn(graph, scope)].map((edge) => {
             const from = place(edge.src.node);
             const to = place(edge.dst.node);
             const target = graph.nodes.find((n) => n.name === edge.dst.node);
@@ -125,7 +168,9 @@ export function Canvas({ store, pane }: PaneProps) {
             const y1 = from.y + HEAD / 2;
             // A parameter fed by another node has no input: its dashed line
             // ends at the head of the node.
-            const input = NODE_TYPES[target.type].inputs.indexOf(edge.dst.port);
+            const input = target
+              ? typeOf(target).inputs.indexOf(edge.dst.port)
+              : -1;
             const y2 = to.y + (input < 0 ? HEAD / 2 : inputY(input));
             const bend = Math.max(30, (to.x - x1) / 2);
             return (
@@ -142,7 +187,8 @@ export function Canvas({ store, pane }: PaneProps) {
         </svg>
         {graph.nodes.map((node) => {
           const { x, y } = place(node.name);
-          const type = NODE_TYPES[node.type];
+          const type = typeOf(node);
+          const key = scope ? `${scope}/${node.name}` : node.name;
           return (
             <div
               key={node.name}
@@ -178,7 +224,21 @@ export function Canvas({ store, pane }: PaneProps) {
                   >
                     {node.name}
                   </button>
-                  <span className="text-muted-foreground">{node.type}</span>
+                  {node.type === 'subnet' ? (
+                    <button
+                      type="button"
+                      aria-label={`Open ${node.name}`}
+                      title="Look inside this subnet"
+                      className="inline-flex items-center gap-1 rounded px-1 text-primary hover:bg-primary/10"
+                      onClick={() => run(`dive ${node.name}`)}
+                    >
+                      <LogIn className="size-3" /> open
+                    </button>
+                  ) : (
+                    <span className="truncate text-muted-foreground">
+                      {node.type.replace(/^graph/, '').toLowerCase()}
+                    </span>
+                  )}
                   <button
                     type="button"
                     aria-label={`Wire from ${node.name}`}
@@ -210,9 +270,9 @@ export function Canvas({ store, pane }: PaneProps) {
                     <span className="text-muted-foreground">{input}</span>
                   </div>
                 ))}
-                {values && node.name in values && (
+                {values && key in values && (
                   <div className="truncate border-t border-dashed border-border bg-primary/5 px-2 py-1.5 font-mono text-[11px] text-primary">
-                    {JSON.stringify(values[node.name])}
+                    {JSON.stringify(values[key])}
                   </div>
                 )}
               </SurfaceBody>

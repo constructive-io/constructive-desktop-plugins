@@ -36,6 +36,16 @@ registerWorkspaceExtension({
         'focus /canvas',
       ],
     },
+    asset: {
+      summary:
+        'A subnet with promoted parameters, and its parameter window beside it.',
+      script: [
+        'layout subnet',
+        'parameters',
+        'inspector --side down',
+        'focus /canvas',
+      ],
+    },
   },
 });
 

@@ -167,6 +167,15 @@ importers:
       '@constructive-io/ui':
         specifier: ^0.16.1
         version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
+      blocks-renderer:
+        specifier: 0.4.8
+        version: 0.4.8(react@19.3.1)
+      blocks-schema:
+        specifier: ^0.5.7
+        version: 0.5.7
+      json-schema-to-blocks:
+        specifier: 0.5.7
+        version: 0.5.7
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2295,6 +2304,16 @@ packages:
   bl@4.1.0:
     resolution: {integrity: sha512-1W07cM9gS6DcLperZfFSj+bWLtaPGSOHWhPiGzXmvVJbRLdG82sH/Kn8EtW1VqWVA54AKf2h5k5BbnIbwF3h6w==}
 
+  blocks-renderer@0.4.8:
+    resolution: {integrity: sha512-V5r87hnGUfReKPVAB/0JoWofdqIA8xDs6aPmDbdm7wl72aVFCA/3jzC/SifDB6IFSncVqmG5TRflpC/uay4vEA==}
+    engines: {node: '>=24.0.0'}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+
+  blocks-schema@0.5.7:
+    resolution: {integrity: sha512-qgsZr1hHj2pNcKbzBnDEjL/lHK7WkEcDqK1EtO8V3sJVTLKmwQ03rPe9fwmnJzwg0geXJfg0OxaKcEsJUwPO5A==}
+    engines: {node: '>=24.0.0'}
+
   body-parser@2.4.0:
     resolution: {integrity: sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==}
     engines: {node: '>=18'}
@@ -3545,6 +3564,14 @@ packages:
   json-parse-even-better-errors@5.0.0:
     resolution: {integrity: sha512-ZF1nxZ28VhQouRWhUcVlUIN3qwSgPuswK05s/HIaoetAoE/9tngVmCHjSxmSQPav1nd+lPtTL0YZ/2AFdR/iYQ==}
     engines: {node: ^20.17.0 || >=22.9.0}
+
+  json-renderer@0.4.6:
+    resolution: {integrity: sha512-gjeJavIz88Q15D83uUpJS0Y9tvjSRtvCVGGshjQwUp1kRkwMSE0G+ruIcQZbGLrNoe2+TUqBhuxRYZk3jY5KNA==}
+    engines: {node: '>=24.0.0'}
+
+  json-schema-to-blocks@0.5.7:
+    resolution: {integrity: sha512-cR1iYGX7hfHkoatx+icTg5KbiKbrJJCv8EqB8nFMaBjV/cegD2j0jO6UORRPD1no3UJ8ljiQ5t1jI/rYtOH27w==}
+    engines: {node: '>=24.0.0'}
 
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
@@ -5187,6 +5214,9 @@ packages:
   yoctocolors-cjs@2.1.3:
     resolution: {integrity: sha512-U/PBtDf35ff0D8X8D0jfdzHYEPFxAI7jJlxZXwCSez5M3190m+QobIfh+sWDWSHMCWWJN2AWamkegn6vr6YBTw==}
     engines: {node: '>=18'}
+
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
   zustand@4.5.7:
     resolution: {integrity: sha512-CHOUy7mu3lbD6o6LJLfllpjkzhHXSBlX8B9+qPddUsIfeF5S/UZ5q0kmCsnRqT1UHFQZchNFDDzMbQsuesHWlw==}
@@ -7390,6 +7420,17 @@ snapshots:
       inherits: 2.0.4
       readable-stream: 3.6.2
 
+  blocks-renderer@0.4.8(react@19.3.1):
+    dependencies:
+      blocks-schema: 0.5.7
+      json-renderer: 0.4.6
+      react: 19.3.1
+
+  blocks-schema@0.5.7:
+    dependencies:
+      json-renderer: 0.4.6
+      zod: 4.6.7
+
   body-parser@2.4.0:
     dependencies:
       bytes: 3.1.2
@@ -8723,6 +8764,15 @@ snapshots:
   json-parse-even-better-errors@4.0.0: {}
 
   json-parse-even-better-errors@5.0.0: {}
+
+  json-renderer@0.4.6:
+    dependencies:
+      zod: 4.6.7
+
+  json-schema-to-blocks@0.5.7:
+    dependencies:
+      blocks-schema: 0.5.7
+      json-renderer: 0.4.6
 
   json-schema-traverse@1.0.0: {}
 
@@ -10562,6 +10612,8 @@ snapshots:
       yargs-parser: 21.1.1
 
   yoctocolors-cjs@2.1.3: {}
+
+  zod@4.6.7: {}
 
   zustand@4.5.7(@types/react@19.3.3)(react@19.3.1):
     dependencies:

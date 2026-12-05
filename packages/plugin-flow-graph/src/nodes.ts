@@ -1,10 +1,21 @@
 import {
+  derivePorts,
+  derivePropDefinitions,
+  GRAPH_INPUT,
+  GRAPH_OUTPUT,
+  GRAPH_PROP,
   type Json,
   leaf,
   linksOf,
+  parentScope,
+  portNameOf,
   type PropDefinition,
+  propNameOf,
   propsOf,
   type PropsOf,
+  resolveRef,
+  type Scope,
+  SUBNET,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
@@ -84,7 +95,68 @@ export const NODE_TYPES: Record<string, NodeType> = {
     props: [],
     run: (inputs) => inputs.in ?? null,
   }),
+  // The boundary of a subnet: what it takes, gives and lets be set. Their
+  // values come from the subnet they are in, so `evaluate` gives them.
+  [GRAPH_INPUT]: nodeType({
+    summary: 'A value coming into the subnet.',
+    inputs: [],
+    props: [
+      { name: 'portName', type: 'string', default: '' },
+      { name: 'dataType', type: 'string', default: 'json' },
+    ],
+    run: () => null,
+  }),
+  [GRAPH_OUTPUT]: nodeType({
+    summary: 'The value the subnet gives.',
+    inputs: ['in'],
+    props: [
+      { name: 'portName', type: 'string', default: '' },
+      { name: 'dataType', type: 'string', default: 'json' },
+    ],
+    run: (inputs) => inputs.in ?? null,
+  }),
+  [GRAPH_PROP]: nodeType({
+    summary: 'A parameter of the subnet, and how its field is shown.',
+    inputs: [],
+    props: [
+      { name: 'propName', type: 'string', default: '' },
+      {
+        name: 'dataType',
+        type: 'string',
+        default: 'json',
+        options: ['number', 'integer', 'string', 'boolean', 'json'],
+      },
+      { name: 'default', type: 'json' },
+      { name: 'label', type: 'string', default: '' },
+      { name: 'description', type: 'string', default: '' },
+      { name: 'group', type: 'string', default: '' },
+      { name: 'row', type: 'string', default: '' },
+      { name: 'order', type: 'json' },
+      { name: 'options', type: 'json' },
+      { name: 'schema', type: 'json' },
+      { name: 'required', type: 'boolean', default: false },
+    ],
+    run: () => null,
+  }),
 };
+
+export const BOUNDARY = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP];
+
+// What a node takes and lets be set. A subnet has no type of its own: both
+// are read from the boundary nodes inside it.
+export function typeOf(
+  node: Node
+): Pick<NodeType, 'summary' | 'inputs' | 'props'> {
+  if (node.type !== SUBNET) return NODE_TYPES[node.type];
+  return {
+    summary: 'A subnet: nodes kept together as one.',
+    inputs: derivePorts(node).inputs.map((port) => port.name),
+    props: derivePropDefinitions(node),
+  };
+}
+
+// Where a level of the flow is in the workspace: /graph, /graph/pricing.
+export const pathOf = (scope: string) => `/${ID}${scope && `/${scope}`}`;
 
 // The same types as FBP node definitions, so `validateGraph` and any other
 // FBP tool can check a saved flow against them.
@@ -107,15 +179,18 @@ export const DEFINITIONS: NodeDefinition[] = Object.entries(NODE_TYPES).map(
   })
 );
 
-export const sourceOf = (graph: Graph, node: string, port: string) =>
+export const sourceOf = (graph: Scope, node: string, port: string) =>
   graph.edges.find(
     (edge: Edge) => edge.dst.node === node && edge.dst.port === port
   )?.src.node ?? null;
 
-// The wires the flow does not store: a parameter that refers to another node
-// (/graph/price) is fed by it, as if wired.
-export const refsIn = (graph: Graph) => linksOf(graph.nodes, `/${ID}`);
+// The wires a level of the flow does not store: a parameter that refers to
+// another node of it (/graph/price, or ./price) is fed by it, as if wired.
+export const refsIn = (graph: Scope, scope = '') =>
+  linksOf(graph.nodes, pathOf(scope));
+
 // The value of every node, each computed once from the nodes wired into it.
+// A node inside a subnet is named by its path in the flow: pricing/tax.
 // `read` gives the value a parameter refers to outside the flow, such as
 // /workspace.focus. Throws when the flow has a loop or a node gives no usable
 // number.
@@ -123,34 +198,74 @@ export function evaluate(
   graph: Graph,
   read: (ref: string) => Json | undefined = () => undefined
 ): Record<string, Json> {
-  const values = new Map<string, Json>();
-  const refs = refsIn(graph);
-  const visit = (name: string, path: string[]): Json => {
-    if (values.has(name)) return values.get(name);
-    if (path.includes(name))
-      throw new Error(`${[...path, name].join(' -> ')} is a loop.`);
-    const node = graph.nodes.find((n) => n.name === name);
-    if (!node) throw new Error(`The flow has no node "${name}".`);
-    const type = NODE_TYPES[node.type];
-    const inputs: Record<string, Json> = {};
-    for (const port of type.inputs) {
-      const from = sourceOf(graph, name, port);
-      if (from) inputs[port] = visit(from, [...path, name]);
-    }
-    const params = propsOf(node, type.props, (ref) => {
-      if (refs.some((r) => r.dst.node === name && r.src.node === leaf(ref)))
-        return visit(leaf(ref), [...path, name]);
-      const value = read(ref);
-      if (value === undefined)
-        throw new Error(`${name} refers to ${ref}, which is not there.`);
+  const all: Record<string, Json> = {};
+  // The values of one level. `outer` is what the subnet it is was given.
+  const level = (
+    scope: Scope,
+    at: string,
+    outer?: { inputs: Record<string, Json>; params: Record<string, Json> }
+  ) => {
+    const values = new Map<string, Json>();
+    const refs = refsIn(scope, at);
+    const visit = (name: string, path: string[]): Json => {
+      if (values.has(name)) return values.get(name);
+      if (path.includes(name))
+        throw new Error(`${[...path, name].join(' -> ')} is a loop.`);
+      const node = scope.nodes.find((n) => n.name === name);
+      const key = at ? `${at}/${name}` : name;
+      if (!node) throw new Error(`The flow has no node "${key}".`);
+      const type = typeOf(node);
+      const inputs: Record<string, Json> = {};
+      for (const port of type.inputs) {
+        const from = sourceOf(scope, name, port);
+        if (from) inputs[port] = visit(from, [...path, name]);
+      }
+      const params: Record<string, Json> = propsOf(node, type.props, (ref) => {
+        const full = resolveRef(ref, pathOf(at));
+        if (refs.some((r) => r.dst.node === name && r.src.node === leaf(full)))
+          return parentScope(full) === pathOf(at) &&
+            scope.nodes.some((n) => n.name === leaf(full))
+            ? visit(leaf(full), [...path, name])
+            : fail(key, ref);
+        const value = read(full);
+        return value === undefined ? fail(key, ref) : value;
+      });
+      const value =
+        node.type === SUBNET
+          ? inside(node, key, { inputs, params })
+          : node.type === GRAPH_INPUT
+            ? (outer?.inputs[portNameOf(node)] ?? null)
+            : node.type === GRAPH_PROP
+              ? outer
+                ? (outer.params[propNameOf(node)] ?? null)
+                : params.default
+              : NODE_TYPES[node.type].run(inputs, params);
+      if (typeof value === 'number' && !Number.isFinite(value))
+        throw new Error(`${key} has no finite result.`);
+      values.set(name, value);
+      all[key] = value;
       return value;
-    });
-    const value = type.run(inputs, params);
-    if (typeof value === 'number' && !Number.isFinite(value))
-      throw new Error(`${name} has no finite result.`);
-    values.set(name, value);
-    return value;
+    };
+    for (const node of scope.nodes) visit(node.name, []);
+    return values;
   };
-  for (const node of graph.nodes) visit(node.name, []);
-  return Object.fromEntries(values);
+  // A subnet gives what its output node gets.
+  const inside = (
+    node: Node,
+    at: string,
+    outer: { inputs: Record<string, Json>; params: Record<string, Json> }
+  ): Json => {
+    const values = level(
+      { nodes: node.nodes ?? [], edges: node.edges ?? [] },
+      at,
+      outer
+    );
+    const [out] = derivePorts(node).outputs;
+    return out ? (values.get(out.node) ?? null) : null;
+  };
+  const fail = (name: string, ref: string): never => {
+    throw new Error(`${name} refers to ${ref}, which is not there.`);
+  };
+  level(graph, '');
+  return all;
 }

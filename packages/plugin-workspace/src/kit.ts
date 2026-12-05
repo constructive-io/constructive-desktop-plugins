@@ -22,6 +22,7 @@ export {
   leaf,
   parentScope,
   type ResourceRef,
+  type Scope,
   setContext,
   setAt,
   shown,
@@ -42,6 +43,24 @@ export {
   withProp,
   withRef,
 } from './props.ts';
+export {
+  derivePorts,
+  derivePropDefinitions,
+  GRAPH_INPUT,
+  GRAPH_OUTPUT,
+  GRAPH_PROP,
+  type ParamDefinition,
+  paramsLayout,
+  type ParamsLayout,
+  paramsSchema,
+  type Port,
+  portNameOf,
+  promoteParam,
+  propNameOf,
+  resolveRef,
+  SUBNET,
+  unpromoteParam,
+} from './subnet.ts';
 export type { PaneDefinition, PaneProps } from './panes/panes.tsx';
 export {
   createWorkspaceStore,

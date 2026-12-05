@@ -163,3 +163,45 @@ A reference can also name a value anywhere in the workspace, as a node's path
 and a prop: `/workspace.focus` is the pane in use (`valueAt`).
 `refer label.prefix /workspace.focus` makes a flow node read it when the flow
 runs.
+
+### Subnets and promoted parameters
+
+A subnet is a node with nodes of its own (`type: 'subnet'`, with `nodes` and
+`edges`). What it takes, gives and can be set to is not stored on it: it is
+read from three kinds of node inside it, `graphInput`, `graphOutput` and
+`graphProp` (`derivePorts`, `derivePropDefinitions`).
+
+A parameter of a node inside is made a parameter of the subnet by promoting
+it (`promoteParam`). That adds a `graphProp` beside the node, with the type,
+default, range and options the parameter had, and points the parameter at it
+with a reference that is relative to the subnet (`{ ref: './prop_rate' }`), so
+the subnet can be renamed, moved or copied. The value set from outside is an
+ordinary property of the subnet node, stored only when it differs from the
+default. Promoting again one level up works the same way.
+
+A promoted parameter also says how its field is shown: a `label`, a `group`
+(a titled section), an `order`, and a `row`. Parameters with the same group
+and row sit side by side. `paramsSchema` gives the JSON Schema of a list of
+parameters and `paramsLayout` their sections and rows; the Parameters pane
+makes its form from the two with the Blocks renderer (`ParamForm`,
+`paramsDocument` and `paramWidgets` in `plugin-parameters`).
+
+In the flow graph:
+
+```
+subnet pricing --nodes tax,rate,total,label
+dive pricing
+promote rate.value --as rate --label "Tax rate" --group Tax --min 0 --max 1
+promote label.prefix --as currency --group Display --row money
+promote label.decimals --as decimals --group Display --row money
+surface
+param rate 0.1 --node pricing
+```
+
+`layout subnet` builds this example, and `demote rate.value` takes a
+promotion back.
+
+> **Temporary stand-in.** `src/subnet.ts` is a copy of helpers that now live
+> in `@fbp/spec` (constructive-io/fbp#15, merged, not yet published; npm has
+> 1.3.1, which does not have them). Once a release with them is published,
+> import them from `@fbp/spec` and delete the copy.
