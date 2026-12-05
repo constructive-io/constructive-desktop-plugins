@@ -24,6 +24,7 @@ import type { WorkspaceStore } from '../store.ts';
 import { Console } from './console.tsx';
 import { EmptyState, Panel } from '@constructive-io/ui/workspace-kit';
 import { Input } from '@constructive-io/ui/input';
+import { CodeEditor } from './code-editor.tsx';
 
 export type PaneProps = { store: WorkspaceStore; pane: PaneEntry };
 export type PaneDefinition = {
@@ -160,14 +161,11 @@ const textOf = (pane: PaneEntry) =>
 function Editor({ pane }: PaneProps) {
   const text = useSyncExternalStore(watch, () => textOf(pane));
   return (
-    <textarea
-      aria-label={`Editor for ${pane.context.resource?.id ?? ''}`}
-      className="min-h-0 flex-1 resize-none bg-card p-4 font-mono text-xs leading-6 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
-      placeholder="Start typing to edit this file…"
-      spellCheck={false}
+    <CodeEditor
+      path={pane.context.resource?.id ?? ''}
       value={text}
-      onChange={(event) => {
-        drafts.set(bufferOf(pane), event.target.value);
+      onChange={(value) => {
+        drafts.set(bufferOf(pane), value);
         watchers.forEach((notify) => notify());
       }}
     />
