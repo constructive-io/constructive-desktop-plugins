@@ -22,6 +22,7 @@ export function Canvas({ store, pane }: PaneProps) {
   // The output being wired from, until an input is clicked.
   const [wire, setWire] = useState<string | null>(null);
   const drag = useRef<{ name: string; dx: number; dy: number } | null>(null);
+  const moved = useRef(false);
   const [dragged, setDragged] = useState<{
     name: string;
     x: number;
@@ -47,6 +48,8 @@ export function Canvas({ store, pane }: PaneProps) {
   function drop() {
     // The node moves on screen while dragged; letting go stores the place.
     if (dragged) run(`move-node ${dragged.name} ${dragged.x} ${dragged.y}`);
+    // The click that ends a drag is not a selection.
+    moved.current = Boolean(dragged);
     drag.current = null;
     setDragged(null);
   }
@@ -147,6 +150,7 @@ export function Canvas({ store, pane }: PaneProps) {
                 className="flex cursor-grab items-center gap-1 border-b border-border px-1.5"
                 style={{ height: HEAD }}
                 onPointerDown={(event) => {
+                  moved.current = false;
                   drag.current = {
                     name: node.name,
                     dx: event.clientX - x,
@@ -157,7 +161,9 @@ export function Canvas({ store, pane }: PaneProps) {
                 <button
                   type="button"
                   className="min-w-0 flex-1 truncate text-left font-medium"
-                  onClick={() => run(`select-node ${node.name}`)}
+                  onClick={() =>
+                    moved.current || run(`select-node ${node.name}`)
+                  }
                 >
                   {node.name}
                 </button>

@@ -114,7 +114,42 @@ test('commands that would break the flow are refused', () => {
   assert.match(refused(store, 'param op power'), /one of/);
   assert.match(refused(store, 'param value many --node price'), /number/);
   assert.match(refused(store, 'select-node nothing'), /no node/);
+  assert.match(refused(store, 'connect price subtotal.'), /node\.input/);
+  assert.match(refused(store, 'connect price subtotal.a.x'), /node\.input/);
+  assert.match(refused(store, 'disconnect subtotal.a.x'), /Nothing/);
   assert.equal(flowOf(store.getSnapshot()).graph.edges.length, 2);
+});
+
+test('a run that cannot finish is refused and says why', () => {
+  const store = flow([
+    ...ORDER,
+    'param op divide',
+    'param value 0 --node quantity',
+    'add-node format --name label',
+  ]);
+  assert.match(refused(store, 'param decimals 101'), /0 to 100/);
+  assert.match(refused(store, 'run'), /subtotal has no finite result/);
+  assert.equal(flowOf(store.getSnapshot()).values, null);
+});
+
+test('a node named like a built-in property still runs', () => {
+  const store = flow([
+    'add-node number --name constructor',
+    'param value 4',
+    'run',
+  ]);
+  assert.equal(flowOf(store.getSnapshot()).values.constructor, 4);
+});
+
+test('selecting the selected node is not an undo step', () => {
+  const store = flow([
+    ...ORDER,
+    'move-node subtotal 300 300',
+    'select-node subtotal',
+    'undo',
+  ]);
+  const { nodes } = flowOf(store.getSnapshot()).graph;
+  assert.equal(nodes.find((n) => n.name === 'subtotal').meta.x, 24);
 });
 
 test('the flow saves and loads with the workspace as a valid FBP graph', () => {

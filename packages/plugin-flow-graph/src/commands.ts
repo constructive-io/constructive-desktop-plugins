@@ -75,7 +75,8 @@ const node = {
 
 // "total.b" is input b of node total; "total" alone is its first free input.
 function inputOf(state: WorkspaceState, text: string) {
-  const [name, port] = text.split('.');
+  const [name, port, ...rest] = text.split('.');
+  if (port === '' || rest.length) fail(`"${text}" is not node.input.`);
   const target = nodeOf(state, name);
   const { inputs } = NODE_TYPES[target.type];
   const { graph } = flowOf(state);
@@ -184,11 +185,14 @@ export const graphCommands: CommandSpec[] = [
         ),
         { src, dst },
       ];
-      try {
-        evaluate({ ...graph, edges });
-      } catch (loop) {
-        fail((loop as Error).message);
-      }
+      // A wire that leads back into the node it comes from is a loop.
+      const seen = new Set<string>();
+      const reaches = (name: string): boolean =>
+        name === src.node ||
+        (!seen.has(name) &&
+          Boolean(seen.add(name)) &&
+          edges.some((e) => e.src.node === name && reaches(e.dst.node)));
+      if (reaches(dst.node)) fail(`${src.node} -> ${dst.node} is a loop.`);
       return change(state, { ...graph, edges });
     },
   },
@@ -203,10 +207,9 @@ export const graphCommands: CommandSpec[] = [
       properties: { to: { type: 'string', description: 'node.input.' } },
     },
     run: (state, args) => {
-      const [name, port] = (args.to as string).split('.');
       const { graph } = flowOf(state);
       const edges = graph.edges.filter(
-        (edge) => edge.dst.node !== name || edge.dst.port !== port
+        (edge) => `${edge.dst.node}.${edge.dst.port}` !== args.to
       );
       if (edges.length === graph.edges.length)
         fail(`Nothing is wired into ${args.to}.`);
@@ -221,11 +224,13 @@ export const graphCommands: CommandSpec[] = [
     mutates: true,
     args: { properties: { node, none: { type: 'boolean' } } },
     complete: nodes,
-    run: (state, args) =>
-      save(state, {
-        ...flowOf(state),
-        selected: args.none ? null : nodeOf(state, args.node).name,
-      }),
+    run: (state, args) => {
+      const doc = flowOf(state);
+      const selected = args.none ? null : nodeOf(state, args.node).name;
+      return selected === doc.selected
+        ? state
+        : save(state, { ...doc, selected });
+    },
   },
   {
     name: 'graph.set',
@@ -250,6 +255,12 @@ export const graphCommands: CommandSpec[] = [
         typeof param.value === 'number' ? Number(args.value) : args.value;
       if (typeof param.value === 'number' && !Number.isFinite(value))
         fail(`${args.key} must be a number.`);
+      const [low, high] = param.range ?? [];
+      if (
+        param.range &&
+        !(Number.isInteger(value) && value >= low && value <= high)
+      )
+        fail(`${args.key} must be a whole number from ${low} to ${high}.`);
       if (param.options && !param.options.includes(value))
         fail(`${args.key} must be one of ${param.options.join(', ')}.`);
       const { graph } = flowOf(state);
@@ -307,7 +318,12 @@ export const graphCommands: CommandSpec[] = [
     run: (state) => {
       const doc = flowOf(state);
       if (!doc.graph.nodes.length) fail('The flow has no nodes.');
-      const values = evaluate(doc.graph);
+      let values: Record<string, Json>;
+      try {
+        values = evaluate(doc.graph);
+      } catch (stopped) {
+        return fail((stopped as Error).message);
+      }
       return {
         state: save(state, { ...doc, values }),
         output: Object.entries(values)
