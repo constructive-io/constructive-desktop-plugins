@@ -821,6 +821,8 @@ test('one setter puts a node at any path, data or context', () => {
   assert.equal(valueAt(state.graph, '/workspace/graph.selected'), 'price');
   assert.equal(valueAt(state.graph, '/workspace/graph.nope'), null);
   assert.equal(valueAt(state.graph, '/nowhere.focus'), undefined);
+  assert.equal(valueAt(state.graph, '//workspace/graph.selected'), undefined);
+  assert.equal(valueAt(state.graph, '/workspace/graph/.selected'), undefined);
   // Null takes the node away.
   state = setAt(state, '/graph/price', null);
   assert.deepEqual(folderOf(state, 'graph').nodes, []);

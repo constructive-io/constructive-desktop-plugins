@@ -203,7 +203,10 @@ export const shown = (name: string, values: Record<string, Json>): Node => ({
 export function valueAt(graph: Graph, ref: string): Json | undefined {
   const dot = ref.lastIndexOf('.');
   if (dot <= ref.lastIndexOf('/')) return undefined;
-  const node = nodeAt(graph, ref.slice(0, dot));
+  const path = ref.slice(0, dot);
+  // Only a path as it is written everywhere else names a node: /a/b.
+  if (path !== `/${segments(path).join('/')}`) return undefined;
+  const node = nodeAt(graph, path);
   if (!node) return undefined;
   const prop = node.props?.find((p) => p.name === ref.slice(dot + 1));
   return (prop?.value ?? null) as Json;

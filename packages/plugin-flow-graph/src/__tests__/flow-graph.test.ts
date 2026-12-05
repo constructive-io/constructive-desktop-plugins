@@ -322,6 +322,10 @@ test('a parameter can refer to a value kept outside the flow', () => {
     refused(store, 'refer where.prefix /graph/price.value'),
     /Name the node/
   );
+  assert.match(
+    refused(store, 'refer where.prefix //graph/price.value'),
+    /no value/
+  );
   // A value of the wrong type is refused when the flow runs.
   store.runLine('refer where.decimals /workspace.focus');
   assert.match(refused(store, 'run'), /decimals must be a number/);
