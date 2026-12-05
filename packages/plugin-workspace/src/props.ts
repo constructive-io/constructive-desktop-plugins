@@ -42,8 +42,13 @@ const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
 // A property can take its value from another node instead of holding one:
 // { ref: '/graph/price' }. This is the path it names, or null for a value.
 export function refOf(value: unknown): string | null {
-  const ref = (value as { ref?: unknown } | null)?.ref;
-  return typeof ref === 'string' ? ref : null;
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return null;
+  const ref = (value as { ref?: unknown }).ref;
+  // As `isRef` of @fbp/spec: an object holding more than `ref` is a value.
+  return typeof ref === 'string' && Object.keys(value).length === 1
+    ? ref
+    : null;
 }
 
 // The value of each property: what the node stores, or the default. With

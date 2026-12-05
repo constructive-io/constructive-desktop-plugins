@@ -258,7 +258,9 @@ export function evaluate(
     at: string,
     outer?: { inputs: Record<string, Json>; params: Record<string, Json> },
     // The types being run above this level: one cannot hold itself.
-    running: string[] = []
+    running: string[] = [],
+    // The instance this level is inside of, whose nodes are kept in its type.
+    stored?: { at: string; type: string }
   ) => {
     const values = new Map<string, Json>();
     const refs = refsIn(scope, at);
@@ -291,17 +293,25 @@ export function evaluate(
             scope.nodes.some((n) => n.name === leaf(full))
             ? visit(leaf(full), [...path, name])
             : fail(key, ref);
-        const value = read(full);
+        const held = stored && pathOf(stored.at);
+        const value = read(
+          held && full.startsWith(`${held}/`)
+            ? `/${TYPES}/${stored.type}${full.slice(held.length)}`
+            : full
+        );
         return value === undefined ? fail(key, ref) : value;
       });
       const value =
         node.type === SUBNET
-          ? inside(node, key, { inputs, params }, running)
+          ? inside(node, key, { inputs, params }, running, stored)
           : definition
-            ? inside(definition, key, { inputs, params }, [
-                ...running,
-                definition.name,
-              ])
+            ? inside(
+                definition,
+                key,
+                { inputs, params },
+                [...running, definition.name],
+                { at: key, type: definition.name }
+              )
             : node.type === GRAPH_INPUT
               ? (outer?.inputs[portNameOf(node)] ?? null)
               : node.type === GRAPH_PROP
@@ -323,13 +333,15 @@ export function evaluate(
     node: Node,
     at: string,
     outer: { inputs: Record<string, Json>; params: Record<string, Json> },
-    running: string[]
+    running: string[],
+    stored?: { at: string; type: string }
   ): Json => {
     const values = level(
       { nodes: node.nodes ?? [], edges: node.edges ?? [] },
       at,
       outer,
-      running
+      running,
+      stored
     );
     const out = node.nodes?.find((n) => n.type === GRAPH_OUTPUT);
     return out ? (values.get(out.name) ?? null) : null;
