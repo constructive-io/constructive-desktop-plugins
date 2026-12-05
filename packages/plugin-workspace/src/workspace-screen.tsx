@@ -707,6 +707,7 @@ export default function WorkspaceScreen({
           <CommandPalette
             registry={store.registry}
             keys={keysOf(state.graph)}
+            state={state}
             onClose={() => {
               setPalette(false);
               root.current?.focus();

@@ -34,6 +34,7 @@ import {
 import type { Graph, Node } from '@fbp/types';
 
 import {
+  addable,
   ASSET,
   BOUNDARY,
   definitionOf,
@@ -41,8 +42,8 @@ import {
   typeOfDefinition,
   evaluate,
   isNodeType,
+  outOf,
   ID,
-  NODE_TYPES,
   pathOf,
   refsIn,
   sourceOf,
@@ -434,7 +435,7 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         ],
         edges: [
           ...coming.map((e) => ({
-            src: { node: `input_${e.src.node}`, port: 'out' },
+            src: { node: `input_${e.src.node}`, port: outOf(GRAPH_INPUT) },
             dst: e.dst,
           })),
           ...graph.edges.filter(
@@ -444,7 +445,7 @@ const SUBNET_COMMANDS: CommandSpec[] = [
             ? [
                 {
                   src: { node: giver, port: 'out' },
-                  dst: { node: 'output_out', port: 'in' },
+                  dst: { node: 'output_out', port: 'value' },
                 },
               ]
             : []),
@@ -788,7 +789,8 @@ export const graphCommands: CommandSpec[] = [
       properties: {
         type: {
           type: 'string',
-          description: `${[...Object.keys(NODE_TYPES), SUBNET].join(', ')}, or a subnet made into a type.`,
+          description:
+            'A registered node type, subnet, or a subnet made into a type.',
         },
         name: {
           type: 'string',
@@ -798,12 +800,10 @@ export const graphCommands: CommandSpec[] = [
         y: { type: 'number' },
       },
     },
-    complete: (_, state) =>
-      [
-        ...Object.keys(NODE_TYPES),
-        SUBNET,
-        ...typesOf(state).map((type) => type.name),
-      ].map((value) => ({ value })),
+    complete: (_, state) => {
+      const { types, scope } = flowOf(state);
+      return addable(types, scope);
+    },
     run: (state, args) => {
       const { graph, scope, types } = flowOf(state);
       // A type is asked for by its name: pricing, or asset:pricing.
@@ -898,7 +898,8 @@ export const graphCommands: CommandSpec[] = [
     },
     complete: nodes,
     run: (state, args) => {
-      const src = { node: nodeOf(state, args.from).name, port: 'out' };
+      const from = nodeOf(state, args.from);
+      const src = { node: from.name, port: outOf(from.type) };
       const dst = inputOf(state, args.to);
       const { graph, scope } = flowOf(state);
       // An input takes one wire: a new one replaces the old.

@@ -110,12 +110,13 @@ export const NODE_TYPES: Record<string, NodeType> = {
   }),
   [GRAPH_OUTPUT]: nodeType({
     summary: 'The value the subnet gives.',
-    inputs: ['in'],
+    // `value`, as FBP names what a graphOutput takes.
+    inputs: ['value'],
     props: [
       { name: 'portName', type: 'string', default: '' },
       { name: 'dataType', type: 'string', default: 'json' },
     ],
-    run: (inputs) => inputs.in ?? null,
+    run: (inputs) => inputs.value ?? null,
   }),
   [GRAPH_PROP]: nodeType({
     summary: 'A parameter of the subnet, and how its field is shown.',
@@ -143,6 +144,24 @@ export const NODE_TYPES: Record<string, NodeType> = {
 };
 
 export const BOUNDARY = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP];
+// The port a node gives its value on: `value` for what comes into a subnet,
+// as FBP names it, and `out` for every other node.
+export const outOf = (type: string) =>
+  type === GRAPH_INPUT || type === GRAPH_PROP ? 'value' : 'out';
+
+// A plugin adds a node type of its own: what it takes, what can be set on it
+// and what it computes. From then on it is added, set, run, listed and
+// checked as the ones above are. Gives the way to take it out again.
+export function registerNodeType(name: string, type: NodeType): () => void {
+  if (!/^[\w-]+$/.test(name))
+    throw new Error('A node type name is letters, digits, - or _.');
+  if (name === SUBNET || isNodeType(name))
+    throw new Error(`There is already a node type "${name}".`);
+  NODE_TYPES[name] = type;
+  return () => {
+    if (NODE_TYPES[name] === type) delete NODE_TYPES[name];
+  };
+}
 
 // A subnet made into a type is kept once, as a node of the folder
 // /definitions named as the type is: its nodes and wires are what every node
@@ -209,10 +228,12 @@ export function typeOf(
 // Where a level of the flow is in the workspace: /graph, /graph/pricing.
 export const pathOf = (scope: string) => `/${ID}${scope && `/${scope}`}`;
 
-// The same types as FBP node definitions, so `validateGraph` and any other
-// FBP tool can check a saved flow against them.
-export const DEFINITIONS: NodeDefinition[] = Object.entries(NODE_TYPES).map(
-  ([name, type]) => ({
+// Every type a node can be, as FBP node definitions: the ones registered,
+// and the subnets made into types (`types`, the nodes of /definitions) with
+// what each takes and lets be set. `validateGraph` and any other FBP tool
+// check a flow against them.
+export const nodeDefinitions = (types: Node[] = []): NodeDefinition[] => [
+  ...Object.entries(NODE_TYPES).map(([name, type]) => ({
     context: '',
     category: 'core',
     name,
@@ -222,13 +243,46 @@ export const DEFINITIONS: NodeDefinition[] = Object.entries(NODE_TYPES).map(
       type: 'json',
       optional: true,
     })),
-    outputs: [{ name: 'out', type: 'json' }],
+    outputs: [{ name: outOf(name), type: 'json' }],
     props: type.props.map((prop) => ({
       ...prop,
       options: prop.options && [...prop.options],
     })),
-  })
-);
+  })),
+  ...definitionsOf(types).map((definition, at) => {
+    const type = typeOf({ ...types[at], type: SUBNET });
+    return {
+      ...definition,
+      description: type.summary,
+      inputs: type.inputs.map((input) => ({
+        name: input,
+        type: 'json',
+        optional: true,
+      })),
+      outputs: [{ name: 'out', type: 'json' }],
+      props: type.props.map((prop) => ({
+        ...prop,
+        options: prop.options && [...prop.options],
+      })),
+    };
+  }),
+];
+
+// What "add-node" takes at a level of the flow, each with what it is: the
+// canvas, the command line and the command palette all list these.
+export const addable = (types: Node[], scope: string) =>
+  [
+    ...Object.entries(NODE_TYPES).map(([value, type]) => ({
+      value,
+      detail: type.summary,
+    })),
+    { value: SUBNET, detail: 'An empty subnet.' },
+    ...types.map((type) => ({
+      value: type.name,
+      detail: `A ${type.name}: a subnet made into a type.`,
+    })),
+    // The boundary of a subnet is added inside one.
+  ].filter(({ value }) => Boolean(scope) || !BOUNDARY.includes(value));
 
 export const sourceOf = (graph: Scope, node: string, port: string) =>
   graph.edges.find(

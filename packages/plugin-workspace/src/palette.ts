@@ -1,5 +1,6 @@
 import type { CommandRegistry } from './commands.ts';
 import type { KeyMap } from './keys.ts';
+import type { WorkspaceState } from './model.ts';
 
 // One row of the command palette. It is read from the registry the terminal
 // runs and from the key map, so a plugin's commands and a rebound key show up
@@ -20,7 +21,8 @@ export type PaletteItem = {
 
 export function paletteItems(
   registry: CommandRegistry,
-  keys: KeyMap
+  keys: KeyMap,
+  state: WorkspaceState
 ): PaletteItem[] {
   const bound = new Map<string, string[]>();
   for (const [key, line] of Object.entries(keys)) {
@@ -52,6 +54,27 @@ export function paletteItems(
         needsArgs: false,
         words: [line, spec.name],
       });
+  }
+  // A command that needs one thing named, and can say what there is to name,
+  // has a row for each: "add-node math", and every type a plugin or the
+  // workspace added.
+  for (const spec of registry.list()) {
+    const [first, ...rest] = spec.args.required ?? [];
+    if (!first || rest.length || spec.positional?.[0] !== first) continue;
+    const word = spec.aliases?.[0] ?? spec.name;
+    for (const { value, detail } of spec.complete?.(first, state) ?? []) {
+      const line = `${word} ${value}`;
+      if (items.some((item) => item.line === line)) continue;
+      items.push({
+        line,
+        name: spec.name,
+        summary: detail ?? spec.summary,
+        owner: registry.owner(spec),
+        keys: [],
+        needsArgs: false,
+        words: [line, value, spec.name],
+      });
+    }
   }
   return items;
 }
