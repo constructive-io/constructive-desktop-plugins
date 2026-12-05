@@ -10,7 +10,8 @@
     "README.md"
   ],
   "scripts": {
-    "typecheck": "tsc --project tsconfig.json"
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\""
   },
   "devDependencies": {
     "@constructive-desktop/plugin-workspace": "workspace:*",

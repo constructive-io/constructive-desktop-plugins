@@ -22,8 +22,16 @@ export function paramsDocument(
     }
   );
   const form = document.page.children?.find((node) => node.type === 'Form');
+  // A parameter window is compact: one line of text, and a menu for options.
+  const compact: Record<string, string> = {
+    Textarea: 'Input',
+    RadioGroup: 'Select',
+  };
   const fields = new Map(
-    (form?.children ?? []).map((node) => [String(node.props?.name), node])
+    (form?.children ?? []).map((node) => [
+      String(node.props?.name),
+      { ...node, type: compact[node.type] ?? node.type } as UINode,
+    ])
   );
   const sections = paramsLayout(definitions).sections.map(
     (section, index): UINode => ({
