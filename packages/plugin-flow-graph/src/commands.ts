@@ -382,11 +382,17 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         {
           ...graph,
           nodes: [...graph.nodes.filter((n) => !moved.has(n.name)), subnet],
-          edges: graph.edges.flatMap((e) => {
+          edges: graph.edges.flatMap((e, index) => {
             const from = moved.has(e.src.node);
             const to = moved.has(e.dst.node);
             if (from && to) return [];
-            if (to) return [{ ...e, dst: { node: name, port: e.src.node } }];
+            // A node that fed several of them feeds the subnet once.
+            if (to)
+              return graph.edges.findIndex(
+                (o) => o.src.node === e.src.node && moved.has(o.dst.node)
+              ) === index
+                ? [{ ...e, dst: { node: name, port: e.src.node } }]
+                : [];
             if (from) return [{ ...e, src: { node: name, port: 'out' } }];
             return [e];
           }),
