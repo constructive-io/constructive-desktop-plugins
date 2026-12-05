@@ -231,8 +231,11 @@ export function createWorkspaceStore(
     let result = execute(before, command, ctx);
     if (result.ok && spec?.effect) result = effect(spec.effect, command);
     else if (result.ok && spec?.mutates && result.state !== before) {
-      // Focus and navigation alone are not worth an undo step.
-      if (result.state.graph !== state.graph) {
+      // Focus, navigation and what is shown are not worth an undo step:
+      // only a change outside the workspace context is.
+      const data = (path: string) =>
+        path !== '/workspace' && !path.startsWith('/workspace/');
+      if (changedPaths(state.graph, settled(result.state).graph).some(data)) {
         undo.push(state);
         redo = [];
       }

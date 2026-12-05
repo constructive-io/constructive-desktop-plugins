@@ -8,9 +8,27 @@ import type { WorkspaceExtension } from '../extension.ts';
 import { changedPaths, hashOf } from '../hash.ts';
 import { LAYOUTS } from '../layouts.ts';
 import { keyOf, keysOf } from '../keys.ts';
-import { allPanes, emptyState, layoutOf, nodeAt, outline } from '../model.ts';
+import {
+  allPanes,
+  emptyState,
+  folder,
+  folderOf,
+  layoutOf,
+  nodeAt,
+  outline,
+  setAt,
+  shown,
+  valueAt,
+  viewOf,
+} from '../model.ts';
 import { complete, help, parseLine } from '../parse.ts';
-import { checkProp, paramsOf, propsOf, withProp } from '../props.ts';
+import {
+  checkProp,
+  defineProps,
+  paramsOf,
+  propsOf,
+  withProp,
+} from '../props.ts';
 import {
   createRegistryWithPlugins,
   createWorkspaceStore,
@@ -766,5 +784,52 @@ test('a change moves the hash of its node and of the folders above it only', () 
       JSON.parse(persistence.load('next'))
     ).includes('/g/c'),
     true
+  );
+});
+
+test('props read from fixed definitions have the type of each definition', () => {
+  const definitions = defineProps([
+    { name: 'size', type: 'number', default: 2 },
+    { name: 'label', type: 'string', default: '' },
+    { name: 'mode', type: 'string', default: 'a', options: ['a', 'b'] },
+  ]);
+  const values = propsOf({ name: 'n', type: 't' }, definitions);
+  // These lines are checked by the compiler: no cast is needed to use them.
+  const size: number = values.size;
+  const label: string = values.label;
+  const mode: 'a' | 'b' = values.mode;
+  assert.deepEqual([size.toFixed(1), label.length, mode], ['2.0', 0, 'a']);
+  // @ts-expect-error a property that is not defined cannot be read.
+  assert.equal(values.nope, undefined);
+});
+
+test('one setter puts a node at any path, data or context', () => {
+  const price = { name: 'price', type: 'number' };
+  let state = setAt(
+    emptyState(),
+    '/graph',
+    folder('graph', { nodes: [], edges: [] })
+  );
+  state = setAt(state, '/graph/price', price);
+  assert.deepEqual(folderOf(state, 'graph').nodes, [price]);
+  state = setAt(
+    state,
+    '/workspace/graph',
+    shown('graph', { selected: 'price' })
+  );
+  assert.deepEqual(viewOf(state, 'graph'), { selected: 'price' });
+  assert.equal(valueAt(state.graph, '/workspace/graph.selected'), 'price');
+  assert.equal(valueAt(state.graph, '/workspace/graph.nope'), null);
+  assert.equal(valueAt(state.graph, '/nowhere.focus'), undefined);
+  assert.equal(valueAt(state.graph, '//workspace/graph.selected'), undefined);
+  assert.equal(valueAt(state.graph, '/workspace/graph/.selected'), undefined);
+  // Null takes the node away.
+  state = setAt(state, '/graph/price', null);
+  assert.deepEqual(folderOf(state, 'graph').nodes, []);
+  assert.throws(() => setAt(state, '/graph/a', price), /must be named a/);
+  assert.throws(() => setAt(state, '/nope/price', price), /No node at \/nope/);
+  assert.throws(
+    () => setAt(state, '/graph', { name: 'graph', type: 'number' }),
+    /in use/
   );
 });

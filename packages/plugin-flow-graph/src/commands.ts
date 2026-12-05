@@ -1,13 +1,15 @@
 import {
   type CommandSpec,
+  folder,
   folderOf,
   type Json,
   paramsOf,
   refOf,
   type Layout,
   type Selected,
-  setFolder,
-  setView,
+  setAt,
+  shown,
+  valueAt,
   viewOf,
   withProp,
   withRef,
@@ -49,10 +51,11 @@ const fail = (message: string): never => {
 const save = (state: WorkspaceState, doc: FlowDoc) => {
   const { nodes, edges } = flowOf(state).graph;
   const changed = doc.graph.nodes !== nodes || doc.graph.edges !== edges;
-  return setView(changed ? setFolder(state, ID, doc.graph) : state, ID, {
-    selected: doc.selected,
-    values: doc.values,
-  });
+  return setAt(
+    changed ? setAt(state, `/${ID}`, folder(ID, doc.graph)) : state,
+    `/workspace/${ID}`,
+    shown(ID, { selected: doc.selected, values: doc.values })
+  );
 };
 
 // A change to the flow makes the last run stale.
@@ -207,7 +210,11 @@ export const graphCommands: CommandSpec[] = [
     args: {
       required: ['from', 'to'],
       properties: {
-        from: { type: 'string', description: 'The node the value comes from.' },
+        from: {
+          type: 'string',
+          description:
+            'The node the value comes from, or a path such as /workspace.focus.',
+        },
         to: { type: 'string', description: 'A node, or node.input.' },
       },
     },
@@ -315,21 +322,31 @@ export const graphCommands: CommandSpec[] = [
               detail: prop.type,
             }))
           )
-        : nodes(arg, state),
+        : [
+            ...nodes(arg, state),
+            { value: '/workspace.focus', detail: 'The pane in use.' },
+          ],
     run: (state, args) => {
       const [name, key, ...rest] = String(args.to).split('.');
       if (!key || rest.length) fail(`"${args.to}" is not node.parameter.`);
       const target = nodeOf(state, name);
       const def = NODE_TYPES[target.type].props.find((p) => p.name === key);
       if (!def) fail(`A ${target.type} node has no parameter "${key}".`);
-      const from = nodeOf(state, args.from).name;
-      const bound = withRef(target, def, `/${ID}/${from}`);
+      // A path names a value kept elsewhere in the workspace.
+      const outside = String(args.from).startsWith('/');
+      if (outside && String(args.from).startsWith(`/${ID}/`))
+        fail(`Name the node of the flow instead of ${args.from}.`);
+      if (outside && valueAt(state.graph, args.from) === undefined)
+        fail(`The workspace has no value at ${args.from}.`);
+      const from = outside ? null : nodeOf(state, args.from).name;
+      const bound = withRef(target, def, from ? `/${ID}/${from}` : args.from);
       const { graph } = flowOf(state);
       const next = {
         ...graph,
         nodes: graph.nodes.map((n) => (n === target ? bound : n)),
       };
-      if (loops(next, from, name)) fail(`${from} -> ${name} is a loop.`);
+      if (from && loops(next, from, name))
+        fail(`${from} -> ${name} is a loop.`);
       return change(state, next);
     },
   },
@@ -374,7 +391,7 @@ export const graphCommands: CommandSpec[] = [
       if (!doc.graph.nodes.length) fail('The flow has no nodes.');
       let values: Record<string, Json>;
       try {
-        values = evaluate(doc.graph);
+        values = evaluate(doc.graph, (ref) => valueAt(state.graph, ref));
       } catch (stopped) {
         return fail((stopped as Error).message);
       }

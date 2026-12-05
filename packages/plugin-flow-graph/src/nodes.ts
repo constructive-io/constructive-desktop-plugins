@@ -4,6 +4,7 @@ import {
   linksOf,
   type PropDefinition,
   propsOf,
+  type PropsOf,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
@@ -15,20 +16,29 @@ export type NodeType = {
   summary: string;
   inputs: string[];
   // What can be set on a node, as FBP property definitions.
-  props: PropDefinition[];
+  props: readonly PropDefinition[];
   run(inputs: Record<string, Json>, params: Record<string, Json>): Json;
 };
+
+// A node type whose `run` gets each parameter as the type its definition
+// gives it: a number, text, or one of its options.
+const nodeType = <const D extends readonly PropDefinition[]>(type: {
+  summary: string;
+  inputs: string[];
+  props: D;
+  run(inputs: Record<string, Json>, params: PropsOf<D>): Json;
+}) => type as NodeType;
 
 const number = (value: Json) => Number(value ?? 0);
 
 export const NODE_TYPES: Record<string, NodeType> = {
-  number: {
+  number: nodeType({
     summary: 'A number.',
     inputs: [],
     props: [{ name: 'value', type: 'number', default: 0 }],
-    run: (_, params) => number(params.value),
-  },
-  math: {
+    run: (_, { value }) => value,
+  }),
+  math: nodeType({
     summary: 'Adds, subtracts, multiplies or divides two numbers.',
     inputs: ['a', 'b'],
     props: [
@@ -47,8 +57,8 @@ export const NODE_TYPES: Record<string, NodeType> = {
           : op === 'divide'
             ? number(a) / number(b)
             : number(a) + number(b),
-  },
-  format: {
+  }),
+  format: nodeType({
     summary: 'Puts text before and after a value.',
     inputs: ['in'],
     props: [
@@ -64,16 +74,16 @@ export const NODE_TYPES: Record<string, NodeType> = {
     run: (inputs, { prefix, suffix, decimals }) =>
       `${prefix}${
         typeof inputs.in === 'number'
-          ? inputs.in.toFixed(number(decimals))
+          ? inputs.in.toFixed(decimals)
           : (inputs.in ?? '')
       }${suffix}`,
-  },
-  output: {
+  }),
+  output: nodeType({
     summary: 'The result of the flow.',
     inputs: ['in'],
     props: [],
     run: (inputs) => inputs.in ?? null,
-  },
+  }),
 };
 
 // The same types as FBP node definitions, so `validateGraph` and any other
@@ -90,7 +100,10 @@ export const DEFINITIONS: NodeDefinition[] = Object.entries(NODE_TYPES).map(
       optional: true,
     })),
     outputs: [{ name: 'out', type: 'json' }],
-    props: type.props,
+    props: type.props.map((prop) => ({
+      ...prop,
+      options: prop.options && [...prop.options],
+    })),
   })
 );
 
@@ -103,8 +116,13 @@ export const sourceOf = (graph: Graph, node: string, port: string) =>
 // (/graph/price) is fed by it, as if wired.
 export const refsIn = (graph: Graph) => linksOf(graph.nodes, `/${ID}`);
 // The value of every node, each computed once from the nodes wired into it.
-// Throws when the flow has a loop or a node gives no usable number.
-export function evaluate(graph: Graph): Record<string, Json> {
+// `read` gives the value a parameter refers to outside the flow, such as
+// /workspace.focus. Throws when the flow has a loop or a node gives no usable
+// number.
+export function evaluate(
+  graph: Graph,
+  read: (ref: string) => Json | undefined = () => undefined
+): Record<string, Json> {
   const values = new Map<string, Json>();
   const refs = refsIn(graph);
   const visit = (name: string, path: string[]): Json => {
@@ -120,9 +138,12 @@ export function evaluate(graph: Graph): Record<string, Json> {
       if (from) inputs[port] = visit(from, [...path, name]);
     }
     const params = propsOf(node, type.props, (ref) => {
-      if (!refs.some((r) => r.dst.node === name && r.src.node === leaf(ref)))
-        throw new Error(`${name} refers to ${ref}, which is not in the flow.`);
-      return visit(leaf(ref), [...path, name]);
+      if (refs.some((r) => r.dst.node === name && r.src.node === leaf(ref)))
+        return visit(leaf(ref), [...path, name]);
+      const value = read(ref);
+      if (value === undefined)
+        throw new Error(`${name} refers to ${ref}, which is not there.`);
+      return value;
     });
     const value = type.run(inputs, params);
     if (typeof value === 'number' && !Number.isFinite(value))

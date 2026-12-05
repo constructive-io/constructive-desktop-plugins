@@ -116,27 +116,22 @@ export function settled(state: WorkspaceState): WorkspaceState {
   };
 }
 
+function viewFrom(graph: Graph): View {
+  const context = graph.nodes.find(isContext);
+  const { scope, focus } = valuesOf(context);
+  const docs = (context.nodes ?? []).map((node) => [node.name, valuesOf(node)]);
+  return {
+    scope: (scope as string) ?? '/',
+    focus: (focus as string) ?? null,
+    ...(docs.length ? { docs: Object.fromEntries(docs) } : {}),
+  };
+}
+
 // The workspace a graph describes. A graph with no context opens at the top.
 export function restored(graph: Graph): WorkspaceState {
-  const context = graph.nodes.find(isContext);
-  if (!context)
-    return settled({
-      graph,
-      view: { scope: '/', focus: firstFocus(graph, '/') },
-    });
-  const { scope, focus } = valuesOf(context);
-  const shown = (context.nodes ?? []).map((node) => [
-    node.name,
-    valuesOf(node),
-  ]);
-  return {
-    graph,
-    view: {
-      scope: (scope as string) ?? '/',
-      focus: (focus as string) ?? null,
-      ...(shown.length ? { docs: Object.fromEntries(shown) } : {}),
-    },
-  };
+  return graph.nodes.some(isContext)
+    ? { graph, view: viewFrom(graph) }
+    : settled({ graph, view: { scope: '/', focus: firstFocus(graph, '/') } });
 }
 
 export function emptyState(): WorkspaceState {
@@ -156,24 +151,65 @@ export function folderOf(state: WorkspaceState, id: string): Scope {
   return { nodes: folder?.nodes ?? [], edges: folder?.edges ?? [] };
 }
 
-export function setFolder(
-  state: WorkspaceState,
-  id: string,
-  { nodes, edges }: Scope
+// Puts a node at a path, in place of the one there or as a new one, and
+// takes the one there away for null. It is the one way to write the tree:
+// an extension's data (/graph/price) and what it shows (/workspace/graph)
+// are set the same way. A change under /workspace is not an undo step.
+export function setAt(
+  given: WorkspaceState,
+  path: string,
+  node: Node | null
 ): WorkspaceState {
-  const taken = state.graph.nodes.find((node) => node.name === id);
-  if (taken && taken.type !== FOLDER)
-    fail('name_taken', `/${id} is in use, so ${id} cannot keep its data.`);
-  const folder: Node = { name: id, type: FOLDER, nodes, edges };
-  return {
-    ...state,
-    graph: {
-      ...state.graph,
-      nodes: taken
-        ? state.graph.nodes.map((node) => (node === taken ? folder : node))
-        : [...state.graph.nodes, folder],
-    },
-  };
+  const state = settled(given);
+  const name = leaf(path);
+  const scope = parentScope(path);
+  if (!name) fail('invalid_args', 'A node cannot be put at /.');
+  if (node && node.name !== name)
+    fail('invalid_args', `The node at ${path} must be named ${name}.`);
+  if (scope !== '/' && !nodeAt(state.graph, scope))
+    fail('not_found', `No node at ${scope}.`);
+  const taken = nodeAt(state.graph, path);
+  if (taken && node && taken.type !== node.type)
+    fail('name_taken', `${path} is in use by a ${taken.type}.`);
+  const graph = updateScope(state.graph, scope, (current) => ({
+    edges: current.edges,
+    nodes: !node
+      ? current.nodes.filter((n) => n !== taken)
+      : taken
+        ? current.nodes.map((n) => (n === taken ? node : n))
+        : [...current.nodes, node],
+  }));
+  const shown = segments(path)[0] === HOME && graph.nodes.some(isContext);
+  return { graph, view: shown ? viewFrom(graph) : state.view };
+}
+
+// A folder of nodes, to keep an extension's data at /<name>.
+export const folder = (name: string, { nodes, edges }: Scope): Node => ({
+  name,
+  type: FOLDER,
+  nodes,
+  edges,
+});
+
+// A node of the workspace context, to keep what an extension shows at
+// /workspace/<name>, one prop for each value.
+export const shown = (name: string, values: Record<string, Json>): Node => ({
+  name,
+  type: CONTEXT,
+  props: valued(values),
+});
+
+// The value a reference names: a prop of a node, as in /workspace.focus.
+export function valueAt(graph: Graph, ref: string): Json | undefined {
+  const dot = ref.lastIndexOf('.');
+  if (dot <= ref.lastIndexOf('/')) return undefined;
+  const path = ref.slice(0, dot);
+  // Only a path as it is written everywhere else names a node: /a/b.
+  if (path !== `/${segments(path).join('/')}`) return undefined;
+  const node = nodeAt(graph, path);
+  if (!node) return undefined;
+  const prop = node.props?.find((p) => p.name === ref.slice(dot + 1));
+  return (prop?.value ?? null) as Json;
 }
 
 // What an extension shows of its data, under its own id.
@@ -182,17 +218,6 @@ export function viewOf<T extends Record<string, Json>>(
   id: string
 ): T | undefined {
   return state.view.docs?.[id] as T | undefined;
-}
-
-export function setView(
-  state: WorkspaceState,
-  id: string,
-  doc: Record<string, Json>
-): WorkspaceState {
-  return {
-    ...state,
-    view: { ...state.view, docs: { ...state.view.docs, [id]: doc } },
-  };
 }
 
 export const isPane = (node: Node) => node.type.startsWith(PANE);
