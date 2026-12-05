@@ -7,6 +7,9 @@ import type { PaneDefinition } from './panes/panes.tsx';
 // `<id>.*`, so two extensions cannot take each other's words.
 export type WorkspaceExtension = {
   id: string;
+  // The Workspace version this was built for (WORKSPACE_VERSION at the time).
+  // Workspace refuses one it is not compatible with, and says why.
+  workspaceVersion?: number;
   // Pane kinds, keyed `<id>.<kind>`.
   panes?: Record<string, PaneDefinition>;
   commands?: CommandSpec[];

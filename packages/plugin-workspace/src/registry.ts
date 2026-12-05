@@ -16,7 +16,7 @@ import type { PaneDefinition } from './panes/panes.tsx';
 // An offer is a WorkspaceExtension, or a Desktop plugin to show as one pane.
 const OFFERS = Symbol.for('constructive-desktop.workspace-offers');
 
-export type WorkspaceOffer = { id: string };
+export type WorkspaceOffer = { id: string; workspaceVersion?: number };
 
 export function workspaceOffers(): WorkspaceOffer[] {
   const scope = globalThis as { [OFFERS]?: WorkspaceOffer[] };
