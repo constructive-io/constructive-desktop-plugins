@@ -313,7 +313,7 @@ export function Canvas({ store, pane }: PaneProps) {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => run('add-node number')}
+                onClick={() => run('add-node const:number')}
               >
                 Add a number
               </Button>
