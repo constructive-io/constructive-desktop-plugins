@@ -64,7 +64,7 @@ export function CommandPalette({
                 const step = event.key === 'ArrowDown' ? 1 : -1;
                 if (items.length)
                   setAt((index + step + items.length) % items.length);
-              } else if (event.key === 'Tab') {
+              } else if (/^(shift\+)?tab$/.test(keyOf(event))) {
                 // Focus stays in the palette while it is open.
                 event.preventDefault();
               } else if (keyOf(event) === 'enter') {
