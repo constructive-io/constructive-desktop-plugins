@@ -207,6 +207,8 @@ export default function WorkspaceScreen({
     const listen = (event: globalThis.KeyboardEvent) => {
       const target = event.target as Node;
       if (event.defaultPrevented) return;
+      // A workspace the host has hidden (another tab is showing) takes no keys.
+      if (!root.current?.getClientRects().length) return;
       if (target === document.body || root.current?.contains(target))
         keys.current(event);
     };

@@ -9,6 +9,7 @@ import { LAYOUTS } from '../layouts.ts';
 import { keyOf, keysOf } from '../keys.ts';
 import { allPanes, emptyState, layoutOf, outline } from '../model.ts';
 import { complete, help, parseLine } from '../parse.ts';
+import { checkProp, paramsOf, propsOf, withProp } from '../props.ts';
 import {
   createRegistryWithPlugins,
   createWorkspaceStore,
@@ -574,4 +575,28 @@ test('a malformed Workspace version is refused with a reason and never throws', 
     '7 was offered to Workspace, which is not a plugin.',
     'A plugin with no id names Workspace version 2n, which is not a version number.',
   ]);
+});
+
+test('a property is checked against its definition and a default is not stored', () => {
+  const size = {
+    name: 'size',
+    type: 'integer',
+    default: 2,
+    schema: { minimum: 0, maximum: 9 },
+  };
+  const mode = { name: 'mode', type: 'string', options: ['a', 'b'] };
+  const node = { name: 'n', type: 't' };
+  const set = withProp(node, size, '7');
+  assert.deepEqual(set.props, [{ name: 'size', type: 'integer', value: 7 }]);
+  assert.deepEqual(withProp(set, size, 2).props, []);
+  assert.deepEqual(propsOf(node, [size, mode]), { size: 2, mode: null });
+  assert.deepEqual(paramsOf(set, [size, mode]), [
+    { name: 'size', value: 7, options: undefined },
+    { name: 'mode', value: null, options: ['a', 'b'] },
+  ]);
+  assert.throws(() => checkProp(size, 10), /whole number from 0 to 9/);
+  assert.throws(() => checkProp(size, ''), /a number/);
+  assert.throws(() => checkProp(mode, 'c'), /one of a, b/);
+  assert.throws(() => checkProp(mode, [4]), /text/);
+  assert.equal(checkProp({ name: 'label', type: 'string' }, 4), '4');
 });
