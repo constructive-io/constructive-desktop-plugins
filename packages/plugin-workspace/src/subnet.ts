@@ -199,6 +199,7 @@ export function paramsSchema(
           ...(def.options ? { enum: [...def.options] } : {}),
           ...(numeric && minimum !== undefined ? { minimum } : {}),
           ...(numeric && maximum !== undefined ? { maximum } : {}),
+          ...(def.schema?.readOnly ? { readOnly: true } : {}),
           'x-ui': {
             label: def.label ?? def.name,
             order,
@@ -231,10 +232,7 @@ export function paramsLayout(
     keys: (string | undefined)[];
   })[] = [];
   const ungrouped = definitions.filter((def) => !def.group);
-  for (const def of [
-    ...ungrouped,
-    ...definitions.filter((def) => def.group),
-  ]) {
+  for (const def of [...ungrouped, ...definitions.filter((def) => def.group)]) {
     let section = sections.find((s) => s.title === def.group);
     if (!section) {
       section = { rows: [], keys: [] };
