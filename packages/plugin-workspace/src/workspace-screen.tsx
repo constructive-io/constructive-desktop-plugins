@@ -27,6 +27,7 @@ import { keyOf, keysOf } from './keys.ts';
 import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
+import { registeredExtensions } from './registry.ts';
 import {
   createWorkspaceStore,
   type Result,
@@ -67,16 +68,23 @@ function Slot({ host }: { host: HTMLElement }) {
 
 export default function WorkspaceScreen({
   persistence,
-  extensions,
+  extensions: given,
   initialLayout = 'ide',
 }: {
   persistence?: WorkspacePersistence;
   host?: unknown;
-  // Panes, commands and layouts other plugins add.
+  // Panes, commands and layouts other plugins add, on top of the ones plugins
+  // registered themselves.
   extensions?: WorkspaceExtension[];
   // The layout the workspace opens with.
   initialLayout?: string;
 }) {
+  const [extensions] = useState(() => {
+    const byId = new Map<string, WorkspaceExtension>();
+    for (const extension of [...registeredExtensions(), ...(given ?? [])])
+      byId.set(extension.id, extension);
+    return [...byId.values()];
+  });
   const [store] = useState<WorkspaceStore>(() => {
     const created = createWorkspaceStore({
       persistence: persistence ?? browserPersistence(),
@@ -86,7 +94,7 @@ export default function WorkspaceScreen({
     return created;
   });
   const [definitions] = useState(() =>
-    Object.assign({}, PANES, ...(extensions ?? []).map((e) => e.panes))
+    Object.assign({}, PANES, ...extensions.map((e) => e.panes))
   );
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   useEffect(() => store.subscribe(refresh), [store]);

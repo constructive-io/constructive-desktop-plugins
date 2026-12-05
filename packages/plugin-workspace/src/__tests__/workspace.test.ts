@@ -414,3 +414,32 @@ test('a saved workspace is a graph the FBP packages read', () => {
     assert.equal(getNode(graph, pane.address)?.name, pane.name, pane.address);
   assert.equal(getNode(graph, '/servers')?.type, 'subnet');
 });
+
+test('a registered plugin pane opens by its own word and is reused', async () => {
+  const { paneExtension, registerWorkspaceExtension, registeredExtensions } =
+    await import('../registry.ts');
+  const pane = {
+    title: 'Reports',
+    icon: (): null => null,
+    Visual: (): null => null,
+  };
+  registerWorkspaceExtension(
+    paneExtension('reports', { ...pane, text: () => 'reports' })
+  );
+  const store = createWorkspaceStore({ extensions: registeredExtensions() });
+  for (const line of ['layout ide', 'reports', 'focus /explorer', 'reports'])
+    assert.equal(store.runLine(line).ok, true, line);
+  const open = allPanes(store.getSnapshot().graph).filter(
+    (entry) => entry.kind === 'reports.screen'
+  );
+  assert.equal(open.length, 1);
+  assert.equal(store.getSnapshot().view.focus, open[0].address);
+  assert.equal(store.runLine('reports --name again --side left').ok, true);
+  assert.equal(
+    allPanes(store.getSnapshot().graph).filter(
+      (entry) => entry.kind === 'reports.screen'
+    ).length,
+    2
+  );
+  assert.equal(store.runLine('undo').ok, true);
+});
