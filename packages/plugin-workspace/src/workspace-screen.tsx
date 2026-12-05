@@ -443,7 +443,7 @@ export default function WorkspaceScreen({
             <X className="size-3.5" />
           </button>
         </header>
-        <Slot host={hostOf(node.id)} />
+          <Slot host={hostOf(node.id)} onActivate={focusIt} />
       </section>
     );
   }
