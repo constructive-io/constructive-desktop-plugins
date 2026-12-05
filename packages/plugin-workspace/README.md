@@ -23,6 +23,10 @@ command. Plan: [constructive-planning#2630](https://github.com/constructive-io/c
   kept in the graph's `meta`, changed with `bind`, `unbind` and `keys.reset`,
   listed with `keys`. The backtick key runs `toggle-terminal`, which opens or
   closes a terminal along the bottom.
+- Ctrl+K (or the Commands button) opens a palette over the same registry the
+  terminal runs, plugin commands included, with the keys bound to each
+  command (`src/palette.ts`). A command that needs arguments is put on the
+  command line instead of run. `bind mod+k ...` takes the key back.
 - A group is an FBP `subnet`, so `@fbp/spec` paths and `validateGraph` from
   `@fbp/evaluator` read a saved workspace as they read any flow.
 - React renders the state and sends commands (`src/workspace-screen.tsx`). Each
