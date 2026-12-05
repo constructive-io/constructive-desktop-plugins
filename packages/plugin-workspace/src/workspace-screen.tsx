@@ -141,6 +141,12 @@ export default function WorkspaceScreen({
     const key = keyOf(event);
     // While typing, plain keys are text and undo belongs to the text field.
     if (typing && (!/^(mod|alt)\+/.test(key) || /\+z$/.test(key))) return;
+    // Enter and Space on a focused button or link press it.
+    if (
+      (key === 'enter' || event.key === ' ') &&
+      target.closest?.('button, a[href]')
+    )
+      return;
     const line = keysOf(store.getSnapshot().graph)[key];
     if (line) {
       event.preventDefault();
