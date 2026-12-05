@@ -482,7 +482,15 @@ export function insertPane(
       insertBeside(s, name, side, node)
     );
   }
-  return { graph, view: { ...state.view, focus: join(scopePath, node.name) } };
+  // The new pane is the one in use, so its group is the one on screen.
+  return {
+    graph,
+    view: {
+      ...state.view,
+      scope: scopePath,
+      focus: join(scopePath, node.name),
+    },
+  };
 }
 
 export function closeNode(

@@ -637,3 +637,20 @@ test('the pane in use is a prop of the context node, saved but not an undo step'
   assert.equal(store.getSnapshot().view.focus, '/b');
   assert.equal(context().props[1].value, '/b');
 });
+
+test('a pane added in another group shows that group, also after a load', () => {
+  const persistence = memoryPersistence();
+  const store = createWorkspaceStore({ persistence });
+  for (const line of [
+    'insert right terminal --name a',
+    'insert right terminal --name b',
+    'group /b --name g',
+    'insert right terminal --anchor /g/b',
+    'save grouped',
+    'load grouped',
+  ])
+    assert.equal(store.runLine(line).ok, true, line);
+  const { scope, focus } = store.getSnapshot().view;
+  assert.equal(scope, '/g');
+  assert.equal(focus.startsWith('/g/'), true);
+});
