@@ -8,4 +8,5 @@ export const workspacePlugin = defineDesktopPlugin({
   icon: LayoutDashboard,
   description: 'Experimental: a workspace of panes driven by commands.',
   Screen: lazy(() => import('./workspace-screen')),
+  Window: lazy(() => import('./workspace-window')),
 });

@@ -32,8 +32,37 @@ command. Plan: [constructive-planning#2630](https://github.com/constructive-io/c
 - React renders the state and sends commands (`src/workspace-screen.tsx`). Each
   pane keeps one DOM host, so it keeps its state when the layout moves it.
 
-The files, the chat and the preview page are stand-ins. No request leaves the
-page.
+The built-in demo files, chat and preview are stand-ins. The optional Desktop
+window described below composes Desktop's actual live surfaces instead.
+
+## Opt-in Desktop window
+
+When a Desktop host supplies `PluginHost.shell`, Workspace's optional `Window`
+screen composes its live sidebar, chat and tools as singleton panes. Open
+Workspace as a normal tab and choose **Use as Desktop**. Desktop still starts
+in its classic layout; this choice is not restored automatically on launch.
+
+The initial `desktop` layout hides Workspace chrome and uses the native panel
+renderer, divider styling and sidebar controls. The native components remain
+owned and mounted by Desktop: moving their DOM hosts doesn't recreate their
+composers, open files, dialogs or plugin state. Layout saves contain placement,
+not chat state or credentials.
+
+Choose **Customize layout** in the sidebar's Workspace menu for commands:
+
+```text
+move left /desktop.sidebar --target /desktop.chat
+save my-desktop
+undo
+redo
+load my-desktop
+layout desktop
+```
+
+`desktop.sidebar`, `desktop.chat` and `desktop.tools` focus or reopen a live
+surface without duplicating it. Registered plugins can share the same layout.
+Use **Return to Desktop**, or **Ctrl/Cmd+Alt+W**, to leave the window even if a
+custom layout has removed its sidebar.
 
 ## Run it
 
