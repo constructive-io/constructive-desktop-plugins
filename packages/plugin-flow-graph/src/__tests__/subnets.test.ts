@@ -844,12 +844,22 @@ test('a wire is named by the port FBP gives the value on', async () => {
     'surface',
     'connect pricing result.in',
     'define pricing',
+    // Wrapped again with nothing reading it: the wire inside is from `net`.
+    'disconnect result.in',
+    'subnet shop --nodes pricing',
+    'connect shop result.in',
   ]);
   const all = values(store);
   assert.equal(all.result, '$70.20');
   const { root, types } = flowOf(store.getSnapshot());
   assert.deepEqual(
     root.edges?.find((edge) => edge.dst.node === 'result')?.src,
+    { node: 'shop', port: 'out' }
+  );
+  assert.deepEqual(
+    root.nodes
+      .find((node) => node.name === 'shop')
+      ?.edges?.find((edge) => edge.dst.node === 'output_out')?.src,
     { node: 'pricing', port: 'net' }
   );
   assert.deepEqual(

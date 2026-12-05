@@ -451,9 +451,10 @@ const SUBNET_COMMANDS: CommandSpec[] = [
                 {
                   src: {
                     node: giver,
-                    port:
-                      graph.edges.find((e) => e.src.node === giver)?.src.port ??
-                      'out',
+                    port: outOf(
+                      graph.nodes.find((n) => n.name === giver)!,
+                      typesOf(state)
+                    ),
                   },
                   dst: { node: 'output_out', port: 'value' },
                 },
