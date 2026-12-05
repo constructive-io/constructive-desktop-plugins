@@ -40,23 +40,46 @@ export function ParamForm({
     [widgets]
   );
   const [refused, setRefused] = useState(0);
-  // Starting over would drop the keyboard's place in the form, so the field
-  // that was being edited is given it back.
+  // Starting over would drop the keyboard's place in the form, so the control
+  // that has it (a menu being gone through, the field tabbed into) is given
+  // it back.
   const root = useRef<HTMLDivElement>(null);
-  const editing = useRef<string | null>(null);
+  const place = useRef<{ name: string; at: number } | null>(null);
+  const CONTROLS = ':is(select, input)';
+  const keep = (target: EventTarget | null) => {
+    const field =
+      target instanceof HTMLElement && root.current?.contains(target)
+        ? target.closest<HTMLElement>('[data-param]')
+        : null;
+    const name = field?.dataset.param;
+    place.current =
+      field && name
+        ? {
+            name,
+            at: [...field.querySelectorAll(CONTROLS)].indexOf(
+              target as HTMLElement
+            ),
+          }
+        : null;
+  };
   const key = `${JSON.stringify(values)}:${refused}`;
   useEffect(() => {
-    const name = editing.current;
-    editing.current = null;
-    if (!name) return;
+    const held = place.current;
+    if (!held) return;
     root.current
-      ?.querySelector<HTMLElement>(
-        `[data-param="${CSS.escape(name)}"] :is(select, input)`
+      ?.querySelectorAll<HTMLElement>(
+        `[data-param="${CSS.escape(held.name)}"] ${CONTROLS}`
       )
-      ?.focus();
+      [held.at]?.focus();
   }, [key]);
   return (
-    <div ref={root}>
+    <div
+      ref={root}
+      onFocusCapture={(event) => keep(event.target)}
+      // Where the keyboard goes next is known before the field left gives
+      // its value.
+      onBlurCapture={(event) => keep(event.relatedTarget)}
+    >
       <DocumentRenderer
         // The form holds its own values, so it starts over whenever the ones it
         // was given change (an undo, a command typed elsewhere) or are refused.
@@ -65,15 +88,6 @@ export function ParamForm({
         registry={registry}
         initialValues={values}
         onChange={(next) => {
-          const active = globalThis.document?.activeElement;
-          // A menu keeps the keyboard while its options are gone through; a
-          // field that was left (Enter, Tab, a click elsewhere) does not.
-          editing.current =
-            active instanceof HTMLSelectElement &&
-            root.current?.contains(active)
-              ? (active.closest<HTMLElement>('[data-param]')?.dataset.param ??
-                null)
-              : null;
           for (const def of definitions) {
             const value = next[def.name] as Json;
             if (JSON.stringify(value) === JSON.stringify(values[def.name]))
