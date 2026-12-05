@@ -138,11 +138,11 @@ function SliderField({ props }: BlockProps) {
           onKeyUp={give}
           onBlur={give}
         />
-        <span className="w-16 shrink-0">
+        <span className="w-20 shrink-0">
           <Input
             key={shown}
             size="sm"
-            className="w-full font-mono"
+            className="w-full font-mono [&_input]:px-1.5"
             type="number"
             aria-label={`${field.label ?? field.name} value`}
             min={min}
