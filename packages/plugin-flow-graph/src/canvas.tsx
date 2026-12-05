@@ -231,10 +231,18 @@ export function Canvas({ store, pane }: PaneProps) {
                   <button
                     type="button"
                     className="min-w-0 flex-1 truncate text-left font-medium"
+                    title={node.name}
                     onKeyDown={(event) => {
                       // Enter goes into a subnet. A node of a type, like any
                       // other node, has nothing inside: Enter selects it.
-                      if (event.key !== 'Enter' || node.type !== 'subnet')
+                      if (
+                        event.key !== 'Enter' ||
+                        node.type !== 'subnet' ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.altKey ||
+                        event.shiftKey
+                      )
                         return;
                       event.preventDefault();
                       run(`dive ${node.name}`);

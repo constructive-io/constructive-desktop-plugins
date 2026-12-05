@@ -35,6 +35,7 @@ import {
   BOUNDARY,
   definitionOf,
   evaluate,
+  isNodeType,
   ID,
   NODE_TYPES,
   pathOf,
@@ -692,7 +693,7 @@ const SUBNET_COMMANDS: CommandSpec[] = [
       const name = (args.as as string) ?? target.name;
       if (!/^[\w-]+$/.test(name))
         fail('A type name is letters, digits, - or _.');
-      if (NODE_TYPES[name] || name === SUBNET)
+      if (isNodeType(name) || name === SUBNET)
         fail(`There is already a node type "${name}".`);
       if (doc.types.some((type) => type.name === name))
         fail(
@@ -815,7 +816,7 @@ export const graphCommands: CommandSpec[] = [
       const made = types.find(
         (type) => type.name === args.type || typeName(type.name) === args.type
       );
-      if (!made && args.type !== SUBNET && !NODE_TYPES[args.type])
+      if (!made && args.type !== SUBNET && !isNodeType(args.type))
         fail(`There is no node type "${args.type}".`);
       const kind = made ? typeName(made.name) : (args.type as string);
       const stem = made ? made.name : kind;

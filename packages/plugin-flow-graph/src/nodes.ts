@@ -146,9 +146,16 @@ export const BOUNDARY = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP];
 // /definitions named as the type is: its nodes and wires are what every node
 // of that type runs. Such a node (an instance) holds only its own values, and
 // its type is the FBP one for a definition, category:name (asset:pricing).
+//
+// TEMPORARY: the lookup here (`definitionOf`) and the convert step (`define`
+// and `inline` in commands.ts) are Workspace's own until `findDefinition`,
+// `defineSubnet` and `instanceToSubnet` are published in @fbp/spec 1.5.0
+// (constructive-io/fbp#16); they follow the same model and give way to those.
 export const TYPES = 'definitions';
 export const ASSET = 'asset';
 export const typeName = (name: string) => `${ASSET}:${name}`;
+// A node type there is, by its own name only: not `constructor`.
+export const isNodeType = (type: string) => Object.hasOwn(NODE_TYPES, type);
 export const definitionOf = (node: Node, types: Node[]) =>
   types.find((type) => typeName(type.name) === node.type);
 
@@ -161,13 +168,13 @@ export function typeOf(
 ): Pick<NodeType, 'summary' | 'inputs' | 'props'> {
   const body = node.type === SUBNET ? node : definitionOf(node, types);
   if (!body)
-    return (
-      NODE_TYPES[node.type] ?? {
-        summary: `A ${node.type} node, a type that is not there.`,
-        inputs: [],
-        props: [],
-      }
-    );
+    return isNodeType(node.type)
+      ? NODE_TYPES[node.type]
+      : {
+          summary: `A ${node.type} node, a type that is not there.`,
+          inputs: [],
+          props: [],
+        };
   return {
     summary:
       body === node
@@ -243,7 +250,7 @@ export function evaluate(
       if (!node) throw new Error(`The flow has no node "${key}".`);
       const type = typeOf(node, types);
       const definition = definitionOf(node, types);
-      if (!definition && node.type !== SUBNET && !NODE_TYPES[node.type])
+      if (!definition && node.type !== SUBNET && !isNodeType(node.type))
         throw new Error(
           `${key} is a ${node.type} node, a type that is not there.`
         );

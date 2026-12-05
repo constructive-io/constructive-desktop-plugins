@@ -671,6 +671,8 @@ test('a type reads nothing outside itself, and has one name', () => {
     /already a node type/
   );
   assert.match(refused(made, 'add-node nothing') ?? '', /no node type/);
+  // A name every object has is not a node type.
+  assert.match(refused(made, 'add-node constructor') ?? '', /no node type/);
 });
 
 test('a type is saved, loaded, undone and hashed with the workspace', () => {
