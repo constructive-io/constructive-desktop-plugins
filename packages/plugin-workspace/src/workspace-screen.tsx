@@ -160,6 +160,10 @@ export default function WorkspaceScreen({
     return result;
   }
 
+  const focusPane = (target: string) =>
+    store.getSnapshot().view.focus !== target &&
+    send({ name: 'pane.focus', args: { target } });
+
   function runLine(text: string, source = 'bar') {
     const result = store.runLine(text, { source });
     const last = store.log().at(-1);
@@ -627,10 +631,9 @@ export default function WorkspaceScreen({
             // host sits in, so the body reports its own focus.
             <div
               className="flex min-h-0 min-w-0 flex-1 flex-col"
-              onMouseDownCapture={() =>
-                store.getSnapshot().view.focus !== pane.address &&
-                send({ name: 'pane.focus', args: { target: pane.address } })
-              }
+              // A press or a key that lands in a pane makes it the one in use.
+              onMouseDownCapture={() => focusPane(pane.address)}
+              onFocusCapture={() => focusPane(pane.address)}
             >
               <PaneBoundary
                 // Switching between a pane's visual and its text form clears a
@@ -645,7 +648,11 @@ export default function WorkspaceScreen({
                 title={definitions[pane.kind]?.title ?? pane.name}
               >
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-                  <PaneBody store={store} pane={pane} definitions={definitions} />
+                  <PaneBody
+                    store={store}
+                    pane={pane}
+                    definitions={definitions}
+                  />
                 </div>
               </PaneBoundary>
             </div>,

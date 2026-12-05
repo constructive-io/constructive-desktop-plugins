@@ -170,25 +170,30 @@ test('the flow saves and loads with the workspace as a valid FBP graph', () => {
   assert.equal(flowOf(store.getSnapshot()).values.result, '$58.50');
 });
 
-test('the flow is a folder of the workspace, and what is shown is not saved', () => {
+test('the flow is a folder of the workspace, and what is shown is in its context', () => {
   const persistence = memoryPersistence();
   const store = createWorkspaceStore({ extensions: [extension], persistence });
   for (const line of [...ORDER, 'run', 'save priced'])
     assert.equal(store.runLine(line).ok, true, line);
-  const { graph, view } = store.getSnapshot();
+  const { graph } = store.getSnapshot();
   assert.equal(nodeAt(graph, '/graph/price').props[0].value, 19.5);
   assert.equal(graph.meta, undefined);
-  assert.deepEqual(view.docs.graph, {
-    selected: 'subtotal',
-    values: { price: 19.5, quantity: 3, subtotal: 58.5 },
-  });
-  // The saved text is the graph alone: nodes, props and wires.
+  // What is selected and the last results are props of /workspace/graph.
+  assert.deepEqual(nodeAt(graph, '/workspace/graph').props, [
+    { name: 'selected', type: 'json', value: 'subtotal' },
+    {
+      name: 'values',
+      type: 'json',
+      value: { price: 19.5, quantity: 3, subtotal: 58.5 },
+    },
+  ]);
+  // The saved text is the graph alone, and it brings all of it back.
   const saved = JSON.parse(persistence.load('priced'));
   assert.deepEqual(Object.keys(saved), ['name', 'nodes', 'edges']);
-  assert.equal(JSON.stringify(saved).includes('58.5'), false);
+  store.runLine('clear-graph');
   store.runLine('load priced');
-  assert.equal(store.selection(), null);
-  assert.equal(flowOf(store.getSnapshot()).values, null);
+  assert.equal(store.selection().title, 'subtotal');
+  assert.equal(flowOf(store.getSnapshot()).values.subtotal, 58.5);
 });
 
 test('selecting and running are not undo steps, and pane commands leave the flow alone', () => {

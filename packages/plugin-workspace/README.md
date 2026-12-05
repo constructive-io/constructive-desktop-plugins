@@ -82,13 +82,21 @@ its definition and returns the node with it set. A node stores only the values
 that differ from their defaults, so a saved workspace holds what was set and
 nothing else. `plugin-flow-graph` is the worked example.
 
-### Data and view
+### Data and context
+
+The graph is the whole workspace: `save` writes it and nothing else.
 
 An extension keeps its data as a folder of nodes under its own id
 (`folderOf`, `setFolder`), so every node has a path such as `/graph/price` and
-its values are props. What it shows of that data (a selection, the last
-results) goes in the view (`viewOf`, `setView`). `save` writes the graph
-alone; the view is not saved and a change to it is not an undo step.
+its values are props.
+
+What the workspace shows is in the graph too, in a context node that is not
+on screen. `/workspace` holds the pane in use (`focus`) and the group it is in
+(`scope`); `/workspace/<id>` holds what an extension shows of its data, such as
+a selection or the last results (`viewOf`, `setView`). A press or a key in a
+pane makes it the pane in use, and a command with no target, from the bar or
+the palette, acts on it. A saved workspace opens where it was left. A change
+to the context alone is not an undo step.
 
 ### References
 
