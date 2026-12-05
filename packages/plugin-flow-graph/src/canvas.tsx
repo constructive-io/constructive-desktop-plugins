@@ -1,5 +1,5 @@
 import type { PaneProps } from '@constructive-desktop/plugin-workspace/kit';
-import { Boxes, ChevronRight, LogIn, Play, Trash2 } from 'lucide-react';
+import { Boxes, ChevronRight, LogIn, Play, Shapes, Trash2 } from 'lucide-react';
 import { type PointerEvent, useRef, useState } from 'react';
 import { Button } from '@constructive-io/ui/button';
 import {
@@ -10,7 +10,7 @@ import {
 import { Workflow } from 'lucide-react';
 
 import { flowOf } from './commands.ts';
-import { BOUNDARY, NODE_TYPES, refsIn, typeOf } from './nodes.ts';
+import { BOUNDARY, definitionOf, NODE_TYPES, refsIn, typeOf } from './nodes.ts';
 
 const WIDTH = 140;
 const HEAD = 32;
@@ -23,12 +23,14 @@ const inputY = (index: number) => HEAD + ROW * index + ROW / 2;
 // The canvas draws the flow and changes nothing itself: a click, a drag and a
 // wire each run one command, the same ones a terminal line runs.
 export function Canvas({ store, pane }: PaneProps) {
-  const { graph, selected, values, scope } = flowOf(store.getSnapshot());
+  const { graph, selected, values, scope, types } = flowOf(store.getSnapshot());
   const path = scope.split('/').filter(Boolean);
   // The boundary of a subnet is added inside one.
-  const kinds = [...Object.keys(NODE_TYPES), 'subnet'].filter(
-    (type) => Boolean(scope) || !BOUNDARY.includes(type)
-  );
+  const kinds = [
+    ...Object.keys(NODE_TYPES),
+    'subnet',
+    ...types.map((type) => type.name),
+  ].filter((type) => Boolean(scope) || !BOUNDARY.includes(type));
   const picked = graph.nodes.find((n) => n.name === selected);
   const run = (line: string) =>
     store.runLine(line, { focus: pane.address, source: 'canvas' });
@@ -75,7 +77,12 @@ export function Canvas({ store, pane }: PaneProps) {
           <button
             key={type}
             type="button"
-            title={NODE_TYPES[type]?.summary ?? 'An empty subnet.'}
+            title={
+              NODE_TYPES[type]?.summary ??
+              (type === 'subnet'
+                ? 'An empty subnet.'
+                : `A ${type}: a subnet made into a type.`)
+            }
             className={BUTTON}
             onClick={() => run(`add-node ${type}`)}
           >
@@ -91,6 +98,15 @@ export function Canvas({ store, pane }: PaneProps) {
           onClick={() => run('subnet')}
         >
           <Boxes className="size-3" /> Subnet
+        </button>
+        <button
+          type="button"
+          className={`${BUTTON} gap-1.5`}
+          disabled={picked?.type !== 'subnet'}
+          title="Make the selected subnet a type: it is kept once, and nodes of that type run it"
+          onClick={() => run('define')}
+        >
+          <Shapes className="size-3" /> Make type
         </button>
         <button
           type="button"
@@ -169,7 +185,7 @@ export function Canvas({ store, pane }: PaneProps) {
             // A parameter fed by another node has no input: its dashed line
             // ends at the head of the node.
             const input = target
-              ? typeOf(target).inputs.indexOf(edge.dst.port)
+              ? typeOf(target, types).inputs.indexOf(edge.dst.port)
               : -1;
             const y2 = to.y + (input < 0 ? HEAD / 2 : inputY(input));
             const bend = Math.max(30, (to.x - x1) / 2);
@@ -187,7 +203,7 @@ export function Canvas({ store, pane }: PaneProps) {
         </svg>
         {graph.nodes.map((node) => {
           const { x, y } = place(node.name);
-          const type = typeOf(node);
+          const type = typeOf(node, types);
           const key = scope ? `${scope}/${node.name}` : node.name;
           return (
             <div
@@ -215,6 +231,22 @@ export function Canvas({ store, pane }: PaneProps) {
                   <button
                     type="button"
                     className="min-w-0 flex-1 truncate text-left font-medium"
+                    title={node.name}
+                    onKeyDown={(event) => {
+                      // Enter goes into a subnet. A node of a type, like any
+                      // other node, has nothing inside: Enter selects it.
+                      if (
+                        event.key !== 'Enter' ||
+                        node.type !== 'subnet' ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.altKey ||
+                        event.shiftKey
+                      )
+                        return;
+                      event.preventDefault();
+                      run(`dive ${node.name}`);
+                    }}
                     onClick={(event) => {
                       // A keyboard press has no pointer and always selects.
                       const ended = moved.current && event.detail > 0;
@@ -236,7 +268,8 @@ export function Canvas({ store, pane }: PaneProps) {
                     </button>
                   ) : (
                     <span className="truncate text-muted-foreground">
-                      {node.type.replace(/^graph/, '').toLowerCase()}
+                      {definitionOf(node, types)?.name ??
+                        node.type.replace(/^graph/, '').toLowerCase()}
                     </span>
                   )}
                   <button

@@ -33,13 +33,17 @@ import type { Graph, Node } from '@fbp/types';
 
 import {
   BOUNDARY,
+  definitionOf,
   evaluate,
+  isNodeType,
   ID,
   NODE_TYPES,
   pathOf,
   refsIn,
   sourceOf,
+  typeName,
   typeOf,
+  TYPES,
 } from './nodes.ts';
 
 export { ID };
@@ -62,9 +66,13 @@ export type FlowDoc = {
   selected: string | null;
   // The value of each node after the last run, until the flow changes.
   values: Record<string, Json> | null;
+  // The subnets made into types, which the instances in the flow run.
+  types: Node[];
 };
 
 type FlowView = Pick<FlowDoc, 'selected' | 'values' | 'scope'>;
+
+const typesOf = (state: WorkspaceState) => folderOf(state, TYPES).nodes;
 
 const names = (scope: string) => scope.split('/').filter(Boolean);
 
@@ -89,6 +97,7 @@ export const flowOf = (state: WorkspaceState): FlowDoc => {
     selected: null,
     values: null,
     ...view,
+    types: typesOf(state),
     root,
     scope: inside ? view.scope : '',
     graph: inside
@@ -123,7 +132,7 @@ const fail = (message: string): never => {
 };
 
 // Keeps a level of the flow (the one `doc.scope` names) and how it is shown.
-const save = (state: WorkspaceState, doc: Omit<FlowDoc, 'root'>) => {
+const save = (state: WorkspaceState, doc: Omit<FlowDoc, 'root' | 'types'>) => {
   const now = flowOf(state);
   const level = subnetAt(now.root, doc.scope) ?? now.root;
   const changed =
@@ -207,7 +216,7 @@ function inputOf(state: WorkspaceState, text: string) {
   const [name, port, ...rest] = text.split('.');
   if (port === '' || rest.length) fail(`"${text}" is not node.input.`);
   const target = nodeOf(state, name);
-  const { inputs } = typeOf(target);
+  const { inputs } = typeOf(target, typesOf(state));
   const { graph } = flowOf(state);
   const free = inputs.find((input) => !sourceOf(graph, name, input));
   if (port ? !inputs.includes(port) : !inputs.length)
@@ -228,7 +237,7 @@ function paramOf(state: WorkspaceState, text: unknown) {
   if (!key || rest.length) fail(`"${text}" is not node.parameter.`);
   const target = nodeOf(state, name);
   const def =
-    typeOf(target).props.find((p) => p.name === key) ??
+    typeOf(target, typesOf(state)).props.find((p) => p.name === key) ??
     fail(`A ${target.type} node has no parameter "${key}".`);
   return { target, def };
 }
@@ -237,7 +246,7 @@ const params = (_: string, state: WorkspaceState) =>
   flowOf(state)
     .graph.nodes.filter((n) => !BOUNDARY.includes(n.type))
     .flatMap((n) =>
-      typeOf(n).props.map((prop) => ({
+      typeOf(n, typesOf(state)).props.map((prop) => ({
         value: `${n.name}.${prop.name}`,
         detail: prop.type,
       }))
@@ -443,6 +452,12 @@ const SUBNET_COMMANDS: CommandSpec[] = [
     run: (state, args) => {
       const doc = flowOf(state);
       const target = nodeOf(state, args.node);
+      // An instance has nothing of its own inside: what it runs is its type.
+      const definition = definitionOf(target, doc.types);
+      if (definition)
+        fail(
+          `${target.name} is a ${definition.name}, a type: there is nothing inside it to open. "inline ${target.name}" makes it a subnet again.`
+        );
       if (target.type !== SUBNET) fail(`${target.name} is not a subnet.`);
       return save(state, {
         ...doc,
@@ -629,7 +644,9 @@ const SUBNET_COMMANDS: CommandSpec[] = [
             (p) => refOf(p.value) === `./${boundary.name}`
           );
           return read.reduce((kept, { name }) => {
-            const own = typeOf(node).props.find((p) => p.name === name);
+            const own = typeOf(node, doc.types).props.find(
+              (p) => p.name === name
+            );
             const left = kept.props?.find((p) => p.name === name)?.value;
             return own && left !== undefined
               ? {
@@ -652,6 +669,116 @@ const SUBNET_COMMANDS: CommandSpec[] = [
       return change(next, flowOf(next).graph);
     },
   },
+  {
+    name: 'graph.define',
+    aliases: ['define'],
+    summary:
+      'Make a subnet a type: it is kept once, and nodes of that type run it. Default: the selected one.',
+    positional: ['node'],
+    mutates: true,
+    args: {
+      properties: {
+        node,
+        as: { type: 'string', description: 'Default: the name of the subnet.' },
+      },
+    },
+    complete: (_, state) =>
+      flowOf(state)
+        .graph.nodes.filter((n) => n.type === SUBNET)
+        .map((n) => ({ value: n.name, detail: n.type })),
+    run: (state, args) => {
+      const doc = flowOf(state);
+      const target = nodeOf(state, args.node);
+      if (target.type !== SUBNET) fail(`${target.name} is not a subnet.`);
+      const name = (args.as as string) ?? target.name;
+      if (!/^[\w-]+$/.test(name))
+        fail('A type name is letters, digits, - or _.');
+      if (isNodeType(name) || name === SUBNET)
+        fail(`There is already a node type "${name}".`);
+      if (doc.types.some((type) => type.name === name))
+        fail(
+          `There is already a type "${name}": "add-node ${name}" adds one, or give this one another name with --as.`
+        );
+      // A type stands alone: what is inside it reads only what is inside it.
+      const outside = (nodes: Node[]): string[] =>
+        nodes.flatMap((n) => [
+          ...(n.props ?? []).flatMap((p) => {
+            const ref = refOf(p.value);
+            return ref && !ref.startsWith('./')
+              ? [
+                  `${n.name}.${p.name} takes its value from ${ref}, outside ${target.name}: promote it first.`,
+                ]
+              : [];
+          }),
+          ...outside(n.nodes ?? []),
+        ]);
+      const [stray] = outside(target.nodes ?? []);
+      if (stray) fail(stray);
+      const instance: Node = { name: target.name, type: typeName(name) };
+      if (target.props?.length) instance.props = target.props;
+      if (target.meta) instance.meta = target.meta;
+      const kept = setAt(
+        state,
+        `/${TYPES}`,
+        folder(TYPES, {
+          nodes: [
+            ...doc.types,
+            {
+              name,
+              type: SUBNET,
+              nodes: target.nodes ?? [],
+              edges: target.edges ?? [],
+            },
+          ],
+          edges: [],
+        })
+      );
+      return change(
+        kept,
+        {
+          ...doc.graph,
+          nodes: doc.graph.nodes.map((n) => (n === target ? instance : n)),
+        },
+        target.name
+      );
+    },
+  },
+  {
+    name: 'graph.inline',
+    aliases: ['inline'],
+    summary:
+      'Make a node of a type a subnet again, with its own copy of what the type holds. Default: the selected one.',
+    positional: ['node'],
+    mutates: true,
+    args: { properties: { node } },
+    complete: (_, state) =>
+      flowOf(state)
+        .graph.nodes.filter((n) => definitionOf(n, typesOf(state)))
+        .map((n) => ({ value: n.name, detail: n.type })),
+    run: (state, args) => {
+      const doc = flowOf(state);
+      const target = nodeOf(state, args.node);
+      const definition =
+        definitionOf(target, doc.types) ??
+        fail(`${target.name} is not a node of a type made from a subnet.`);
+      const subnet: Node = {
+        name: target.name,
+        type: SUBNET,
+        nodes: definition.nodes ?? [],
+        edges: definition.edges ?? [],
+      };
+      if (target.props?.length) subnet.props = target.props;
+      if (target.meta) subnet.meta = target.meta;
+      return change(
+        state,
+        {
+          ...doc.graph,
+          nodes: doc.graph.nodes.map((n) => (n === target ? subnet : n)),
+        },
+        target.name
+      );
+    },
+  },
 ];
 
 export const graphCommands: CommandSpec[] = [
@@ -665,7 +792,10 @@ export const graphCommands: CommandSpec[] = [
     args: {
       required: ['type'],
       properties: {
-        type: { type: 'string', enum: [...Object.keys(NODE_TYPES), SUBNET] },
+        type: {
+          type: 'string',
+          description: `${[...Object.keys(NODE_TYPES), SUBNET].join(', ')}, or a subnet made into a type.`,
+        },
         name: {
           type: 'string',
           description: 'Default: the type and a number.',
@@ -674,8 +804,22 @@ export const graphCommands: CommandSpec[] = [
         y: { type: 'number' },
       },
     },
+    complete: (_, state) =>
+      [
+        ...Object.keys(NODE_TYPES),
+        SUBNET,
+        ...typesOf(state).map((type) => type.name),
+      ].map((value) => ({ value })),
     run: (state, args) => {
-      const { graph, scope } = flowOf(state);
+      const { graph, scope, types } = flowOf(state);
+      // A type is asked for by its name: pricing, or asset:pricing.
+      const made = types.find(
+        (type) => type.name === args.type || typeName(type.name) === args.type
+      );
+      if (!made && args.type !== SUBNET && !isNodeType(args.type))
+        fail(`There is no node type "${args.type}".`);
+      const kind = made ? typeName(made.name) : (args.type as string);
+      const stem = made ? made.name : kind;
       if (!scope && BOUNDARY.includes(args.type))
         fail(
           `A ${args.type} node goes inside a subnet: "dive" into one first.`
@@ -683,7 +827,7 @@ export const graphCommands: CommandSpec[] = [
       const taken = new Set(graph.nodes.map((n) => n.name));
       let name = args.name as string;
       for (let n = 1; !name; n++)
-        if (!taken.has(`${args.type}${n}`)) name = `${args.type}${n}`;
+        if (!taken.has(`${stem}${n}`)) name = `${stem}${n}`;
       if (taken.has(name)) fail(`The flow already has a node "${name}".`);
       if (!/^[\w-]+$/.test(name))
         fail('A node name is letters, digits, - or _.');
@@ -695,7 +839,7 @@ export const graphCommands: CommandSpec[] = [
       // A new node stores no properties: each one is its default until set.
       const added: Node = {
         name,
-        type: args.type,
+        type: kind,
         meta: {
           x: args.x ?? 24,
           y: args.y ?? below + 110,
@@ -827,7 +971,9 @@ export const graphCommands: CommandSpec[] = [
     },
     run: (state, args) => {
       const target = nodeOf(state, args.node);
-      const def = typeOf(target).props.find((prop) => prop.name === args.key);
+      const def = typeOf(target, typesOf(state)).props.find(
+        (prop) => prop.name === args.key
+      );
       if (!def) fail(`A ${target.type} node has no parameter "${args.key}".`);
       const set = withProp(target, def, args.value);
       const { graph, root, scope } = flowOf(state);
@@ -875,7 +1021,7 @@ export const graphCommands: CommandSpec[] = [
     complete: (arg, state) =>
       arg === 'to'
         ? flowOf(state).graph.nodes.flatMap((n) =>
-            typeOf(n).props.map((prop) => ({
+            typeOf(n, typesOf(state)).props.map((prop) => ({
               value: `${n.name}.${prop.name}`,
               detail: prop.type,
             }))
@@ -888,7 +1034,9 @@ export const graphCommands: CommandSpec[] = [
       const [name, key, ...rest] = String(args.to).split('.');
       if (!key || rest.length) fail(`"${args.to}" is not node.parameter.`);
       const target = nodeOf(state, name);
-      const def = typeOf(target).props.find((p) => p.name === key);
+      const def = typeOf(target, typesOf(state)).props.find(
+        (p) => p.name === key
+      );
       if (!def) fail(`A ${target.type} node has no parameter "${key}".`);
       const { graph, scope } = flowOf(state);
       // A path names a value kept elsewhere in the workspace.
@@ -956,7 +1104,11 @@ export const graphCommands: CommandSpec[] = [
       let values: Record<string, Json>;
       // The flow runs whole, whichever level is being looked at.
       try {
-        values = evaluate(doc.root, (ref) => valueAt(state.graph, ref));
+        values = evaluate(
+          doc.root,
+          (ref) => valueAt(state.graph, ref),
+          doc.types
+        );
       } catch (stopped) {
         return fail((stopped as Error).message);
       }
@@ -990,7 +1142,7 @@ export function graphSelection(state: WorkspaceState): Selected | null {
   const doc = flowOf(state);
   const selected = doc.graph.nodes.find((n) => n.name === doc.selected);
   if (!selected) return null;
-  const type = typeOf(selected);
+  const type = typeOf(selected, doc.types);
   const key = doc.scope ? `${doc.scope}/${selected.name}` : selected.name;
   return {
     title: selected.name,

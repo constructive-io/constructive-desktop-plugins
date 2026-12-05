@@ -204,3 +204,27 @@ promotion back.
 The subnet and parameter helpers (`derivePorts`, `derivePropDefinitions`,
 `promoteParam`, `unpromoteParam`, `paramsSchema`, `paramsLayout`) come from
 `@fbp/spec` 1.4.0 and are re-exported by the kit.
+
+### A subnet made into a type
+
+`define pricing` makes the subnet a type. What was inside it is kept once, at
+`/definitions/pricing`, and the node in the flow becomes an instance: a node
+of type `asset:pricing` (the FBP `category:name` of a definition) that holds
+only the values set on it.
+
+```
+define pricing                      # the subnet becomes the type "pricing"
+add-node pricing --name local       # another node of that type
+param rate 0.05 --node local        # with its own values
+inline local                        # a subnet again, with its own copy
+```
+
+Every instance runs the one definition with its own inputs and parameters,
+and shows the same parameter window the subnet did. An instance cannot be
+entered (`dive`, or Enter on the canvas): like any other node it has nothing
+inside. A type reads nothing outside itself, so a parameter that refers to a
+value elsewhere is promoted before the subnet is made a type.
+
+As an FBP graph, `/definitions` is the flow's `definitions`: each node there
+is the `graph` of a `NodeDefinition`, with its ports and parameters read from
+its boundary nodes.
