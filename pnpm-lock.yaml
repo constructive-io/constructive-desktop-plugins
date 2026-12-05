@@ -273,8 +273,8 @@ importers:
         specifier: ^0.16.1
         version: 0.16.1(ec4f411a190cec1fb495e33f710e6354)
       '@fbp/spec':
-        specifier: ^1.4.0
-        version: 1.4.0
+        specifier: ^1.5.0
+        version: 1.5.0
       '@fbp/types':
         specifier: ^1.4.0
         version: 1.4.0
@@ -905,8 +905,8 @@ packages:
   '@fbp/examples@0.4.0':
     resolution: {integrity: sha512-NEaAWSouw2WSvXiYACcP0yFj/tpFcfKk5d8UVrWtY923KEOdNyEmylcvqwyW4TZawBSF7zAWYTiAxTIXwsrmCw==}
 
-  '@fbp/spec@1.4.0':
-    resolution: {integrity: sha512-OtL/S5H9100hrZq8ZaNkMwMYwT4AkQVCah34z5EziCXG51beJS84IekFpokb+P6BSQUN9xzcCHGGkTJfFhUPsA==}
+  '@fbp/spec@1.5.0':
+    resolution: {integrity: sha512-AtHmSQZBsVrmKB9buW7yJSoza0gdd6j98DEsB0+d0J1T9aiUZVNr5WJUr+1T+lvz6lM+Vrb8pWjZFFxVnpMqpw==}
 
   '@fbp/types@1.4.0':
     resolution: {integrity: sha512-GcI+ku2gpHePaTt1yjj5aNhxE/Bp823UEh3onabZXol5GSzzAVrglKgUvfbHJNwKER6DyNkHdRXWUtHF8nPGwg==}
@@ -5979,7 +5979,7 @@ snapshots:
     dependencies:
       '@fbp/types': 1.4.0
 
-  '@fbp/spec@1.4.0':
+  '@fbp/spec@1.5.0':
     dependencies:
       schema-typescript: 0.14.6
 
@@ -7454,7 +7454,7 @@ snapshots:
 
   brace-expansion@5.0.8:
     dependencies:
-      balanced-match: 4.0.3
+      balanced-match: 4.0.4
 
   brace-expansion@5.1.2:
     dependencies:

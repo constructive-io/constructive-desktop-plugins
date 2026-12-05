@@ -44,8 +44,12 @@ export {
   withRef,
 } from './props.ts';
 export {
+  defineSubnet,
+  definitionType,
   derivePorts,
   derivePropDefinitions,
+  findDefinition,
+  instanceToSubnet,
   GRAPH_INPUT,
   GRAPH_OUTPUT,
   GRAPH_PROP,

@@ -658,7 +658,7 @@ test('a type reads nothing outside itself, and has one name', () => {
   ]);
   assert.match(
     refused(store, 'define pricing') ?? '',
-    /label.prefix takes its value from \/workspace.focus/
+    /refers to "\/workspace", outside the subnet/
   );
   const made = flow(DEFINED);
   made.runLine('subnet pricing2 --nodes price');

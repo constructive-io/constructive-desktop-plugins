@@ -16,6 +16,8 @@ import {
   resolveRef,
   type Scope,
   SUBNET,
+  definitionType,
+  findDefinition,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
@@ -146,18 +148,37 @@ export const BOUNDARY = [GRAPH_INPUT, GRAPH_OUTPUT, GRAPH_PROP];
 // /definitions named as the type is: its nodes and wires are what every node
 // of that type runs. Such a node (an instance) holds only its own values, and
 // its type is the FBP one for a definition, category:name (asset:pricing).
-//
-// TEMPORARY: the lookup here (`definitionOf`) and the convert step (`define`
-// and `inline` in commands.ts) are Workspace's own until `findDefinition`,
-// `defineSubnet` and `instanceToSubnet` are published in @fbp/spec 1.5.0
-// (constructive-io/fbp#16); they follow the same model and give way to those.
+// `defineSubnet`, `instanceToSubnet` and `findDefinition` of @fbp/spec do the
+// converting and the looking up: to them the folder is the `definitions` of
+// the graph, each node of it the graph of one definition.
 export const TYPES = 'definitions';
 export const ASSET = 'asset';
-export const typeName = (name: string) => `${ASSET}:${name}`;
+export const typeName = (name: string) =>
+  definitionType({ category: ASSET, name });
+export const definitionsOf = (types: Node[]): NodeDefinition[] =>
+  types.map((type) => ({
+    context: '',
+    category: ASSET,
+    name: type.name,
+    graph: {
+      name: type.name,
+      nodes: type.nodes ?? [],
+      edges: type.edges ?? [],
+    },
+  }));
+// The node of /definitions a definition is kept as.
+export const typeOfDefinition = (definition: NodeDefinition): Node => ({
+  name: definition.name,
+  type: SUBNET,
+  nodes: definition.graph?.nodes ?? [],
+  edges: definition.graph?.edges ?? [],
+});
 // A node type there is, by its own name only: not `constructor`.
 export const isNodeType = (type: string) => Object.hasOwn(NODE_TYPES, type);
-export const definitionOf = (node: Node, types: Node[]) =>
-  types.find((type) => typeName(type.name) === node.type);
+export const definitionOf = (node: Node, types: Node[]) => {
+  const found = findDefinition({ definitions: definitionsOf(types) }, node);
+  return found && types.find((type) => type.name === found.name);
+};
 
 // What a node takes and lets be set. A subnet has no type of its own: both
 // are read from the boundary nodes inside it, and for an instance from the

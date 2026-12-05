@@ -28,12 +28,17 @@ import {
   withRef,
   WorkspaceError,
   type WorkspaceState,
+  defineSubnet,
+  instanceToSubnet,
 } from '@constructive-desktop/plugin-workspace/kit';
 import type { Graph, Node } from '@fbp/types';
 
 import {
+  ASSET,
   BOUNDARY,
   definitionOf,
+  definitionsOf,
+  typeOfDefinition,
   evaluate,
   isNodeType,
   ID,
@@ -73,6 +78,32 @@ export type FlowDoc = {
 type FlowView = Pick<FlowDoc, 'selected' | 'values' | 'scope'>;
 
 const typesOf = (state: WorkspaceState) => folderOf(state, TYPES).nodes;
+
+// What @fbp/spec refuses is refused as a command is.
+const converted = (convert: () => Graph): Graph => {
+  try {
+    return convert();
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
+};
+
+// The workspace after @fbp/spec converted in it: the flow as it now is, and
+// the graph's definitions kept as the nodes of /definitions.
+const withTypes = (state: WorkspaceState, made: Graph): WorkspaceState => {
+  const flow = made.nodes.find((n) => n.name === ID);
+  const types = (made.definitions ?? []).map(typeOfDefinition);
+  const kept = setAt(
+    state,
+    `/${TYPES}`,
+    folder(TYPES, { nodes: types, edges: [] })
+  );
+  return setAt(
+    kept,
+    `/${ID}`,
+    folder(ID, { nodes: flow?.nodes ?? [], edges: flow?.edges ?? [] })
+  );
+};
 
 const names = (scope: string) => scope.split('/').filter(Boolean);
 
@@ -167,6 +198,11 @@ const change = (
     selected: selected === undefined ? flowOf(state).selected : selected,
     values: null,
   });
+
+// The workspace after a change made outside the level looked at, with what
+// was computed dropped and `name` selected.
+const selectedIn = (state: WorkspaceState, name: string) =>
+  change(state, flowOf(state).graph, name);
 
 // Whether a value is a reference to a node of the level at `scope`.
 const refers = (value: unknown, scope: string, name: string) => {
@@ -699,48 +735,16 @@ const SUBNET_COMMANDS: CommandSpec[] = [
         fail(
           `There is already a type "${name}": "add-node ${name}" adds one, or give this one another name with --as.`
         );
-      // A type stands alone: what is inside it reads only what is inside it.
-      const outside = (nodes: Node[]): string[] =>
-        nodes.flatMap((n) => [
-          ...(n.props ?? []).flatMap((p) => {
-            const ref = refOf(p.value);
-            return ref && !ref.startsWith('./')
-              ? [
-                  `${n.name}.${p.name} takes its value from ${ref}, outside ${target.name}: promote it first.`,
-                ]
-              : [];
-          }),
-          ...outside(n.nodes ?? []),
-        ]);
-      const [stray] = outside(target.nodes ?? []);
-      if (stray) fail(stray);
-      const instance: Node = { name: target.name, type: typeName(name) };
-      if (target.props?.length) instance.props = target.props;
-      if (target.meta) instance.meta = target.meta;
-      const kept = setAt(
-        state,
-        `/${TYPES}`,
-        folder(TYPES, {
-          nodes: [
-            ...doc.types,
-            {
-              name,
-              type: SUBNET,
-              nodes: target.nodes ?? [],
-              edges: target.edges ?? [],
-            },
-          ],
-          edges: [],
-        })
+      // The flow is at /graph in the workspace, which is the graph given to
+      // @fbp/spec: it refuses a subnet that reads a value outside itself.
+      const made = converted(() =>
+        defineSubnet(
+          { ...state.graph, definitions: definitionsOf(doc.types) },
+          `${pathOf(doc.scope)}/${target.name}`,
+          { context: '', category: ASSET, name }
+        )
       );
-      return change(
-        kept,
-        {
-          ...doc.graph,
-          nodes: doc.graph.nodes.map((n) => (n === target ? instance : n)),
-        },
-        target.name
-      );
+      return selectedIn(withTypes(state, made), target.name);
     },
   },
   {
@@ -758,25 +762,15 @@ const SUBNET_COMMANDS: CommandSpec[] = [
     run: (state, args) => {
       const doc = flowOf(state);
       const target = nodeOf(state, args.node);
-      const definition =
-        definitionOf(target, doc.types) ??
+      if (!definitionOf(target, doc.types))
         fail(`${target.name} is not a node of a type made from a subnet.`);
-      const subnet: Node = {
-        name: target.name,
-        type: SUBNET,
-        nodes: definition.nodes ?? [],
-        edges: definition.edges ?? [],
-      };
-      if (target.props?.length) subnet.props = target.props;
-      if (target.meta) subnet.meta = target.meta;
-      return change(
-        state,
-        {
-          ...doc.graph,
-          nodes: doc.graph.nodes.map((n) => (n === target ? subnet : n)),
-        },
-        target.name
+      const made = converted(() =>
+        instanceToSubnet(
+          { ...state.graph, definitions: definitionsOf(doc.types) },
+          `${pathOf(doc.scope)}/${target.name}`
+        )
       );
+      return selectedIn(withTypes(state, made), target.name);
     },
   },
 ];
