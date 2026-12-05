@@ -20,7 +20,7 @@ import {
   valueAt,
 } from '@constructive-desktop/plugin-workspace/kit';
 import { mathDefinitions, type NodeDefinitionWithImpl } from '@fbp/evaluator';
-import { unwiredInput } from '@fbp/spec';
+import { isRef, plainValue, unwiredInput } from '@fbp/spec';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
 export const ID = 'graph';
@@ -340,11 +340,9 @@ export function evaluate(
         else {
           const value = unwiredInput(node, port, found?.props) as Json;
           if (value !== undefined)
-            inputs[port] = propsOf(
-              { ...node, props: [{ name: port, value }] },
-              [{ name: port }],
-              resolve
-            )[port];
+            inputs[port] = isRef(value)
+              ? resolve(value.ref)
+              : (plainValue(value) as Json);
         }
       }
       const params: Record<string, Json> = propsOf(node, type.props, resolve);
