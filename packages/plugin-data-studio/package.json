@@ -14,10 +14,8 @@
     "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "dev": "vite dev --config dev/vite.config.ts"
   },
-  "dependencies": {
-    "@constructive-desktop/plugin-workspace": "workspace:*"
-  },
   "devDependencies": {
+    "@constructive-desktop/plugin-workspace": "workspace:*",
     "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk",
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-react": "^5.0.0",
@@ -29,6 +27,7 @@
   },
   "peerDependencies": {
     "@constructive-desktop/plugin-sdk": "0.0.0",
+    "@constructive-desktop/plugin-workspace": "0.0.0",
     "lucide-react": "^1.16.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"

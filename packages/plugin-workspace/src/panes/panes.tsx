@@ -28,8 +28,12 @@ export type PaneDefinition = {
   title: string;
   icon: ComponentType<{ className?: string }>;
   Visual: ComponentType<PaneProps>;
-  // What the terminal renderer prints for the same pane.
-  text(props: PaneProps): string;
+  // What the terminal renderer prints for the same pane. A pane without it
+  // has only its visual view.
+  text?(props: PaneProps): string;
+  // At most one in the workspace: opened by its extension's command, not by
+  // insert or split.
+  single?: boolean;
 };
 
 const CHANGES = [
@@ -370,7 +374,8 @@ export function PaneBody(
     );
   if (
     props.pane.context.renderer === 'terminal' &&
-    props.pane.kind !== 'terminal'
+    props.pane.kind !== 'terminal' &&
+    definition.text
   )
     return (
       <Console

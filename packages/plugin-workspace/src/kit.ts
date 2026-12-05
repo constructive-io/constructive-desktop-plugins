@@ -28,3 +28,9 @@ export {
   type WorkspacePersistence,
   type WorkspaceStore,
 } from './store.ts';
+export {
+  paneExtension,
+  registerWorkspaceExtension,
+  type WorkspaceOffer,
+  workspaceOffers,
+} from './registry.ts';

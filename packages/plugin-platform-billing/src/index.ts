@@ -9,3 +9,8 @@ export const platformBillingPlugin = defineDesktopPlugin({
   description: 'Revenue, subscriptions, and platform usage per database.',
   Screen: lazy(() => import('./billing-screen')),
 });
+
+// Offered to the Workspace plugin as a pane, if that plugin is installed. The
+// list is shared through globalThis so this package does not depend on it.
+const offers = Symbol.for('constructive-desktop.workspace-offers');
+((globalThis as { [offers]?: unknown[] })[offers] ??= []).push(platformBillingPlugin);

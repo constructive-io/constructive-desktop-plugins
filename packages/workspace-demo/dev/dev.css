@@ -1,0 +1,11 @@
+@import 'tailwindcss';
+@import '@constructive-io/ui/globals.css';
+@source '../../plugin-*/src/**/*.{ts,tsx}';
+@source '../node_modules/@constructive-io/ui/dist';
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
