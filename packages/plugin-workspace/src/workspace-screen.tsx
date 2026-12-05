@@ -539,7 +539,11 @@ export default function WorkspaceScreen({
                 send({ name: 'pane.focus', args: { target: pane.address } })
               }
             >
-              <PaneBoundary title={definitions[pane.kind]?.title ?? pane.name}>
+              <PaneBoundary
+                // Switching the renderer clears a failure of the other one.
+                key={pane.context.renderer ?? 'visual'}
+                title={definitions[pane.kind]?.title ?? pane.name}
+              >
                 <PaneBody store={store} pane={pane} definitions={definitions} />
               </PaneBoundary>
             </div>,
