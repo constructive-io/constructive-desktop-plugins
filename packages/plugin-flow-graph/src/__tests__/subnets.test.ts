@@ -969,3 +969,52 @@ test('a flow of the Flows editor gives one answer in FBP and in Workspace', asyn
     here
   );
 });
+
+test('an input with no wire and no prop takes the default of its type', async () => {
+  const remove = registerNodeType({
+    context: 'js',
+    category: 'shop',
+    name: 'taxed',
+    description: 'A number with tax.',
+    inputs: [
+      { name: 'in', type: 'number' },
+      { name: 'rate', type: 'number' },
+    ],
+    outputs: [{ name: 'value', type: 'number' }],
+    props: [{ name: 'rate', type: 'number', default: 2 }],
+    impl: (inputs) => ({ value: Number(inputs.in) * Number(inputs.rate) }),
+  });
+  try {
+    const graph = {
+      name: 'taxes',
+      context: 'js',
+      nodes: [
+        {
+          name: 'price',
+          type: 'const:number',
+          props: [{ name: 'value', value: 5 }],
+        },
+        { name: 'total', type: 'shop:taxed' },
+      ],
+      edges: [
+        {
+          src: { node: 'price', port: 'value' },
+          dst: { node: 'total', port: 'in' },
+        },
+      ],
+    };
+    const definitions = nodeDefinitions();
+    assert.deepEqual(validateGraph(graph, { definitions }), []);
+    assert.equal(valuesOf(graph).total, 10);
+    assert.equal(
+      await evaluate(graph, {
+        definitions,
+        outputNode: 'total',
+        outputPort: 'value',
+      }),
+      10
+    );
+  } finally {
+    remove();
+  }
+});

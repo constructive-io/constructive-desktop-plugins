@@ -20,6 +20,7 @@ import {
   valueAt,
 } from '@constructive-desktop/plugin-workspace/kit';
 import { mathDefinitions, type NodeDefinitionWithImpl } from '@fbp/evaluator';
+import { unwiredInput } from '@fbp/spec';
 import type { Edge, Graph, Node, NodeDefinition } from '@fbp/types';
 
 export const ID = 'graph';
@@ -336,8 +337,15 @@ export function evaluate(
         const from = sourceOf(scope, name, port);
         // An input with no wire takes the node's prop of its name, as in FBP.
         if (from) inputs[port] = visit(from, [...path, name]);
-        else if (node.props?.some((p) => p.name === port && p.value != null))
-          inputs[port] = propsOf(node, [{ name: port }], resolve)[port];
+        else {
+          const value = unwiredInput(node, port, found?.props) as Json;
+          if (value !== undefined)
+            inputs[port] = propsOf(
+              { ...node, props: [{ name: port, value }] },
+              [{ name: port }],
+              resolve
+            )[port];
+        }
       }
       const params: Record<string, Json> = propsOf(node, type.props, resolve);
       const value =
