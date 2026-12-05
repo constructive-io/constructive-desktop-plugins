@@ -1,8 +1,14 @@
-import {
-  type DesktopPlugin,
-  usePluginHost,
+import type {
+  DesktopPlugin,
+  PluginHost,
 } from '@constructive-desktop/plugin-sdk';
-import { Component, type ReactNode, Suspense } from 'react';
+import {
+  Component,
+  createContext,
+  type ReactNode,
+  Suspense,
+  useContext,
+} from 'react';
 
 import type { WorkspaceExtension } from './extension.ts';
 import { paneExtension } from './registry.ts';
@@ -30,10 +36,20 @@ class Boundary extends Component<
 
 // A whole Desktop plugin as one pane: its screen, unchanged, on the host the
 // workspace itself was given.
+// The host Desktop gave the Workspace screen, handed on to the plugin screens
+// in its panes.
+export const PaneHost = createContext<PluginHost | null>(null);
+
 export function pluginExtension(plugin: DesktopPlugin): WorkspaceExtension {
   const { Screen, title, icon } = plugin;
   function Visual() {
-    const host = usePluginHost();
+    const host = useContext(PaneHost);
+    if (!host)
+      return (
+        <p className="p-3 text-xs text-muted-foreground">
+          {title} opens inside Desktop.
+        </p>
+      );
     return (
       <Boundary title={title}>
         <Suspense

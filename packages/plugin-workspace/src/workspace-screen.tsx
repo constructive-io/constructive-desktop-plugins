@@ -23,12 +23,15 @@ import { createPortal } from 'react-dom';
 
 import type { Command } from './commands.ts';
 import type { WorkspaceExtension } from './extension.ts';
-import type { DesktopPlugin } from '@constructive-desktop/plugin-sdk';
+import type {
+  DesktopPlugin,
+  PluginHost,
+} from '@constructive-desktop/plugin-sdk';
 import { keyOf, keysOf } from './keys.ts';
 import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
-import { pluginExtension } from './plugin-pane.tsx';
+import { PaneHost, pluginExtension } from './plugin-pane.tsx';
 import { workspaceOffers } from './registry.ts';
 import {
   createWorkspaceStore,
@@ -70,11 +73,12 @@ function Slot({ host }: { host: HTMLElement }) {
 
 export default function WorkspaceScreen({
   persistence,
+  host,
   extensions: given,
   initialLayout = 'ide',
 }: {
   persistence?: WorkspacePersistence;
-  host?: unknown;
+  host?: PluginHost;
   // Panes, commands and layouts other plugins add, on top of the ones plugins
   // registered themselves.
   extensions?: WorkspaceExtension[];
@@ -375,167 +379,172 @@ export default function WorkspaceScreen({
   const result = status.result;
 
   return (
-    <div
-      className="flex h-full min-h-0 w-full flex-col bg-background text-foreground outline-none"
-      ref={root}
-      tabIndex={0}
-    >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={state.view.scope === '/'}
-          onClick={() => send({ name: 'nav.up' })}
-        >
-          <ArrowUp className="size-3.5" /> Up
-        </button>
-        <span
-          className="font-mono text-xs text-muted-foreground"
-          title="The group on screen"
-        >
-          {state.view.scope}
-        </span>
-        <span className="mx-1 h-4 w-px bg-border" />
-        <span className="text-xs text-muted-foreground">Layouts</span>
-        {Object.entries(store.layouts).map(([name, { summary }]) => (
+    <PaneHost value={host ?? null}>
+      <div
+        className="flex h-full min-h-0 w-full flex-col bg-background text-foreground outline-none"
+        ref={root}
+        tabIndex={0}
+      >
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5">
           <button
-            key={name}
             type="button"
             className={BUTTON}
-            title={summary}
-            onClick={() => send({ name: 'workspace.layout', args: { name } })}
+            disabled={state.view.scope === '/'}
+            onClick={() => send({ name: 'nav.up' })}
           >
-            {name}
+            <ArrowUp className="size-3.5" /> Up
           </button>
-        ))}
-        <span className="flex-1" />
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={!store.canUndo()}
-          onClick={() => send({ name: 'history.undo' })}
-        >
-          <Undo2 className="size-3.5" /> Undo
-        </button>
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={!store.canRedo()}
-          onClick={() => send({ name: 'history.redo' })}
-        >
-          <Redo2 className="size-3.5" /> Redo
-        </button>
-        <input
-          aria-label="Name to save the workspace under"
-          className="w-28 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
-          value={saveName}
-          onChange={(event) => setSaveName(event.target.value)}
-        />
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={!saveName.trim()}
-          onClick={() =>
-            send({ name: 'workspace.save', args: { name: saveName.trim() } })
-          }
-        >
-          <Save className="size-3.5" /> Save
-        </button>
-        <select
-          aria-label="Load a saved workspace"
-          className="rounded border border-input bg-background px-1 py-1 text-xs"
-          value=""
-          onChange={(event) =>
-            event.target.value &&
-            send({ name: 'workspace.load', args: { name: event.target.value } })
-          }
-        >
-          <option value="">Load…</option>
-          {store.saved().map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="flex min-h-0 flex-1 p-1">
-        {layout ? (
-          frame(layout, 1)
-        ) : (
-          <p className="m-auto text-sm text-muted-foreground">
-            This group is empty. Type "insert right terminal".
-          </p>
-        )}
-      </div>
-
-      <div className="shrink-0 border-t border-border px-2 py-1.5 font-mono text-xs">
-        {hints.length > 0 && (
-          <p className="mb-1 flex flex-wrap gap-x-3 text-primary">
-            {hints.map((hint) => (
-              <span key={hint.value}>{hint.value}</span>
-            ))}
-          </p>
-        )}
-        <label className="flex items-center gap-2">
-          <span className="text-primary">
-            {state.view.focus ?? state.view.scope} &gt;
-          </span>
-          <input
-            ref={bar}
-            aria-label="Workspace command line"
-            className="min-w-0 flex-1 bg-transparent outline-none"
-            placeholder='split column terminal --cwd /workspace/apps/api    (Tab completes, try "help")'
-            spellCheck={false}
-            value={line}
-            onChange={(event) => setLine(event.target.value)}
-            onKeyDown={(event) => {
-              // Only the bare key: mod+enter may be bound to a command.
-              if (keyOf(event) === 'enter' && line.trim()) {
-                runLine(line);
-                setLine('');
-              } else if (event.key === 'Tab') {
-                event.preventDefault();
-                if (hints.length === 1)
-                  setLine(`${line.replace(/\S*$/, '')}${hints[0].value} `);
-              } else if (event.key === 'Escape') event.currentTarget.blur();
-            }}
-          />
-          {focusedGroup && (
-            <span className="text-muted-foreground">
-              Enter: go into the group
-            </span>
-          )}
-        </label>
-        {result && (
-          <pre
-            className={`mt-1 max-h-32 overflow-auto whitespace-pre-wrap ${result.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
+          <span
+            className="font-mono text-xs text-muted-foreground"
+            title="The group on screen"
           >
-            {result.ok === false
-              ? result.error.message
-              : (result.output ??
-                (status.command ? JSON.stringify(status.command) : ''))}
-          </pre>
-        )}
-      </div>
-
-      {panes.map((pane) =>
-        createPortal(
-          // A portal's events reach its React parent, not the pane frame its
-          // host sits in, so the body reports its own focus.
-          <div
-            className="flex min-h-0 min-w-0 flex-1 flex-col"
-            onMouseDownCapture={() =>
-              store.getSnapshot().view.focus !== pane.address &&
-              send({ name: 'pane.focus', args: { target: pane.address } })
+            {state.view.scope}
+          </span>
+          <span className="mx-1 h-4 w-px bg-border" />
+          <span className="text-xs text-muted-foreground">Layouts</span>
+          {Object.entries(store.layouts).map(([name, { summary }]) => (
+            <button
+              key={name}
+              type="button"
+              className={BUTTON}
+              title={summary}
+              onClick={() => send({ name: 'workspace.layout', args: { name } })}
+            >
+              {name}
+            </button>
+          ))}
+          <span className="flex-1" />
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={!store.canUndo()}
+            onClick={() => send({ name: 'history.undo' })}
+          >
+            <Undo2 className="size-3.5" /> Undo
+          </button>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={!store.canRedo()}
+            onClick={() => send({ name: 'history.redo' })}
+          >
+            <Redo2 className="size-3.5" /> Redo
+          </button>
+          <input
+            aria-label="Name to save the workspace under"
+            className="w-28 rounded border border-input bg-background px-2 py-1 text-xs outline-none"
+            value={saveName}
+            onChange={(event) => setSaveName(event.target.value)}
+          />
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={!saveName.trim()}
+            onClick={() =>
+              send({ name: 'workspace.save', args: { name: saveName.trim() } })
             }
           >
-            <PaneBody store={store} pane={pane} definitions={definitions} />
-          </div>,
-          hostOf(pane.id),
-          pane.id
-        )
-      )}
-    </div>
+            <Save className="size-3.5" /> Save
+          </button>
+          <select
+            aria-label="Load a saved workspace"
+            className="rounded border border-input bg-background px-1 py-1 text-xs"
+            value=""
+            onChange={(event) =>
+              event.target.value &&
+              send({
+                name: 'workspace.load',
+                args: { name: event.target.value },
+              })
+            }
+          >
+            <option value="">Load…</option>
+            {store.saved().map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex min-h-0 flex-1 p-1">
+          {layout ? (
+            frame(layout, 1)
+          ) : (
+            <p className="m-auto text-sm text-muted-foreground">
+              This group is empty. Type "insert right terminal".
+            </p>
+          )}
+        </div>
+
+        <div className="shrink-0 border-t border-border px-2 py-1.5 font-mono text-xs">
+          {hints.length > 0 && (
+            <p className="mb-1 flex flex-wrap gap-x-3 text-primary">
+              {hints.map((hint) => (
+                <span key={hint.value}>{hint.value}</span>
+              ))}
+            </p>
+          )}
+          <label className="flex items-center gap-2">
+            <span className="text-primary">
+              {state.view.focus ?? state.view.scope} &gt;
+            </span>
+            <input
+              ref={bar}
+              aria-label="Workspace command line"
+              className="min-w-0 flex-1 bg-transparent outline-none"
+              placeholder='split column terminal --cwd /workspace/apps/api    (Tab completes, try "help")'
+              spellCheck={false}
+              value={line}
+              onChange={(event) => setLine(event.target.value)}
+              onKeyDown={(event) => {
+                // Only the bare key: mod+enter may be bound to a command.
+                if (keyOf(event) === 'enter' && line.trim()) {
+                  runLine(line);
+                  setLine('');
+                } else if (event.key === 'Tab') {
+                  event.preventDefault();
+                  if (hints.length === 1)
+                    setLine(`${line.replace(/\S*$/, '')}${hints[0].value} `);
+                } else if (event.key === 'Escape') event.currentTarget.blur();
+              }}
+            />
+            {focusedGroup && (
+              <span className="text-muted-foreground">
+                Enter: go into the group
+              </span>
+            )}
+          </label>
+          {result && (
+            <pre
+              className={`mt-1 max-h-32 overflow-auto whitespace-pre-wrap ${result.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
+            >
+              {result.ok === false
+                ? result.error.message
+                : (result.output ??
+                  (status.command ? JSON.stringify(status.command) : ''))}
+            </pre>
+          )}
+        </div>
+
+        {panes.map((pane) =>
+          createPortal(
+            // A portal's events reach its React parent, not the pane frame its
+            // host sits in, so the body reports its own focus.
+            <div
+              className="flex min-h-0 min-w-0 flex-1 flex-col"
+              onMouseDownCapture={() =>
+                store.getSnapshot().view.focus !== pane.address &&
+                send({ name: 'pane.focus', args: { target: pane.address } })
+              }
+            >
+              <PaneBody store={store} pane={pane} definitions={definitions} />
+            </div>,
+            hostOf(pane.id),
+            pane.id
+          )
+        )}
+      </div>
+    </PaneHost>
   );
 }
