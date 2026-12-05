@@ -37,9 +37,9 @@ export function pluginExtension(plugin: DesktopPlugin): WorkspaceExtension {
       </Suspense>
     );
   }
-  return {
-    ...paneExtension(plugin.id, { title, icon, Visual }),
-    workspaceVersion: (plugin as { workspaceVersion?: number })
-      .workspaceVersion,
-  };
+  return paneExtension(plugin.id, {
+    title,
+    icon,
+    Visual,
+  });
 }

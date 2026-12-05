@@ -35,7 +35,7 @@ import { PaneBoundary } from './pane-boundary.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
 import { PaneHost, pluginExtension } from './plugin-pane.tsx';
-import { workspaceOffers } from './registry.ts';
+import { type WorkspaceOffer, workspaceOffers } from './registry.ts';
 import { checkVersions } from './version.ts';
 import {
   createWorkspaceStore,
@@ -89,16 +89,21 @@ export default function WorkspaceScreen({
   // The layout the workspace opens with.
   initialLayout?: string;
 }) {
-  const [{ accepted: extensions, refused }] = useState(() => {
+  const [{ extensions, refused }] = useState(() => {
+    // Checked as offered, before anything else of the plugin is read.
+    const { accepted, refused } = checkVersions<WorkspaceOffer>([
+      ...workspaceOffers(),
+      ...(given ?? []),
+    ]);
     const byId = new Map<string, WorkspaceExtension>();
-    const offered = workspaceOffers().map((offer) =>
-      'Screen' in offer
-        ? pluginExtension(offer as DesktopPlugin)
-        : (offer as WorkspaceExtension)
-    );
-    for (const extension of [...offered, ...(given ?? [])])
-      byId.set(extension.id, extension);
-    return checkVersions([...byId.values()]);
+    for (const offer of accepted)
+      byId.set(
+        offer.id,
+        'Screen' in offer
+          ? pluginExtension(offer as DesktopPlugin)
+          : (offer as WorkspaceExtension)
+      );
+    return { extensions: [...byId.values()], refused };
   });
   const [store] = useState<WorkspaceStore>(() => {
     const created = createWorkspaceStore({
@@ -399,8 +404,8 @@ export default function WorkspaceScreen({
             role="alert"
             className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-destructive"
           >
-            {refused.map(({ id, reason }) => (
-              <li key={id}>Not loaded: {reason}</li>
+            {refused.map(({ reason }, index) => (
+              <li key={index}>Not loaded: {reason}</li>
             ))}
           </ul>
         )}
