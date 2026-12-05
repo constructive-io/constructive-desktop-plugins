@@ -21,6 +21,10 @@ function named(value: unknown): value is Record<string, unknown> {
   return object(value) && typeof value.name === 'string';
 }
 
+function prop(value: unknown) {
+  return named(value) && (value.type === undefined || typeof value.type === 'string');
+}
+
 function edge(value: unknown) {
   return object(value) && endpoint(value.src) && endpoint(value.dst);
 }
@@ -33,7 +37,7 @@ function validContents(value: Record<string, unknown>) {
   return (
     optionalList(value.nodes, node) &&
     optionalList(value.edges, edge) &&
-    optionalList(value.props, named)
+    optionalList(value.props, prop)
   );
 }
 

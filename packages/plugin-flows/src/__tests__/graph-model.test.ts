@@ -152,6 +152,10 @@ test('a nested flow loads only when the canvas can read its nodes and wires', ()
   assert.deepEqual(readGraph(flow), flow);
   assert.equal(readGraph({ ...flow, nodes: [{ ...subnet, nodes: [{ ...child, props: {} }] }] }), null);
   assert.equal(readGraph({ ...flow, nodes: [{ ...subnet, edges: [null] }] }), null);
+  assert.equal(
+    readGraph({ ...flow, nodes: [{ ...subnet, nodes: [{ ...child, props: [{ name: 'value', type: 1 }] }] }] }),
+    null,
+  );
 });
 
 test('adding a boundary does not reuse an authored name in a gap between node IDs', () => {
