@@ -13,6 +13,9 @@ importers:
 
   .:
     devDependencies:
+      '@codemirror/language':
+        specifier: 6.12.3
+        version: 6.12.3
       '@constructive-io/pnpm-policy':
         specifier: 0.3.1
         version: 0.3.1
@@ -265,7 +268,7 @@ importers:
         version: 1.4.0
       '@uiw/codemirror-theme-vscode':
         specifier: ^4.25.14
-        version: 4.25.14(@codemirror/language@6.13.1)(@codemirror/state@6.6.0)(@codemirror/view@6.43.0)
+        version: 4.25.14(@codemirror/language@6.12.3)(@codemirror/state@6.6.0)(@codemirror/view@6.43.0)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -616,17 +619,11 @@ packages:
   '@codemirror/language@6.12.3':
     resolution: {integrity: sha512-QwCZW6Tt1siP37Jet9Tb02Zs81TQt6qQrZR2H+eGMcFsL1zMrk2/b9CLC7/9ieP1fjIUMgviLWMmgiHoJrj+ZA==}
 
-  '@codemirror/language@6.13.1':
-    resolution: {integrity: sha512-zfvU2r3TyylQLMj/te+5CnQ0rSqZi8B1oTCBbQkagcLW4Xc6imab6qN+pEJhsuNOLaJqiRyBXp9UhWA1DhVvDw==}
-
   '@codemirror/lint@6.9.8':
     resolution: {integrity: sha512-qNvtcE73xUto/D1RvtgSRI4A1Hg8ekxlvtZpjHpdpisLBnhyu82EUEJMEgaxkjuQCA8vqnrylENWKOsEDCOHcw==}
 
   '@codemirror/state@6.6.0':
     resolution: {integrity: sha512-4nbvra5R5EtiCzr9BTHiTLc+MLXK2QGiAVYMyi8PkQd3SR+6ixar/Q/01Fa21TBIDOZXgeWV4WppsQolSreAPQ==}
-
-  '@codemirror/streamparser@6.0.0':
-    resolution: {integrity: sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==}
 
   '@codemirror/view@6.43.0':
     resolution: {integrity: sha512-V7ZCLQO3Jus9hzh2jVCCPW3mO4IBMr43O37PqSUYautJSnnJF41YlgLw21x0fLJTYvJ+Vkm6Gp+qKGH9pltgXA==}
@@ -5654,16 +5651,6 @@ snapshots:
       '@lezer/lr': 1.4.13
       style-mod: 4.1.5
 
-  '@codemirror/language@6.13.1':
-    dependencies:
-      '@codemirror/state': 6.6.0
-      '@codemirror/streamparser': 6.0.0
-      '@codemirror/view': 6.43.0
-      '@lezer/common': 1.5.7
-      '@lezer/highlight': 1.2.5
-      '@lezer/lr': 1.4.13
-      style-mod: 4.1.5
-
   '@codemirror/lint@6.9.8':
     dependencies:
       '@codemirror/state': 6.6.0
@@ -5673,8 +5660,6 @@ snapshots:
   '@codemirror/state@6.6.0':
     dependencies:
       '@marijn/find-cluster-break': 1.0.4
-
-  '@codemirror/streamparser@6.0.0': {}
 
   '@codemirror/view@6.43.0':
     dependencies:
@@ -7230,19 +7215,19 @@ snapshots:
 
   '@types/semver@7.8.0': {}
 
-  '@uiw/codemirror-theme-vscode@4.25.14(@codemirror/language@6.13.1)(@codemirror/state@6.6.0)(@codemirror/view@6.43.0)':
+  '@uiw/codemirror-theme-vscode@4.25.14(@codemirror/language@6.12.3)(@codemirror/state@6.6.0)(@codemirror/view@6.43.0)':
     dependencies:
       '@babel/runtime': 7.29.16
       '@lezer/highlight': 1.2.5
-      '@uiw/codemirror-themes': 4.25.14(@codemirror/language@6.13.1)(@codemirror/state@6.6.0)(@codemirror/view@6.43.0)
+      '@uiw/codemirror-themes': 4.25.14(@codemirror/language@6.12.3)(@codemirror/state@6.6.0)(@codemirror/view@6.43.0)
     transitivePeerDependencies:
       - '@codemirror/language'
       - '@codemirror/state'
       - '@codemirror/view'
 
-  '@uiw/codemirror-themes@4.25.14(@codemirror/language@6.13.1)(@codemirror/state@6.6.0)(@codemirror/view@6.43.0)':
+  '@uiw/codemirror-themes@4.25.14(@codemirror/language@6.12.3)(@codemirror/state@6.6.0)(@codemirror/view@6.43.0)':
     dependencies:
-      '@codemirror/language': 6.13.1
+      '@codemirror/language': 6.12.3
       '@codemirror/state': 6.6.0
       '@codemirror/view': 6.43.0
 
