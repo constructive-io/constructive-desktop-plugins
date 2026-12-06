@@ -6,6 +6,7 @@ import type {
   PaneProps,
 } from '@constructive-desktop/plugin-workspace/kit';
 import { Vim3DPlayer, Vim3DViewControls, type ViewState } from '@vim3d/threejs';
+import { nodeAt } from '@constructive-desktop/plugin-workspace/kit';
 import { buildingOf, report } from './commands.ts';
 import {
   type Building,
@@ -45,7 +46,8 @@ function useBuilding(store: PaneProps['store']) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   // The same building object while the building node is unchanged, so a move
   // of focus or a resize does not rebuild the scene.
-  const hash = store.hash('/building');
+  // A pane opened before the first edit has no building folder to hash yet.
+  const hash = nodeAt(state.graph, '/building') ? store.hash('/building') : '';
   const held = useRef<{ hash: string; building: Building }>(null);
   if (held.current?.hash !== hash)
     held.current = { hash, building: buildingOf(state) };

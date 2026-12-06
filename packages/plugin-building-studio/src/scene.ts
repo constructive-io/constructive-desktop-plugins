@@ -4,6 +4,7 @@ import {
   footprint,
   offset,
   openings,
+  OVERHANG,
   type Point,
   roofHeight,
   roofOf,
@@ -93,14 +94,14 @@ export function sceneText(b: Building): string {
       0.2,
       '0.82 0.84 0.8'
     ),
-    ...solid('body', plan, 0, top, '0.93 0.9 0.84'),
+    // The body stops just under the roof slab so the two never share a face.
+    ...solid('body', plan, 0, top - 0.02, '0.93 0.9 0.84'),
     ...Array.from({ length: b.floors + 1 }, (_, n) =>
       solid(
         `slab${n}`,
         offset(plan, 0.12),
         n === 0 ? 0 : n * b.floorHeight - SLAB,
-        // The roof slab stands just above the body so the two never share a face.
-        n === b.floors ? SLAB + 0.15 : SLAB,
+        SLAB,
         '0.62 0.6 0.57'
       )
     ).flat(),
@@ -112,7 +113,7 @@ export function sceneText(b: Building): string {
           `set /geo/roof/width ${b.width}`,
           `set /geo/roof/depth ${b.depth}`,
           `set /geo/roof/height ${roofHeight(b)}`,
-          'set /geo/roof/overhang 0.4',
+          `set /geo/roof/overhang ${OVERHANG}`,
           'add geo',
           'name roof',
           `position 0 ${top} 0`,

@@ -82,6 +82,11 @@ test('the schedule follows floors, walls and windows', () => {
   assert.equal(summary({ ...b, floors: 8 }).grossArea, s.grossArea * 2);
   assert.equal(roofOf({ ...b, roof: 'gable' }), 'gable');
   assert.equal(roofOf({ ...b, roof: 'gable', plan: 'l' }), 'flat');
+  const roof = (r: 'flat' | 'gable') =>
+    summary({ ...b, roof: r }).lines.find((line) => line.ifc === 'IfcRoof')
+      .quantity;
+  assert.equal(roof('flat'), 24 * 18);
+  assert.ok(roof('gable') > 24 * 18);
   assert.match(report(b), /IfcSlab/);
 });
 
@@ -138,6 +143,11 @@ test('values outside the allowed range leave the building unchanged', () => {
 
 test('the building shows in the shared Inspector and edits through it', () => {
   const store = makeStore();
+  // Only while a building pane has the focus, and before any layout the
+  // building still reads as the defaults.
+  const empty = createWorkspaceStore({ extensions: [extension] });
+  assert.equal(buildingSelection(empty.getSnapshot()), null);
+  assert.deepEqual(buildingOf(empty.getSnapshot()), defaults);
   const selected = buildingSelection(store.getSnapshot());
   assert.equal(selected.params.find((p) => p.name === 'floors').value, 6);
   assert.equal(store.dispatch(selected.set('floors', 9)).ok, true);

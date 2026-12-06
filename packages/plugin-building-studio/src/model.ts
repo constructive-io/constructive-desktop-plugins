@@ -225,6 +225,18 @@ export const roofOf = (b: Building) =>
   b.plan === 'rectangle' ? b.roof : 'flat';
 export const roofHeight = (b: Building) =>
   roofOf(b) === 'flat' ? 0 : Math.min(b.width, b.depth) * 0.3;
+export const OVERHANG = 0.4;
+// A pitched roof covers the plan and its overhang, along the slope.
+export function roofArea(b: Building): number {
+  if (roofOf(b) === 'flat') return area(footprint(b));
+  const run = Math.min(b.width, b.depth) / 2;
+  return (
+    ((b.width + OVERHANG * 2) *
+      (b.depth + OVERHANG * 2) *
+      Math.hypot(run, roofHeight(b))) /
+    run
+  );
+}
 
 // What the building is made of, as a quantity take-off. Each line names the
 // IFC class its elements would be exported as; the quantities are derived,
@@ -293,7 +305,7 @@ export function summary(b: Building): Summary {
         element: `Roof (${roofOf(b)})`,
         ifc: 'IfcRoof',
         count: 1,
-        quantity: floorArea,
+        quantity: roofArea(b),
         unit: 'm²',
       },
     ],

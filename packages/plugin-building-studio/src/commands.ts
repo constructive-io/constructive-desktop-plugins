@@ -104,7 +104,11 @@ export const buildingCommands: CommandSpec[] = [
 ];
 
 // Lets the Inspector and Parameters panes show and edit the building too.
-export const buildingSelection = (state: WorkspaceState): Selected => {
+// Only while a building pane has the focus, so other extensions' selections
+// still show when theirs does.
+export const buildingSelection = (state: WorkspaceState): Selected | null => {
+  const focused = state.view.focus && nodeAt(state.graph, state.view.focus);
+  if (!focused || !focused.type.startsWith('pane:building.')) return null;
   const node = nodeAt(state.graph, PATH) ?? blank;
   const b: Record<string, Json> = buildingOf(state);
   return {
