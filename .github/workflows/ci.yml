@@ -28,6 +28,17 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm typecheck
+      # Desktop is private and its plugin SDK is linked from a local checkout,
+      # so the packages that import it are typechecked by maintainers, not here.
+      - run: >-
+          pnpm -r
+          --filter '!@constructive-desktop/plugin-workspace'
+          --filter '!@constructive-desktop/plugin-building-studio'
+          --filter '!@constructive-desktop/plugin-data-studio'
+          --filter '!@constructive-desktop/plugin-depth-paint'
+          --filter '!@constructive-desktop/plugin-flows'
+          --filter '!@constructive-desktop/plugin-platform-billing'
+          --filter '!@constructive-desktop/workspace-demo'
+          run typecheck
 
       - run: pnpm test
