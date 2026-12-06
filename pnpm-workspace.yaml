@@ -10,27 +10,30 @@ minimumReleaseAge: 2880
 # Transitive dependencies must come from the registry, not from git or a URL.
 blockExoticSubdeps: true
 allowBuilds:
-  "@parcel/watcher": false
+  '@parcel/watcher': false
   esbuild: false
   nx: false
   unrs-resolver: false
 
-# Exempt from the wait: 6 scope glob(s), 36 first-party package(s).
+# Exempt from the wait: 6 scope glob(s), 39 first-party package(s).
 # First-party membership comes from the inventory and the names claimed in pnpm-policy.yaml.
 minimumReleaseAgeExclude:
-  - "@constructive-db/*"
-  - "@constructive-io/*"
-  - "@launchql/*"
-  - "@pgpm/*"
-  - "@pgpmjs/*"
-  - "@pgsql/*"
+  - '@constructive-db/*'
+  - '@constructive-io/*'
+  - '@launchql/*'
+  - '@pgpm/*'
+  - '@pgpmjs/*'
+  - '@pgsql/*'
   - 12factor-env
-  - "@agentic-kit/metering"
-  - "@fbp/evaluator"
-  - "@fbp/examples"
-  - "@fbp/spec"
-  - "@fbp/tree"
-  - "@fbp/types"
+  - '@agentic-kit/metering'
+  - '@fbp/evaluator'
+  - '@fbp/examples'
+  - '@fbp/spec'
+  - '@fbp/tree'
+  - '@fbp/types'
+  - '@vim3d/core'
+  - '@vim3d/parser'
+  - '@vim3d/threejs'
   - blocks-renderer
   - gql-ast
   - graphile-bucket-provisioner-plugin

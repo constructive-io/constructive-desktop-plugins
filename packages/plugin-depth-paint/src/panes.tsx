@@ -1,0 +1,314 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent,
+} from 'react';
+import { Mountain, Paintbrush } from 'lucide-react';
+import type {
+  PaneDefinition,
+  PaneProps,
+} from '@constructive-desktop/plugin-workspace/kit';
+import { Vim3DPlayer, Vim3DViewControls, type ViewState } from '@vim3d/threejs';
+import { mapOf } from './commands.ts';
+import {
+  BRUSHES,
+  clamp,
+  fit,
+  paint,
+  type DepthMap,
+  type Point,
+} from './field.ts';
+import { compileMap } from './scene.ts';
+
+const button =
+  'rounded border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-40';
+function useMap(store: PaneProps['store']) {
+  return mapOf(useSyncExternalStore(store.subscribe, store.getSnapshot));
+}
+function draw(canvas: HTMLCanvasElement, map: DepthMap) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const image = ctx.createImageData(map.columns, map.rows);
+  map.samples.forEach((sample, i) => {
+    const gray = Math.round(sample * 255);
+    image.data.set([gray, gray, gray, 255], i * 4);
+  });
+  ctx.putImageData(image, 0, 0);
+}
+
+function PaintPane({ store }: PaneProps) {
+  const map = useMap(store);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const gesture = useRef<{ id: number; base: DepthMap; points: Point[] }>(null);
+  const [hover, setHover] = useState<Point>(null);
+  const [error, setError] = useState('');
+  const raf = useRef<number>(null);
+  useEffect(() => {
+    draw(canvas.current, map);
+  }, [map]);
+  useEffect(
+    () => () => {
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+    },
+    []
+  );
+  const point = (e: PointerEvent<HTMLCanvasElement>): Point => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return [
+      clamp((e.clientX - r.left) / r.width),
+      clamp((e.clientY - r.top) / r.height),
+    ];
+  };
+  const configure = (args: Record<string, string | number>) => {
+    const result = store.dispatch({ name: 'depth.configure', args });
+    setError(result.ok === false ? result.error.message : '');
+  };
+  const preview = () => {
+    if (raf.current !== null) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = null;
+      if (!gesture.current) return;
+      try {
+        draw(
+          canvas.current,
+          paint(gesture.current.base, gesture.current.points)
+        );
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    });
+  };
+  const finish = (e: PointerEvent<HTMLCanvasElement>, cancel = false) => {
+    const held = gesture.current;
+    if (!held || held.id !== e.pointerId) return;
+    gesture.current = null;
+    // Do not overwrite an external edit made while the pointer was held.
+    if (!cancel && mapOf(store.getSnapshot()) === held.base) {
+      const result = store.dispatch({
+        name: 'depth.stroke',
+        args: { points: held.points },
+      });
+      setError(result.ok === false ? result.error.message : '');
+    }
+    draw(canvas.current, mapOf(store.getSnapshot()));
+    if (e.currentTarget.hasPointerCapture(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  const index = hover
+    ? Math.round(hover[1] * (map.rows - 1)) * map.columns +
+      Math.round(hover[0] * (map.columns - 1))
+    : 0;
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-4 text-xs">
+      <div>
+        <h2 className="text-sm font-medium">Paint elevation</h2>
+        <p className="mt-1 text-muted-foreground">
+          Black is low. White is high. One stroke is one undo step.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {BRUSHES.map((brush) => (
+          <button
+            key={brush}
+            type="button"
+            className={`${button} ${map.brush === brush ? 'bg-accent text-accent-foreground' : ''}`}
+            aria-pressed={map.brush === brush}
+            onClick={() => configure({ brush })}
+          >
+            {brush}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <label>
+          Brush radius{' '}
+          <input
+            aria-label="Brush radius"
+            className="block w-full"
+            type="range"
+            min="0.02"
+            max="0.3"
+            step="0.01"
+            value={map.radius}
+            onChange={(e) => configure({ radius: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          Strength{' '}
+          <input
+            aria-label="Strength"
+            className="block w-full"
+            type="range"
+            min="0.01"
+            max="0.5"
+            step="0.01"
+            value={map.strength}
+            onChange={(e) => configure({ strength: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          Low elevation{' '}
+          <input
+            aria-label="Low elevation"
+            key={`low-${map.low}`}
+            className="mt-1 w-full rounded border border-border bg-background p-1"
+            type="number"
+            defaultValue={map.low}
+            onBlur={(e) => configure({ low: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          High elevation{' '}
+          <input
+            aria-label="High elevation"
+            key={`high-${map.high}`}
+            className="mt-1 w-full rounded border border-border bg-background p-1"
+            type="number"
+            defaultValue={map.high}
+            onBlur={(e) => configure({ high: Number(e.target.value) })}
+          />
+        </label>
+      </div>
+      <canvas
+        ref={canvas}
+        width={map.columns}
+        height={map.rows}
+        aria-label="Depth map painting surface"
+        className="aspect-square w-full cursor-crosshair rounded border border-border"
+        style={{ touchAction: 'none', imageRendering: 'pixelated' }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || gesture.current) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          gesture.current = {
+            id: e.pointerId,
+            base: mapOf(store.getSnapshot()),
+            points: [point(e)],
+          };
+          preview();
+        }}
+        onPointerMove={(e) => {
+          const p = point(e);
+          setHover(p);
+          if (gesture.current?.id !== e.pointerId) return;
+          if (gesture.current.points.length < 4095)
+            gesture.current.points.push(p);
+          preview();
+        }}
+        onPointerUp={(e) => finish(e)}
+        onPointerCancel={(e) => finish(e, true)}
+        onLostPointerCapture={(e) => finish(e, true)}
+      />
+      <p className="font-mono">
+        sample {map.samples[index].toFixed(3)} → elevation{' '}
+        {fit(map.samples[index], map.low, map.high).toFixed(3)}
+      </p>
+      <p className="text-muted-foreground">
+        {map.columns} × {map.rows} samples · X/Z −10…10 · Y {map.low}…{map.high}
+      </p>
+      <div className="flex gap-2">
+        <button
+          className={button}
+          onClick={() => store.dispatch({ name: 'undo' })}
+          disabled={!store.canUndo()}
+        >
+          Undo
+        </button>
+        <button
+          className={button}
+          onClick={() => store.dispatch({ name: 'redo' })}
+          disabled={!store.canRedo()}
+        >
+          Redo
+        </button>
+        <button
+          className={button}
+          onClick={() => store.dispatch({ name: 'depth.clear' })}
+        >
+          Clear
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ScenePane({ store }: PaneProps) {
+  const map = useMap(store);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [error, setError] = useState('');
+  const savedView = useRef<ViewState>(null);
+  useEffect(() => {
+    const compiled = compileMap(map);
+    if ('diagnostics' in compiled) {
+      setError(compiled.diagnostics.map((d) => d.message).join('\n'));
+      return;
+    }
+    let player: Vim3DPlayer,
+      controls: Vim3DViewControls,
+      observer: ResizeObserver;
+    try {
+      player = new Vim3DPlayer(compiled.value, { canvas: canvas.current });
+      controls = new Vim3DViewControls(player, canvas.current, { fly: false });
+      if (savedView.current) controls.setView(savedView.current);
+      const resize = () => {
+        const element = canvas.current;
+        if (!element) return;
+        const r = element.getBoundingClientRect();
+        element.width = Math.max(1, Math.round(r.width * devicePixelRatio));
+        element.height = Math.max(1, Math.round(r.height * devicePixelRatio));
+        player.renderFrame(0);
+      };
+      observer = new ResizeObserver(resize);
+      observer.observe(canvas.current);
+      resize();
+      setError('');
+    } catch (e) {
+      observer?.disconnect();
+      controls?.dispose();
+      player?.dispose();
+      setError((e as Error).message);
+    }
+    return () => {
+      observer?.disconnect();
+      if (controls) {
+        savedView.current = controls.getView();
+        controls.dispose();
+      }
+      player?.dispose();
+    };
+  }, [map]);
+  return (
+    <div className="relative flex h-full min-h-0 flex-col">
+      <div className="p-3 text-xs text-muted-foreground">
+        Vim3D · drag to orbit · scroll to zoom · F to frame
+      </div>
+      <canvas
+        ref={canvas}
+        aria-label="Vim3D terrain projection"
+        className="min-h-0 w-full flex-1"
+      />
+      <p className="p-3 text-xs text-muted-foreground">
+        Same elevation grid. The last drawn path is draped onto its triangles.
+      </p>
+      {error && (
+        <div
+          role="alert"
+          className="absolute inset-8 rounded bg-background p-4 text-xs text-destructive"
+        >
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const depthPanes: Record<string, PaneDefinition> = {
+  'depth.paint': { title: 'Depth map', icon: Paintbrush, Visual: PaintPane },
+  'depth.scene': { title: 'Vim3D terrain', icon: Mountain, Visual: ScenePane },
+};
