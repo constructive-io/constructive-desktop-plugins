@@ -15,7 +15,7 @@ import {
   GRAPH_PROP,
   SUBNET as SUBNET_TYPE,
 } from '@constructive-desktop/plugin-workspace/kit';
-import type { Node } from '@fbp/types';
+import type { Graph, Node } from '@fbp/types';
 import { evaluate, validateGraph } from '@fbp/evaluator';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -1078,7 +1078,7 @@ test('a value kept as a literal is given as the JSON it holds', async () => {
     impl: (inputs) => ({ value: inputs.in }),
   });
   try {
-    const graph = (props?: Node['props']) => ({
+    const graph = (props?: Node['props']): Graph => ({
       name: 'picks',
       context: 'js',
       nodes: [{ name: 'picked', type: 'shop:pick', props }],
@@ -1088,13 +1088,10 @@ test('a value kept as a literal is given as the JSON it holds', async () => {
     for (const [props, expected] of [
       [undefined, { ref: 'nowhere' }],
       [[{ name: 'in', value: { literal: { literal: 1 } } }], { literal: 1 }],
-    ] as const) {
+    ] as [Node['props'], Json][]) {
+      assert.deepEqual(valuesOf(graph(props)).picked, expected);
       assert.deepEqual(
-        valuesOf(graph(props as Node['props'])).picked,
-        expected
-      );
-      assert.deepEqual(
-        await evaluate(graph(props as Node['props']), {
+        await evaluate(graph(props), {
           definitions,
           outputNode: 'picked',
           outputPort: 'value',

@@ -81,7 +81,36 @@ const own: NodeType[] = [
     outputs: [{ name: 'value', type: 'any' }],
     impl: (inputs) => ({ value: inputs.in ?? null }),
   },
+  {
+    context: CONTEXT,
+    category: WORKSPACE,
+    name: 'command',
+    description: 'Gives a workspace command, which runs when the flow has run.',
+    inputs: [
+      { name: 'in', type: 'any', optional: true },
+      { name: 'when', type: 'any', optional: true },
+    ],
+    outputs: [{ name: 'value', type: 'any' }],
+    props: [
+      { name: 'line', type: 'string', default: '' },
+      { name: 'when', type: 'boolean', default: true },
+    ],
+    // The line with {in} put in, or nothing when `when` is false, 0 or empty.
+    impl: (inputs, { line, when }) => {
+      // The text "false" is false, as it is when typed for the prop.
+      const on = 'when' in inputs ? inputs.when : when;
+      return {
+        value:
+          on && on !== 'false' && line
+            ? String(line).replaceAll('{in}', String(inputs.in ?? ''))
+            : null,
+      };
+    },
+  },
 ];
+
+// The type whose value is a command the workspace runs after the flow.
+export const COMMAND = `${WORKSPACE}:command`;
 
 // Every node type there is, by its type: FBP's, Workspace's, and the ones
 // plugins add.
@@ -281,10 +310,12 @@ export const refsIn = (graph: Scope, scope = '') =>
 // /workspace.focus. Throws when the flow has a loop or a node gives no usable
 // number.
 // `stored` are the graph's definitions, which an instance runs.
+// `given` is told each value a node type computed, in the order they ran.
 export function evaluate(
   graph: Graph,
   read: (ref: string) => Json | undefined = () => undefined,
-  stored: NodeDefinition[] = []
+  stored: NodeDefinition[] = [],
+  given?: (key: string, type: NodeType, value: Json) => void
 ): Record<string, Json> {
   const all: Record<string, Json> = {};
   // The values of one level. `outer` is what the subnet it is was given.
@@ -372,6 +403,8 @@ export function evaluate(
                 : node.type === GRAPH_OUTPUT
                   ? (inputs.value ?? null)
                   : run(found!, key, inputs, params);
+      if (found && !definition?.graph && !CORE.includes(node.type))
+        given?.(key, found, value);
       if (typeof value === 'number' && !Number.isFinite(value))
         throw new Error(`${key} has no finite result.`);
       values.set(name, value);

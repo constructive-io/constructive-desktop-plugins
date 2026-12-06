@@ -126,7 +126,9 @@ export function checkProp(def: PropDefinition, value: Json): Json {
       ? Number(value)
       : text
         ? String(value)
-        : value;
+        : def.type === 'boolean' && (value === 'true' || value === 'false')
+          ? value === 'true'
+          : value;
   if (numeric && !(typeof checked === 'number' && Number.isFinite(checked)))
     fail('a number');
   if (def.type === 'string' && typeof checked !== 'string') fail('text');
