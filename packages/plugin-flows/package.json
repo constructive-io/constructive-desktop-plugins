@@ -11,10 +11,10 @@
   },
   "dependencies": {
     "@constructive-io/sdk": "1.24.0",
-    "@fbp/evaluator": "^2.1.2",
-    "@fbp/examples": "^0.6.3",
-    "@fbp/spec": "^2.1.1",
-    "@fbp/types": "^2.0.2"
+    "@fbp/evaluator": "^2.1.3",
+    "@fbp/examples": "^0.6.4",
+    "@fbp/spec": "^2.1.2",
+    "@fbp/types": "^2.0.3"
   },
   "devDependencies": {
     "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk"
