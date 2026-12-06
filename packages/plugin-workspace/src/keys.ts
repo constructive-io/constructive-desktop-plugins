@@ -5,7 +5,11 @@ import type { CommandSpec } from './commands.ts';
 import {
   FOLDER,
   type Json,
+  layoutOf,
+  type LayoutNode,
   setAt,
+  shown,
+  viewOf,
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';
@@ -104,7 +108,104 @@ const withKeys = (state: WorkspaceState, keys: KeyMap | null) =>
 
 const key = { type: 'string' as const, description: 'u, enter, mod+k.' };
 
+// A directional focus uses the saved split tree, not DOM geometry, so the
+// terminal, keyboard and a replay make the same choice.
+export function adjacentPane(
+  state: WorkspaceState,
+  direction: string
+): string | null {
+  const panes: {
+    address: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }[] = [];
+  function walk(node: LayoutNode, x = 0, y = 0, w = 1, h = 1) {
+    if (node.type !== 'split') {
+      panes.push({ address: node.address, x, y, w, h });
+      return;
+    }
+    const total = node.sizes.reduce((a, b) => a + b, 0);
+    let offset = 0;
+    node.children.forEach((child, i) => {
+      const fraction = node.sizes[i] / total;
+      if (node.direction === 'row')
+        walk(child, x + w * offset, y, w * fraction, h);
+      else walk(child, x, y + h * offset, w, h * fraction);
+      offset += fraction;
+    });
+  }
+  const layout = layoutOf(state.graph, state.view.scope);
+  if (!layout) return null;
+  walk(layout);
+  const current = panes.find((p) => p.address === state.view.focus);
+  if (!current) return panes[0]?.address ?? null;
+  const horizontal = direction === 'left' || direction === 'right';
+  const sign = direction === 'left' || direction === 'up' ? -1 : 1;
+  const center = (p: typeof current) =>
+    horizontal ? p.x + p.w / 2 : p.y + p.h / 2;
+  const across = (p: typeof current) =>
+    horizontal ? p.y + p.h / 2 : p.x + p.w / 2;
+  return (
+    panes
+      .filter((p) => {
+        const beyond = horizontal
+          ? sign < 0
+            ? p.x + p.w <= current.x + 1e-6
+            : p.x >= current.x + current.w - 1e-6
+          : sign < 0
+            ? p.y + p.h <= current.y + 1e-6
+            : p.y >= current.y + current.h - 1e-6;
+        const overlap = horizontal
+          ? Math.min(p.y + p.h, current.y + current.h) -
+            Math.max(p.y, current.y)
+          : Math.min(p.x + p.w, current.x + current.w) -
+            Math.max(p.x, current.x);
+        return beyond && overlap > 1e-6;
+      })
+      .sort((a, b) => {
+        const score = (p: typeof current) =>
+          Math.abs(center(p) - center(current)) +
+          Math.abs(across(p) - across(current)) * 2;
+        return score(a) - score(b);
+      })[0]?.address ?? null
+  );
+}
+
+export const workspaceKeyMode = (state: WorkspaceState) =>
+  viewOf<{ mode: string }>(state, 'keys')?.mode === 'workspace';
+
 export const keyCommands: CommandSpec[] = [
+  {
+    name: 'keys.mode',
+    summary:
+      'Enter workspace key mode (Ctrl+W), or return to pane keys (Escape).',
+    mutates: true,
+    positional: ['mode'],
+    args: {
+      properties: { mode: { type: 'string', enum: ['workspace', 'pane'] } },
+      required: ['mode'],
+    },
+    run: (state, args) =>
+      setAt(state, '/workspace/keys', shown('keys', { mode: args.mode })),
+  },
+  {
+    name: 'keys.navigate',
+    summary: 'Focus the pane to the left, right, up or down in the split tree.',
+    mutates: true,
+    positional: ['direction'],
+    args: {
+      properties: {
+        direction: { type: 'string', enum: ['left', 'right', 'up', 'down'] },
+      },
+      required: ['direction'],
+    },
+    run: (state, args, ctx) => {
+      const target = adjacentPane(state, args.direction);
+      return target ? ctx.run(state, `focus ${JSON.stringify(target)}`) : state;
+    },
+  },
   {
     name: 'keys.bind',
     aliases: ['bind'],

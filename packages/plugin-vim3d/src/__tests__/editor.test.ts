@@ -1,0 +1,283 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  evaluateFrame,
+  fromStorageGraph,
+  serializeStorageGraph,
+} from '@vim3d/core';
+import {
+  allPanes,
+  createWorkspaceStore,
+  memoryPersistence,
+  nodeAt,
+  type WorkspaceExtension,
+} from '@constructive-desktop/plugin-workspace/kit';
+import {
+  graphCommands,
+  flowOf,
+} from '../../../plugin-flow-graph/src/commands.ts';
+import { compileText } from '../scene.ts';
+import { editRequest } from '../input.ts';
+import {
+  editorView,
+  initializeScene,
+  paneOf,
+  sceneOf,
+  vim3dCommands,
+} from '../state.ts';
+
+const extensions: WorkspaceExtension[] = [
+  {
+    id: 'vim3d',
+    commands: vim3dCommands,
+    panes: { 'vim3d.editor': { initialize: initializeScene } as never },
+  },
+  {
+    id: 'graph',
+    commands: graphCommands,
+    panes: { 'graph.canvas': {} as never },
+  },
+];
+function make() {
+  const persistence = memoryPersistence();
+  const store = createWorkspaceStore({ extensions, persistence });
+  assert.equal(store.runLine('vim3d').ok, true);
+  return { store, persistence };
+}
+
+test('control nudges apply relative edits at full paths, preserve other objects and undo atomically', () => {
+  const { store } = make();
+  const pane = paneOf(store.getSnapshot());
+  const path = '/obj/block';
+  const sceneHash = () => store.hash(`${pane.address}/scene`);
+  const matrix = (path: string) => {
+    const scene = fromStorageGraph(sceneOf(store.getSnapshot(), pane));
+    assert.ok('value' in scene, JSON.stringify(scene));
+    const frame = evaluateFrame(scene.value, 0);
+    assert.ok('value' in frame, JSON.stringify(frame));
+    return frame.value.objects.find((o) => o.path === path).worldMatrix;
+  };
+  const before = sceneHash();
+  const sphere = matrix('/obj/sphere');
+  assert.deepEqual(
+    editRequest(
+      store,
+      pane.address,
+      { action: 'nudge', mode: 'move', path, delta: [1, 0, 0] },
+      () => {}
+    ),
+    { ok: true }
+  );
+  const moved = sceneHash();
+  assert.notEqual(moved, before);
+  assert.equal(matrix(path)[12], -4);
+  assert.deepEqual(matrix('/obj/sphere'), sphere);
+  assert.deepEqual(
+    editRequest(
+      store,
+      pane.address,
+      { action: 'nudge', mode: 'rotate', path, delta: [0, -15, 0] },
+      () => {}
+    ),
+    { ok: true }
+  );
+  assert.ok(Math.abs(matrix(path)[0] - Math.cos(Math.PI / 12)) < 1e-8);
+  assert.ok(Math.abs(matrix(path)[2] - Math.sin(Math.PI / 12)) < 1e-8);
+  assert.equal(editorView(store.getSnapshot(), pane).selection, path);
+  assert.equal(
+    editRequest(store, pane.address, { action: 'undo' }, () => {}).ok,
+    true
+  );
+  assert.equal(sceneHash(), moved);
+  assert.equal(
+    editRequest(store, pane.address, { action: 'undo' }, () => {}).ok,
+    true
+  );
+  assert.equal(sceneHash(), before);
+  assert.equal(
+    editRequest(store, pane.address, { action: 'redo' }, () => {}).ok,
+    true
+  );
+  assert.equal(sceneHash(), moved);
+  const hash = store.hash();
+  assert.equal(store.runLine('vim3d.edit "not-a-command"').ok, false);
+  assert.equal(store.hash(), hash);
+});
+
+test('reseed changes the selected procedural seed once and undoes, never an unseeded object', () => {
+  const { store } = make();
+  const pane = paneOf(store.getSnapshot());
+  const hash = store.hash();
+  assert.equal(
+    editRequest(
+      store,
+      pane.address,
+      { action: 'reseed', path: '/obj/block' },
+      () => {}
+    ).ok,
+    false
+  );
+  assert.equal(store.hash(), hash);
+  assert.equal(
+    store.dispatch({
+      name: 'vim3d.source',
+      args: { text: 'node /geo/lots geo:noise\nset seed 7' },
+    }).ok,
+    true
+  );
+  const before = store.hash(`${pane.address}/scene`);
+  assert.deepEqual(
+    editRequest(
+      store,
+      pane.address,
+      { action: 'reseed', path: '/geo/lots' },
+      () => {}
+    ),
+    { ok: true }
+  );
+  const scene = sceneOf(store.getSnapshot(), pane);
+  const compiled = fromStorageGraph(scene);
+  assert.ok('value' in compiled, JSON.stringify(compiled));
+  const lots = compiled.value.graph.nodes.find(
+    (n) => n.name === encodeURIComponent('/geo/lots')
+  );
+  assert.equal(lots.props.find((p) => p.name === 'seed').value, 8);
+  assert.equal(store.runLine('undo').ok, true);
+  assert.equal(store.hash(`${pane.address}/scene`), before);
+});
+
+test('scene is a playable content-hashed subnet inside the pane, not a source command log', () => {
+  const { store } = make();
+  const pane = paneOf(store.getSnapshot());
+  const scene = sceneOf(store.getSnapshot(), pane);
+  const compiled = fromStorageGraph(scene);
+  assert.ok('value' in compiled, JSON.stringify(compiled));
+  assert.ok('value' in evaluateFrame(compiled.value, 0));
+  assert.equal(
+    nodeAt(store.getSnapshot().graph, `${pane.address}/scene`).type,
+    'core:subnet'
+  );
+  assert.deepEqual(store.issues(), []);
+  assert.equal(store.hash(`${pane.address}/scene`).length, 64);
+  assert.equal(
+    JSON.stringify(store.getSnapshot().graph).includes('add cube'),
+    false
+  );
+  assert.ok(serializeStorageGraph(scene));
+});
+
+test('whole workspace file restores splits, active pane, view and standalone scenes with one undo', () => {
+  const { store } = make();
+  const pane = paneOf(store.getSnapshot());
+  assert.equal(store.runLine('vim3d.mode rotate').ok, true);
+  store.runLine('split column terminal --name console');
+  store.dispatch({
+    name: 'vim3d.view',
+    args: {
+      target: pane.address,
+      viewer: { position: [1, 2, 3], target: [0, 0, 0] },
+    },
+  });
+  store.dispatch({
+    name: 'vim3d.select',
+    args: { target: pane.address, path: '/obj/block' },
+  });
+  const graph = JSON.parse(JSON.stringify(store.getSnapshot().graph));
+  const other = createWorkspaceStore({ extensions });
+  assert.equal(
+    other.dispatch({ name: 'vim3d.restore', args: { graph } }).ok,
+    true
+  );
+  assert.equal(other.hash(), store.hash());
+  assert.equal(other.getSnapshot().view.focus, '/console');
+  assert.equal(editorView(other.getSnapshot(), pane).selection, '/obj/block');
+  assert.equal(editorView(other.getSnapshot(), pane).mode, 'rotate');
+  assert.equal(other.runLine('undo').ok, true);
+  assert.equal(allPanes(other.getSnapshot().graph).length, 0);
+});
+
+test('edits are atomic, undoable and local to the owning pane', () => {
+  const { store } = make();
+  const first = paneOf(store.getSnapshot());
+  const hash = store.hash(`${first.address}/scene`);
+  assert.equal(store.runLine('vim3d').ok, true);
+  const second = paneOf(store.getSnapshot());
+  assert.notEqual(first.id, second.id);
+  const before = store.hash();
+  assert.equal(
+    store.dispatch({ name: 'vim3d.source', args: { text: 'not-a-command' } })
+      .ok,
+    false
+  );
+  assert.equal(store.hash(), before);
+  const graph = JSON.parse(
+    JSON.stringify(compileText('add cube\nname changed'))
+  );
+  assert.equal(
+    store.dispatch({ name: 'vim3d.import', args: { graph } }).ok,
+    true
+  );
+  assert.equal(store.hash(`${first.address}/scene`), hash);
+  assert.deepEqual(store.issues(), []);
+  store.runLine('undo');
+  assert.equal(
+    sceneOf(store.getSnapshot(), second).nodes.length,
+    sceneOf(store.getSnapshot(), first).nodes.length
+  );
+  store.runLine('redo');
+  assert.equal(
+    sceneOf(store.getSnapshot(), second).nodes.some((n) => n.name === 'obj'),
+    true
+  );
+});
+
+test('generic insert/split initialize a complete scene in the command, with one undo and no mounted pane', () => {
+  const { store } = make();
+  const original = store.hash();
+  assert.equal(store.runLine('split row vim3d.editor').ok, true);
+  const pane = paneOf(store.getSnapshot());
+  assert.ok(sceneOf(store.getSnapshot(), pane));
+  assert.deepEqual(store.issues(), []);
+  const split = store.hash();
+  store.runLine('undo');
+  assert.equal(store.hash(), original);
+  store.runLine('redo');
+  assert.equal(store.hash(), split);
+  // Export/reimport is canonical: it cannot accumulate renamed definitions.
+  const scene = sceneOf(store.getSnapshot(), pane);
+  assert.equal(
+    store.dispatch({
+      name: 'vim3d.import',
+      args: { graph: JSON.parse(JSON.stringify(scene)) },
+    }).ok,
+    true
+  );
+  assert.equal(store.hash(), split);
+});
+
+test('open in graph shows the original scene in Flows and keeps it read-only', () => {
+  const { store } = make();
+  const pane = paneOf(store.getSnapshot());
+  const hash = store.hash(`${pane.address}/scene`);
+  store.dispatch({ name: 'vim3d.select', args: { path: '/obj/block' } });
+  const result = store.runLine('vim3d.graph');
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const doc = flowOf(store.getSnapshot());
+  assert.equal(doc.source, `${pane.address}/scene`);
+  assert.equal(doc.scope, 'obj');
+  assert.equal(doc.selected, 'block');
+  assert.ok(doc.graph.nodes.some((n) => n.name === 'block'));
+  assert.equal(
+    allPanes(store.getSnapshot().graph).find(
+      (p) => p.address === store.getSnapshot().view.focus
+    ).kind,
+    'graph.canvas'
+  );
+  assert.equal(store.runLine('remove-node block').ok, false);
+  assert.equal(store.runLine('clear-graph').ok, false);
+  assert.equal(store.runLine('subnet block').ok, false);
+  assert.equal(store.runLine('graph.run').ok, false);
+  assert.equal(store.hash(`${pane.address}/scene`), hash);
+  assert.equal(store.runLine('graph.open').ok, true);
+  assert.equal(flowOf(store.getSnapshot()).source, undefined);
+});

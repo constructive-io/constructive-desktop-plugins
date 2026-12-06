@@ -1,0 +1,11 @@
+@import 'tailwindcss';
+@import '@constructive-io/ui/globals.css';
+@source '../src';
+@source '../../plugin-workspace/src';
+@source '../../plugin-flow-graph/src';
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}

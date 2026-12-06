@@ -35,7 +35,7 @@ import type {
   DesktopPlugin,
   PluginHost,
 } from '@constructive-desktop/plugin-sdk';
-import { keyOf, keysOf } from './keys.ts';
+import { keyOf, keysOf, workspaceKeyMode } from './keys.ts';
 import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
 import { CommandPalette } from './palette.tsx';
 import { PaneBoundary } from './pane-boundary.ts';
@@ -152,6 +152,7 @@ export default function WorkspaceScreen({
     let host = hosts.current.get(id);
     if (!host) {
       host = document.createElement('div');
+      host.tabIndex = -1;
       host.className = 'flex min-h-0 min-w-0 flex-1 flex-col';
       hosts.current.set(id, host);
     }
@@ -217,9 +218,66 @@ export default function WorkspaceScreen({
   // On the document, so shortcuts still work when focus falls back to the
   // page, as it does after clicking a button that then disables itself.
   const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const pane = allPanes(state.graph).find(
+      (p) => p.address === state.view.focus
+    );
+    const host = pane && hosts.current.get(pane.id);
+    if (!host || host.contains(document.activeElement)) return;
+    // Directional focus is real keyboard focus, not just a highlighted border.
+    const input = host.querySelector<HTMLElement>(
+      '[data-workspace-focus], .cm-content, canvas, textarea, input:not([type="file"])'
+    );
+    (input ?? host).focus({ preventScroll: true });
+  }, [state.view.focus]);
   const keys = useRef(onKeyDown);
   keys.current = onKeyDown;
   useEffect(() => {
+    const workspaceKeys = (event: globalThis.KeyboardEvent) => {
+      if (!root.current?.getClientRects().length) return;
+      if (
+        event.target !== document.body &&
+        !root.current.contains(event.target as Node)
+      )
+        return;
+      if (shell && !controls) return;
+      const state = store.getSnapshot();
+      if (
+        event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        event.key.toLowerCase() === 'w'
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        store.runLine('keys.mode workspace', { source: 'key' });
+      } else if (workspaceKeyMode(state)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const direction = { h: 'left', j: 'down', k: 'up', l: 'right' }[
+          event.key
+        ];
+        const pane = allPanes(state.graph).find(
+          (p) => p.address === state.view.focus
+        );
+        store.runLine('keys.mode pane', { source: 'key' });
+        if (direction)
+          store.runLine(`keys.navigate ${direction}`, { source: 'key' });
+        else if ((event.key === 's' || event.key === 'v') && pane)
+          store.dispatch(
+            {
+              name: 'pane.split',
+              args: {
+                direction: event.key === 's' ? 'column' : 'row',
+                kind: pane.kind,
+              },
+            },
+            { source: 'key' }
+          );
+        else if (event.key === 'w')
+          store.runLine('focus next', { source: 'key' });
+      }
+    };
     const listen = (event: globalThis.KeyboardEvent) => {
       const target = event.target as Node;
       // A pane that handled the key itself (an editor's own undo) keeps it.
@@ -239,9 +297,11 @@ export default function WorkspaceScreen({
       if (event.defaultPrevented) event.stopPropagation();
     };
     document.addEventListener('keydown', editorKeys, true);
+    document.addEventListener('keydown', workspaceKeys, true);
     document.addEventListener('keydown', listen);
     return () => {
       document.removeEventListener('keydown', editorKeys, true);
+      document.removeEventListener('keydown', workspaceKeys, true);
       document.removeEventListener('keydown', listen);
     };
   }, []);

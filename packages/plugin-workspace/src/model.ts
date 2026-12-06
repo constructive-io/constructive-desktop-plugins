@@ -343,7 +343,10 @@ function scopeAt(graph: Graph, scope: string, folders = false): Scope {
     if (
       !node ||
       (node.type !== GROUP &&
-        !(folders && (node.type === FOLDER || node.type === CONTEXT)))
+        !(
+          folders &&
+          (node.type === FOLDER || node.type === CONTEXT || isPane(node))
+        ))
     )
       fail('not_found', `No group at ${scope}.`);
     current = { nodes: node.nodes ?? [], edges: node.edges ?? [] };

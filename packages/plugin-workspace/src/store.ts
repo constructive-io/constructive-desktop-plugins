@@ -115,6 +115,10 @@ export function createRegistryWithPlugins(
   extensions: WorkspaceExtension[] = []
 ): CommandRegistry {
   const kinds = [...PANE_KINDS];
+  const panes = Object.assign(
+    {},
+    ...extensions.map((extension) => extension.panes)
+  );
   const plugins: Record<string, CommandSpec[]> = { ide: ideCommands };
   for (const extension of extensions) {
     if (plugins[extension.id])
@@ -130,7 +134,7 @@ export function createRegistryWithPlugins(
   }
   return createRegistry(
     [
-      ...coreCommandsFor(kinds),
+      ...coreCommandsFor(kinds, panes),
       ...keyCommands,
       layoutCommandFor(layoutsWith(extensions)),
       helpCommand,

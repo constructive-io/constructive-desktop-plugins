@@ -1,4 +1,5 @@
 import {
+  allPanes,
   closeNode,
   enter,
   focus,
@@ -19,6 +20,7 @@ import {
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';
+import type { PaneDefinition } from './panes/panes.tsx';
 
 // The canonical command: a name plus JSON arguments. Keys, the palette, the
 // terminal line and saved scripts all produce this form and nothing else.
@@ -227,7 +229,16 @@ function newPane(
 }
 
 // The core commands, for the pane kinds this workspace has.
-export function coreCommandsFor(kinds: string[]): CommandSpec[] {
+export function coreCommandsFor(
+  kinds: string[],
+  panes: Record<string, PaneDefinition> = {}
+): CommandSpec[] {
+  const initialize = (state: WorkspaceState) => {
+    const pane = allPanes(state.graph).find(
+      (p) => p.address === state.view.focus
+    );
+    return (pane && panes[pane.kind]?.initialize?.(state, pane)) ?? state;
+  };
   const paneArgs = paneArgsFor(kinds);
   return [
     {
@@ -252,11 +263,13 @@ export function coreCommandsFor(kinds: string[]): CommandSpec[] {
         },
       },
       run: (state, args) =>
-        insertPane(
-          state,
-          args.anchor,
-          args.side,
-          newPane(kinds, state, args, args.anchor)
+        initialize(
+          insertPane(
+            state,
+            args.anchor,
+            args.side,
+            newPane(kinds, state, args, args.anchor)
+          )
         ),
     },
     {
@@ -281,11 +294,13 @@ export function coreCommandsFor(kinds: string[]): CommandSpec[] {
         },
       },
       run: (state, args) =>
-        insertPane(
-          state,
-          args.target,
-          args.direction === 'column' ? 'down' : 'right',
-          newPane(kinds, state, args, args.target)
+        initialize(
+          insertPane(
+            state,
+            args.target,
+            args.direction === 'column' ? 'down' : 'right',
+            newPane(kinds, state, args, args.target)
+          )
         ),
     },
     {
