@@ -5,6 +5,7 @@ import {
   nodeAt,
   propsOf,
   setAt,
+  shown,
   withProp,
   WorkspaceError,
   type CommandSpec,
@@ -41,14 +42,6 @@ export const depthDefinitions: NonNullable<
     inputs: [],
     outputs: [],
     props: [...props],
-  },
-  {
-    context: 'js',
-    category: 'depth',
-    name: 'preview',
-    inputs: [],
-    outputs: [],
-    props: [...previewProps],
   },
 ];
 function fingerprint(state: WorkspaceState) {
@@ -117,7 +110,7 @@ export const depthCommands: CommandSpec[] = [
           args.points
             ? withProp(
                 withProp(
-                  { name: 'depth-preview', type: 'depth:preview' },
+                  shown('depth-preview', {}),
                   previewProps[0],
                   paint(mapOf(state), strokePoints(args.points))
                 ),

@@ -142,8 +142,21 @@ test('picked depth fits to world elevation, previews both panes, then commits on
     'depth.configure --value 0.75 --brush level --strength 1 --low -2 --high 6'
   );
   const base = mapOf(store.getSnapshot());
-  const points: [number, number][] = [[0.5, 0.5]];
-  store.dispatch({ name: 'depth.preview', args: { points } });
+  const points: [number, number][] = [
+    [0.5, 0.5],
+    [0.6, 0.5],
+    [0.7, 0.5],
+  ];
+  for (let count = 1; count <= points.length; count++) {
+    assert.equal(
+      store.dispatch({
+        name: 'depth.preview',
+        args: { points: points.slice(0, count) },
+      }).ok,
+      true
+    );
+    assert.equal(previewOf(store.getSnapshot()).path.length, count);
+  }
   assert.equal(mapOf(store.getSnapshot()), base);
   const preview = previewOf(store.getSnapshot());
   assert.equal(preview.samples[24 * 49 + 24], 0.75);
