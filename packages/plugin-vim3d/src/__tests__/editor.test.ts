@@ -12,6 +12,7 @@ import {
   createWorkspaceStore,
   memoryPersistence,
   nodeAt,
+  layoutOf,
   type WorkspaceExtension,
 } from '@constructive-desktop/plugin-workspace/kit';
 import {
@@ -46,6 +47,14 @@ function make() {
   assert.equal(store.runLine('vim3d').ok, true);
   return { store, persistence };
 }
+
+test('focusing pane-owned scene data is rejected without leaving a renderable layout', () => {
+  const { store } = make();
+  const before = store.hash();
+  assert.equal(store.runLine('focus /vim3d/scene').ok, false);
+  assert.equal(store.hash(), before);
+  assert.ok(layoutOf(store.getSnapshot().graph, store.getSnapshot().view.scope));
+});
 
 test('the starter scene frames all geometry after its storage round trip, without pressing frame', () => {
   const { store } = make();

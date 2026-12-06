@@ -910,6 +910,9 @@ export function focus(state: WorkspaceState, target: string): WorkspaceState {
     };
   }
   requireNode(state.graph, target);
+  // Only visible layout entries can own focus; a pane's saved scene is data.
+  if (!focusOrder(state.graph, parentScope(target)).includes(target))
+    fail('invalid_target', 'Focus a pane or group in the workspace layout.');
   return {
     ...state,
     view: { ...state.view, scope: parentScope(target), focus: target },
