@@ -31,6 +31,7 @@ export function sceneText(map: DepthMap): string {
     'name overview',
     'position 23 22 -27',
     'camera lookat 0 0 0',
+    'view camera overview',
   ].join('\n');
 }
 export const compileMap = (map: DepthMap): Result<CompiledScene> =>

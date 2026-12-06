@@ -6,6 +6,7 @@ import {
   type WorkspaceExtension,
 } from '@constructive-desktop/plugin-workspace/kit';
 import { Heightfield, evaluateFrame } from '@vim3d/core';
+import { Vim3DPlayer } from '@vim3d/threejs';
 import {
   depthCommands,
   depthDefinitions,
@@ -196,4 +197,26 @@ test('terminal JSON points paint the same grid as structured commands and reject
   assert.equal(cli.runLine("depth.stroke --points 'bad JSON'").ok, false);
   assert.equal(cli.runLine("depth.stroke --points '[[2,0]]'").ok, false);
   assert.equal(cli.hash(), hash);
+});
+
+test('the player initially renders through the overview camera above the flat terrain', () => {
+  const compiled = compileMap(initialMap());
+  assert.ok('value' in compiled);
+  let renderedHeight = 0;
+  const player = new Vim3DPlayer(compiled.value, {
+    renderer: {
+      render(_scene, camera) {
+        renderedHeight = camera.position.y;
+      },
+    },
+  });
+  try {
+    assert.ok('value' in player.renderFrame(0));
+    assert.ok(
+      renderedHeight > 10,
+      'the implicit default camera sits at y=0, edge-on to the map'
+    );
+  } finally {
+    player.dispose();
+  }
 });
