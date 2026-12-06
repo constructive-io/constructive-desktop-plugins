@@ -164,6 +164,29 @@ and a prop: `/workspace.focus` is the pane in use (`valueAt`).
 `refer label.prefix /workspace.focus` makes a flow node read it when the flow
 runs.
 
+### A flow that controls the workspace
+
+A flow reads the workspace through references, and changes it through
+`workspace:command` nodes. The value of one is a command line, with `{in}`
+replaced by what is wired into `in`; it gives nothing when its `when` input
+(or prop) is false, 0 or empty. `run` computes the flow, then runs each line
+the command nodes gave as if it were typed, in the order they ran: any
+command of the workspace or of a plugin, so a flow can open, move and size
+panes, set props and drive other plugins.
+
+```
+add-node const:number --name share
+param value 3
+add-node workspace:command --name resize
+param line "set sizes {in},1 --target /split1"
+connect share resize
+run                                  # ran: set sizes 3,1 --target /split1
+```
+
+The run and everything it changed are one undo step. A line that is refused
+refuses the whole run, and a flow cannot run `run`, `undo`, `redo`, `save`
+or `load`. `layout control` builds a flow that lays out its own panes.
+
 ### Subnets and promoted parameters
 
 A subnet is a node with nodes of its own (`type: 'subnet'`, with `nodes` and

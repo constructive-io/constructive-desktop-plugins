@@ -88,4 +88,5 @@ export {
   WORKSPACE_VERSION,
 } from './version.ts';
 export { type PaletteItem, paletteItems, searchPalette } from './palette.ts';
+export { parseLine } from './parse.ts';
 export { keysOf } from './keys.ts';
