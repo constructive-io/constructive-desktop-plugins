@@ -340,7 +340,6 @@ function ScenePane({ store }: PaneProps) {
         renderer: renderer.current,
       });
       controls = new Vim3DViewControls(player, canvas.current, { fly: false });
-      if (savedView.current) controls.setView(savedView.current);
       const resize = () => {
         const element = canvas.current;
         if (!element) return;
@@ -350,12 +349,17 @@ function ScenePane({ store }: PaneProps) {
           Math.max(1, Math.round(r.height * devicePixelRatio)),
           false
         );
-        player.renderFrame(0);
+        const frame = player.renderFrame(0);
+        if ('diagnostics' in frame)
+          throw new Error(frame.diagnostics.map((d) => d.message).join('\n'));
       };
       observer = new ResizeObserver(resize);
       observer.observe(canvas.current);
       resize();
-      if (!savedView.current) controls.frameScene();
+      // The player creates its cameras only when it evaluates a frame.
+      // Restoring a view before resize/render silently does nothing upstream.
+      if (savedView.current) controls.setView(savedView.current);
+      else controls.frameScene();
       setError('');
     } catch (e) {
       observer?.disconnect();
