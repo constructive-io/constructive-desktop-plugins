@@ -174,3 +174,26 @@ test('a manually inserted paint pane can commit its first stroke without a layou
   store.runLine('undo');
   assert.deepEqual(mapOf(store.getSnapshot()), before);
 });
+
+test('terminal JSON points paint the same grid as structured commands and reject malformed input', () => {
+  const cli = makeStore(),
+    api = makeStore();
+  assert.equal(
+    cli.runLine("depth.stroke --points '[[0.2,0.4],[0.8,0.6]]'").ok,
+    true
+  );
+  api.dispatch({
+    name: 'depth.stroke',
+    args: {
+      points: [
+        [0.2, 0.4],
+        [0.8, 0.6],
+      ],
+    },
+  });
+  assert.deepEqual(mapOf(cli.getSnapshot()), mapOf(api.getSnapshot()));
+  const hash = cli.hash();
+  assert.equal(cli.runLine("depth.stroke --points 'bad JSON'").ok, false);
+  assert.equal(cli.runLine("depth.stroke --points '[[2,0]]'").ok, false);
+  assert.equal(cli.hash(), hash);
+});

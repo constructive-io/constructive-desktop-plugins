@@ -100,12 +100,15 @@ function safely(run: () => WorkspaceState): WorkspaceState {
     throw new WorkspaceError('invalid_args', (error as Error).message);
   }
 }
+function strokePoints(value: unknown): Point[] {
+  return (typeof value === 'string' ? JSON.parse(value) : value) as Point[];
+}
 export const depthCommands: CommandSpec[] = [
   {
     name: 'depth.preview',
     summary: 'Preview a stroke in both panes; omit points to discard it.',
     mutates: true,
-    args: { properties: { points: { type: 'array' } } },
+    args: { properties: { points: { type: 'json' } } },
     run: (state, args) =>
       safely(() =>
         setAt(
@@ -116,7 +119,7 @@ export const depthCommands: CommandSpec[] = [
                 withProp(
                   { name: 'depth-preview', type: 'depth:preview' },
                   previewProps[0],
-                  paint(mapOf(state), args.points as Point[])
+                  paint(mapOf(state), strokePoints(args.points))
                 ),
                 previewProps[1],
                 fingerprint(state)
@@ -129,9 +132,9 @@ export const depthCommands: CommandSpec[] = [
     name: 'depth.stroke',
     summary: 'Paint normalized [u,v] points onto the depth map.',
     mutates: true,
-    args: { required: ['points'], properties: { points: { type: 'array' } } },
+    args: { required: ['points'], properties: { points: { type: 'json' } } },
     run: (state, args) =>
-      safely(() => save(state, paint(mapOf(state), args.points as Point[]))),
+      safely(() => save(state, paint(mapOf(state), strokePoints(args.points)))),
   },
   {
     name: 'depth.configure',
