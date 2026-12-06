@@ -6,7 +6,7 @@ export function sceneText(map: DepthMap): string {
   const vertices = map.path.map(([u, v]) => [u * 20 - 10, 0, v * 20 - 10]);
   return [
     'node /geo/terrain geo:heightfield',
-    `set /geo/terrain grid ${JSON.stringify(heightGrid(map))}`,
+    `set /geo/terrain/grid ${JSON.stringify(heightGrid(map))}`,
     'add geo',
     'name terrain',
     'diffuse 0.15 0.65 0.65 1',
@@ -15,8 +15,8 @@ export function sceneText(map: DepthMap): string {
     ...(vertices.length > 1
       ? [
           'node /geo/stroke geo:drape',
-          `set /geo/stroke feature ${JSON.stringify({ kind: 'curve', vertices })}`,
-          'set /geo/stroke offset 0.06',
+          `set /geo/stroke/feature ${JSON.stringify({ kind: 'curve', vertices })}`,
+          'set /geo/stroke/offset 0.06',
           'connect /geo/terrain/heightfield /geo/stroke/heightfield',
           'add geo',
           'name stroke',
