@@ -96,12 +96,16 @@ const own: NodeType[] = [
       { name: 'when', type: 'boolean', default: true },
     ],
     // The line with {in} put in, or nothing when `when` is false, 0 or empty.
-    impl: (inputs, { line, when }) => ({
-      value:
-        ('when' in inputs ? inputs.when : when) && line
-          ? String(line).replaceAll('{in}', String(inputs.in ?? ''))
-          : null,
-    }),
+    impl: (inputs, { line, when }) => {
+      // The text "false" is false, as it is when typed for the prop.
+      const on = 'when' in inputs ? inputs.when : when;
+      return {
+        value:
+          on && on !== 'false' && line
+            ? String(line).replaceAll('{in}', String(inputs.in ?? ''))
+            : null,
+      };
+    },
   },
 ];
 
