@@ -84,8 +84,8 @@ importers:
         specifier: ^0.17.0
         version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       '@fbp/evaluator':
-        specifier: 2.1.1
-        version: 2.1.1
+        specifier: 2.1.2
+        version: 2.1.2
       '@fbp/spec':
         specifier: ^2.1.1
         version: 2.1.1
@@ -118,11 +118,11 @@ importers:
         specifier: ^0.17.0
         version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       '@fbp/evaluator':
-        specifier: ^2.1.1
-        version: 2.1.1
+        specifier: ^2.1.2
+        version: 2.1.2
       '@fbp/examples':
-        specifier: ^0.6.2
-        version: 0.6.2
+        specifier: ^0.6.3
+        version: 0.6.3
       '@fbp/spec':
         specifier: ^2.1.1
         version: 2.1.1
@@ -298,8 +298,8 @@ importers:
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
       '@fbp/evaluator':
-        specifier: 2.1.1
-        version: 2.1.1
+        specifier: 2.1.2
+        version: 2.1.2
       '@tailwindcss/vite':
         specifier: ^4.1.0
         version: 4.3.5(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
@@ -905,11 +905,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fbp/evaluator@2.1.1':
-    resolution: {integrity: sha512-r24DsGOu8GJeXtHC+BtQ5pSBKcjbWdQjebAGkv8qzJ3K7Qc+RrkxLthTIuR9GP9ddlSjBd9Rd003gnFzIvcuMg==}
+  '@fbp/evaluator@2.1.2':
+    resolution: {integrity: sha512-ZTb76pQsyY60bU5KWJsbdeZ7BqoRS4xp/y3ITKxQt1+1z/8Ha2pShDrKn6OZX8xpDXCuD+e/GJB8SeGZawgMiQ==}
 
-  '@fbp/examples@0.6.2':
-    resolution: {integrity: sha512-D9I24KZ+5scMeKhbhYnWJtecy8tkzrnl3CYn+Jb72c7jRJpgDBCu3xRvHBmXWS0bikAm1VnygEzeAwqjiQMKeg==}
+  '@fbp/examples@0.6.3':
+    resolution: {integrity: sha512-lN4Eek24WOwzVKt5JEuj5rlIK6+wNEJY4aB9kyJuuzlfjH/fUECZ1BXfRxm8yZfJtpxjUnGPu46Nk18oFpKi5g==}
 
   '@fbp/spec@2.1.1':
     resolution: {integrity: sha512-L2KIuSv+7TmVzqrsE+Joz4dyuswPUwE0FsHhaSrdx0kSqgGBG5auV4tykk7fSvzbRaVVEA+nQ7cr/Es74rpJvA==}
@@ -5980,11 +5980,11 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fbp/evaluator@2.1.1':
+  '@fbp/evaluator@2.1.2':
     dependencies:
       '@fbp/spec': 2.1.1
 
-  '@fbp/examples@0.6.2':
+  '@fbp/examples@0.6.3':
     dependencies:
       '@fbp/spec': 2.1.1
 

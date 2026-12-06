@@ -11,8 +11,8 @@
   },
   "dependencies": {
     "@constructive-io/sdk": "1.24.0",
-    "@fbp/evaluator": "^2.1.1",
-    "@fbp/examples": "^0.6.2",
+    "@fbp/evaluator": "^2.1.2",
+    "@fbp/examples": "^0.6.3",
     "@fbp/spec": "^2.1.1",
     "@fbp/types": "^2.0.2"
   },
