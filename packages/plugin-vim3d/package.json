@@ -22,16 +22,16 @@
   "dependencies": {
     "@fbp/spec": "^2.1.1",
     "@fbp/types": "^2.0.2",
+    "@types/three": "^0.170.0",
     "@vim3d/core": "0.16.0",
     "@vim3d/threejs": "0.17.0",
-    "three": "^0.185.1"
+    "three": "^0.170.0"
   },
   "devDependencies": {
     "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk",
     "@constructive-desktop/plugin-workspace": "workspace:*",
     "@constructive-desktop/plugin-flow-graph": "workspace:*",
     "@tailwindcss/vite": "^4.1.0",
-    "@types/three": "^0.185.4",
     "@vitejs/plugin-react": "^5.0.0",
     "lucide-react": "^1.16.0",
     "react": "^19.2.6",

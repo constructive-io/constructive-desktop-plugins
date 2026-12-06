@@ -296,8 +296,8 @@ export default function WorkspaceScreen({
       listen(event);
       if (event.defaultPrevented) event.stopPropagation();
     };
-    document.addEventListener('keydown', editorKeys, true);
     document.addEventListener('keydown', workspaceKeys, true);
+    document.addEventListener('keydown', editorKeys, true);
     document.addEventListener('keydown', listen);
     return () => {
       document.removeEventListener('keydown', editorKeys, true);

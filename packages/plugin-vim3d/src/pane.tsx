@@ -53,6 +53,7 @@ export function Vim3DPane({ store, pane }: PaneProps) {
   useEffect(
     () => () => {
       renderer.current?.dispose();
+      renderer.current = null;
     },
     []
   );
@@ -288,10 +289,7 @@ export function Vim3DPane({ store, pane }: PaneProps) {
           onKeyUp={() => flushView.current?.()}
           onBlur={() => flushView.current?.()}
         />
-        <div
-          ref={overlay}
-          className="pointer-events-none absolute inset-0"
-        />
+        <div ref={overlay} className="pointer-events-none absolute inset-0" />
       </div>
       <div className="border-t border-border px-3 py-1 text-xs text-muted-foreground">
         {view.selection || 'Vim3D'} · {active ? 'Active pane' : 'Inactive'} · :
