@@ -94,6 +94,12 @@ extension's pane kinds are accepted by `insert` and `split`, and its commands
 get help, completion, undo and key bindings like the built-in ones.
 `plugin-data-studio` is the worked example.
 
+An extension can list in-flight context paths in `transient`, for example
+`transient: ['/workspace/depth-preview']`. They still live in the FBP graph
+while interacting, but the store omits them from saves, loads and undo/redo
+snapshots. Only paths under `/workspace/` are allowed; authored data stays
+durable. Extensions that do not opt in keep their existing behavior.
+
 An extension can name the Workspace version it was built for:
 `workspaceVersion: 1` (`WORKSPACE_VERSION` in the kit when it was written). A
 Desktop plugin offered as a pane can set the same field. Workspace does not

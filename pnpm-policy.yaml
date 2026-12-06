@@ -33,7 +33,7 @@ allowBuilds: []
 # `pnpm approve-builds`: it writes outside the managed block and fails policy:check.
 settings:
   allowBuilds:
-    "@parcel/watcher": false # prebuilt binary ships as an optional dep
+    '@parcel/watcher': false # prebuilt binary ships as an optional dep
     esbuild: false # prebuilt binary ships as an optional dep
     nx: false # prebuilt binary ships as an optional dep
     unrs-resolver: false # prebuilt binary ships as an optional dep
@@ -66,23 +66,26 @@ exceptions: []
 # actually resolves (plus explicit `packages:` claims) out of pnpm-workspace.yaml;
 # the committed file is generated against a scaffolded workspace's lockfile.
 scopes:
-  - "@constructive-io"
-  - "@constructive-db"
-  - "@launchql"
-  - "@pgpm"
-  - "@pgpmjs"
-  - "@pgsql"
+  - '@constructive-io'
+  - '@constructive-db'
+  - '@launchql'
+  - '@pgpm'
+  - '@pgpmjs'
+  - '@pgsql'
 # Our first-party names published after the pinned inventories above were
 # generated. A scope glob covers a scope forever, but an unscoped name is exempt
 # only once an inventory refresh has been published and re-pinned here; until
 # then it is claimed by hand so a fresh scaffold installs on the day it is made.
 packages:
-  - "@agentic-kit/metering"
-  - "@fbp/examples"
-  - "@fbp/tree"
+  - '@vim3d/core'
+  - '@vim3d/parser'
+  - '@vim3d/threejs'
+  - '@agentic-kit/metering'
+  - '@fbp/examples'
+  - '@fbp/tree'
   - blocks-renderer
   - graphile-scoped-introspection
   - graphile-storage-registry
 inventory:
-  - "@constructive-io/pnpm-policy/inventory.json"
+  - '@constructive-io/pnpm-policy/inventory.json'
 intersect: true

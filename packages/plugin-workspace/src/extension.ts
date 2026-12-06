@@ -19,6 +19,9 @@ export type WorkspaceExtension = {
   layouts?: Record<string, Layout>;
   // The types of the nodes it keeps in its folder, as FBP definitions.
   definitions?(): NodeDefinition[];
+  // In-flight view-state paths under /workspace/, omitted from saved workspaces
+  // and undo/redo snapshots. Live state still lives in the single FBP graph.
+  transient?: readonly string[];
   // The thing selected in this extension's panes, if any. Panes of other
   // extensions show and edit it without knowing where it came from.
   selection?(state: WorkspaceState): Selected | null;

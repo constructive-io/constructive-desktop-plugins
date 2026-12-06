@@ -15,7 +15,7 @@ allowBuilds:
   nx: false
   unrs-resolver: false
 
-# Exempt from the wait: 6 scope glob(s), 36 first-party package(s).
+# Exempt from the wait: 6 scope glob(s), 39 first-party package(s).
 # First-party membership comes from the inventory and the names claimed in pnpm-policy.yaml.
 minimumReleaseAgeExclude:
   - "@constructive-db/*"
@@ -31,6 +31,9 @@ minimumReleaseAgeExclude:
   - "@fbp/spec"
   - "@fbp/tree"
   - "@fbp/types"
+  - "@vim3d/core"
+  - "@vim3d/parser"
+  - "@vim3d/threejs"
   - blocks-renderer
   - gql-ast
   - graphile-bucket-provisioner-plugin
