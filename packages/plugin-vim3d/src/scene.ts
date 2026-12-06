@@ -21,11 +21,10 @@ name sun
 light directional
 position -20 35 -30
 diffuse 1 1 1 1
-add cam
-name overview
+s /obj/Cam0
 position 29 23 -37
 camera lookat 4 3 0
-view camera overview`;
+view camera Cam0`;
 
 export function compileText(text: string): StorageGraph {
   const result = compileScene({ path: 'scene.vim3d', text });

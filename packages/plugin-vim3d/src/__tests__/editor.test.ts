@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Vim3DPlayer } from '@vim3d/threejs';
+import { Frustum, Matrix4, Vector3 } from 'three';
 import {
   evaluateFrame,
   fromStorageGraph,
@@ -44,6 +46,35 @@ function make() {
   assert.equal(store.runLine('vim3d').ok, true);
   return { store, persistence };
 }
+
+test('the starter scene frames all geometry after its storage round trip, without pressing frame', () => {
+  const { store } = make();
+  const compiled = fromStorageGraph(
+    sceneOf(store.getSnapshot(), paneOf(store.getSnapshot()))
+  );
+  assert.ok('value' in compiled);
+  const player = new Vim3DPlayer(compiled.value, { renderer: { render() {} } });
+  try {
+    assert.ok('value' in player.renderFrame(0));
+    const camera = player.getSceneCamera();
+    assert.ok(camera);
+    camera.updateMatrixWorld(true);
+    const frustum = new Frustum().setFromProjectionMatrix(
+      new Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse
+      )
+    );
+    const bounds = player.adapter.bounds();
+    assert.equal(bounds.isEmpty(), false);
+    for (const x of [bounds.min.x, bounds.max.x])
+      for (const y of [bounds.min.y, bounds.max.y])
+        for (const z of [bounds.min.z, bounds.max.z])
+          assert.equal(frustum.containsPoint(new Vector3(x, y, z)), true);
+  } finally {
+    player.dispose();
+  }
+});
 
 test('control nudges apply relative edits at full paths, preserve other objects and undo atomically', () => {
   const { store } = make();
