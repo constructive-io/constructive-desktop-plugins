@@ -349,3 +349,21 @@ test('open in graph reveals an existing graph pane inside a different group', ()
   assert.equal(store.getSnapshot().view.focus, '/inspect/flows');
   assert.equal(layoutOf(store.getSnapshot().graph, '/inspect').type, 'pane');
 });
+
+test('restoring a file that differs only in viewer state is still one undo step', () => {
+  const { store } = make();
+  const pane = paneOf(store.getSnapshot());
+  const original = store.hash();
+  const graph = JSON.parse(JSON.stringify(store.getSnapshot().graph));
+  assert.equal(store.runLine('vim3d.mode rotate').ok, true);
+  assert.equal(
+    store.dispatch({ name: 'vim3d.restore', args: { graph } }).ok,
+    true
+  );
+  assert.equal(editorView(store.getSnapshot(), pane).mode, undefined);
+  assert.equal(store.runLine('undo').ok, true);
+  assert.equal(editorView(store.getSnapshot(), pane).mode, 'rotate');
+  assert.ok(sceneOf(store.getSnapshot(), pane));
+  assert.equal(store.runLine('redo').ok, true);
+  assert.equal(store.hash(), original);
+});

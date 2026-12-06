@@ -326,6 +326,7 @@ export const vim3dCommands: CommandSpec[] = [
     summary:
       'Restore a whole .fbp workspace, including its scenes and active pane.',
     mutates: true,
+    history: 'always',
     args: { properties: { graph: { type: 'object' } }, required: ['graph'] },
     run: (_state, args) => {
       const graph = args.graph as Graph;

@@ -57,6 +57,8 @@ export type CommandSpec = {
   args: ArgsSchema;
   positional?: string[];
   mutates: boolean;
+  // File restores are undoable even when they only replace workspace context.
+  history?: 'always';
   // Handled by the store, not by `run`: history and persistence.
   effect?: 'undo' | 'redo' | 'save' | 'load' | 'status';
   paneKinds?: string[];

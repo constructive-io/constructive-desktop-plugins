@@ -276,7 +276,8 @@ export function createWorkspaceStore(
       // only a change outside the workspace context is.
       const data = (path: string) =>
         path !== '/workspace' && !path.startsWith('/workspace/');
-      if (changedPaths(state.graph, settled(result.state).graph).some(data)) {
+      const changes = changedPaths(state.graph, settled(result.state).graph);
+      if (changes.some(data) || (spec.history === 'always' && changes.length)) {
         undo.push(snapshot(state));
         redo = [];
       }
