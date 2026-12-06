@@ -1,7 +1,7 @@
 # Depth paint (experimental spike)
 
-A small Workspace plugin: a 2D numeric depth-map editor beside a Vim3D terrain
-pane. Desktop core and Vim3D source are unchanged. Install at build time like
+A small Workspace plugin: an elevation picker, a 2D numeric depth-map editor and
+a larger live Vim3D terrain pane. Desktop core and Vim3D source are unchanged. Install at build time like
 the other first-party plugins, or run its independent browser harness:
 
 ```sh
@@ -11,10 +11,13 @@ pnpm --filter @constructive-desktop/plugin-depth-paint dev
 pnpm --filter @constructive-desktop/plugin-depth-paint test
 ```
 
-Paint raises or lowers terrain; flatten copies the stroke's starting sample,
+Pick a color's brightness (0…1) or a depth with the slider; the level brush
+blends toward that value, fitted to the numeric low/high elevation range.
+Strength 1 paints the selected height at the brush center.
+Raise/lower add/subtract depth; flatten copies the stroke's starting sample,
 and smooth blends toward a pre-stamp 3×3 average. Radius and strength are
-normalized. The preview updates while drawing; releasing commits one command
-and updates Vim3D. Pointer cancellation discards the preview. Undo, redo,
+normalized. Both panes update while drawing; releasing commits one command.
+Pointer cancellation discards the preview in both panes. Undo, redo,
 Workspace save/load and hashes include the map. The last stroke is also drawn
 as a curve projected onto the terrain's actual triangles, not a separate
 approximate height calculation. Drag the 3D canvas to orbit; scroll to zoom.
@@ -23,6 +26,9 @@ approximate height calculation. Drag the 3D canvas to orbit; scroll to zoom.
 
 `/depth/map` is a typed `depth:map` FBP node, with one `map` object property.
 `mapOf(state)` from `@constructive-desktop/plugin-depth-paint/state` reads it.
+In-flight previews live at `/workspace/depth-preview` in the same typed graph;
+`previewOf(state)` reads the effective map. They do not add undo steps, are
+cleared before stroke commit, and are ignored after an external map edit.
 `heightGrid(map)` from `@constructive-desktop/plugin-depth-paint/model` returns
 the **published Vim3D `HeightGrid` contract**:
 
@@ -39,7 +45,7 @@ existing state helpers; there is no new flow evaluator or side-channel bus.
 
 ```text
 layout depth-paint
-depth.configure --low -2 --high 8 --brush raise --radius 0.12 --strength 0.15
+depth.configure --low -2 --high 8 --brush level --value 0.7 --radius 0.12 --strength 0.4
 depth.stroke --points '[[0.2,0.4],[0.8,0.6]]'
 save terrain
 undo
@@ -56,8 +62,9 @@ build-time installed list. `depthPaintPlugin` supplies its own Workspace screen.
 
 - Fixed 49×49 interactive grid; imported maps are bounded to 129×129.
 - Brush work visits only a stamp's bounds and interpolates sparse events.
-  Drawing is capped at one animation-frame preview; history and scene compilation
-  run once per completed stroke, not once per pixel or pointer event.
+  Both pane previews and scene compilation are capped at one animation frame,
+  not once per pixel or pointer event; history records one completed stroke.
+  The WebGL context and orbit view are reused across previews.
 - The published `@vim3d/core` 0.10.0 heightfield and drape nodes do the geometry
   work. Webby's projection-map and terraform nodes are separate upstream work;
   this spike does not pretend they are already in that release.

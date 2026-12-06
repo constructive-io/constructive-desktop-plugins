@@ -12,6 +12,8 @@ import {
   depthLayouts,
   KINDS,
   mapOf,
+  previewOf,
+  finishStroke,
 } from '../commands.ts';
 import { checkedMap, fit, heightGrid, initialMap, paint } from '../field.ts';
 import { compileMap } from '../scene.ts';
@@ -131,4 +133,33 @@ test('Vim3D evaluates the painted terrain and reprojects a 2D path onto its rend
     assert.ok(Math.abs(y - field.sampleHeight(x, z) - 0.06) < 1e-7);
   assert.equal(field.sampleHeight(-10, -10), map.low);
   assert.ok(field.sampleHeight(0, 0) > map.low);
+});
+
+test('picked depth fits to world elevation, previews both panes, then commits one undo step', () => {
+  const store = makeStore();
+  store.runLine(
+    'depth.configure --value 0.75 --brush level --strength 1 --low -2 --high 6'
+  );
+  const base = mapOf(store.getSnapshot());
+  const points: [number, number][] = [[0.5, 0.5]];
+  store.dispatch({ name: 'depth.preview', args: { points } });
+  assert.equal(mapOf(store.getSnapshot()), base);
+  const preview = previewOf(store.getSnapshot());
+  assert.equal(preview.samples[24 * 49 + 24], 0.75);
+  assert.equal(heightGrid(preview).heights[24 * 49 + 24], 4);
+  assert.deepEqual(store.issues(), []);
+  assert.equal(finishStroke(store, base, points)?.ok, true);
+  assert.deepEqual(mapOf(store.getSnapshot()), preview);
+  store.runLine('undo');
+  assert.deepEqual(previewOf(store.getSnapshot()), base);
+  store.runLine('redo');
+  assert.deepEqual(previewOf(store.getSnapshot()), preview);
+  const next = mapOf(store.getSnapshot());
+  store.dispatch({ name: 'depth.preview', args: { points: [[0.1, 0.1]] } });
+  finishStroke(store, next, null);
+  assert.equal(previewOf(store.getSnapshot()), next);
+  store.dispatch({ name: 'depth.preview', args: { points } });
+  store.runLine('depth.configure --value 0.1');
+  assert.equal(finishStroke(store, next, points), null);
+  assert.equal(mapOf(store.getSnapshot()).value, 0.1);
 });

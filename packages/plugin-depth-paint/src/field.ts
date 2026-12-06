@@ -1,7 +1,7 @@
 import type { HeightGrid } from '@vim3d/core';
 
 export type Point = [number, number];
-export type Brush = 'raise' | 'lower' | 'flatten' | 'smooth';
+export type Brush = 'level' | 'raise' | 'lower' | 'flatten' | 'smooth';
 export type DepthMap = {
   columns: number;
   rows: number;
@@ -11,10 +11,17 @@ export type DepthMap = {
   radius: number;
   strength: number;
   brush: Brush;
+  value: number;
   path: Point[];
 };
 
-export const BRUSHES: Brush[] = ['raise', 'lower', 'flatten', 'smooth'];
+export const BRUSHES: Brush[] = [
+  'level',
+  'raise',
+  'lower',
+  'flatten',
+  'smooth',
+];
 export const clamp = (n: number) => Math.min(1, Math.max(0, n));
 export const fit = (n: number, low: number, high: number) =>
   low + n * (high - low);
@@ -26,7 +33,8 @@ export const initialMap = (): DepthMap => ({
   high: 6,
   radius: 0.12,
   strength: 0.15,
-  brush: 'raise',
+  brush: 'level',
+  value: 0.7,
   path: [],
 });
 
@@ -64,6 +72,7 @@ export function checkedMap(value: unknown): DepthMap {
     !unit(m.radius) ||
     m.radius < 0.01 ||
     !unit(m.strength) ||
+    !unit(m.value) ||
     !BRUSHES.includes(m.brush) ||
     !Array.isArray(m.path) ||
     m.path.length > 4096 ||
@@ -107,7 +116,7 @@ export function paint(map: DepthMap, points: Point[]): DepthMap {
         if (d > 1) continue;
         const i = z * map.columns + x;
         const weight = (1 - d) ** 2 * (3 - 2 * (1 - d)) * map.strength;
-        let target = flatten;
+        let target = map.brush === 'level' ? map.value : flatten;
         if (map.brush === 'smooth') {
           let sum = 0,
             count = 0;

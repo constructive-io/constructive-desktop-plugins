@@ -5,27 +5,21 @@ import {
   useSyncExternalStore,
   type PointerEvent,
 } from 'react';
-import { Mountain, Paintbrush } from 'lucide-react';
+import { Mountain, Paintbrush, Palette } from 'lucide-react';
+import { WebGLRenderer } from 'three';
 import type {
   PaneDefinition,
   PaneProps,
 } from '@constructive-desktop/plugin-workspace/kit';
 import { Vim3DPlayer, Vim3DViewControls, type ViewState } from '@vim3d/threejs';
-import { mapOf } from './commands.ts';
-import {
-  BRUSHES,
-  clamp,
-  fit,
-  paint,
-  type DepthMap,
-  type Point,
-} from './field.ts';
+import { finishStroke, mapOf, previewOf } from './commands.ts';
+import { BRUSHES, clamp, fit, type DepthMap, type Point } from './field.ts';
 import { compileMap } from './scene.ts';
 
 const button =
   'rounded border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-40';
 function useMap(store: PaneProps['store']) {
-  return mapOf(useSyncExternalStore(store.subscribe, store.getSnapshot));
+  return previewOf(useSyncExternalStore(store.subscribe, store.getSnapshot));
 }
 function draw(canvas: HTMLCanvasElement, map: DepthMap) {
   const ctx = canvas.getContext('2d');
@@ -51,6 +45,7 @@ function PaintPane({ store }: PaneProps) {
   useEffect(
     () => () => {
       if (raf.current !== null) cancelAnimationFrame(raf.current);
+      if (gesture.current) store.dispatch({ name: 'depth.preview' });
     },
     []
   );
@@ -71,10 +66,12 @@ function PaintPane({ store }: PaneProps) {
       raf.current = null;
       if (!gesture.current) return;
       try {
-        draw(
-          canvas.current,
-          paint(gesture.current.base, gesture.current.points)
-        );
+        if (mapOf(store.getSnapshot()) !== gesture.current.base) return;
+        const result = store.dispatch({
+          name: 'depth.preview',
+          args: { points: [...gesture.current.points] },
+        });
+        if (result.ok === false) setError(result.error.message);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -84,14 +81,15 @@ function PaintPane({ store }: PaneProps) {
     const held = gesture.current;
     if (!held || held.id !== e.pointerId) return;
     gesture.current = null;
+    if (raf.current !== null) cancelAnimationFrame(raf.current);
+    raf.current = null;
     // Do not overwrite an external edit made while the pointer was held.
-    if (!cancel && mapOf(store.getSnapshot()) === held.base) {
-      const result = store.dispatch({
-        name: 'depth.stroke',
-        args: { points: held.points },
-      });
-      setError(result.ok === false ? result.error.message : '');
-    }
+    const result = finishStroke(
+      store,
+      held.base,
+      cancel ? null : [...held.points, point(e)]
+    );
+    setError(result?.ok === false ? result.error.message : '');
     draw(canvas.current, mapOf(store.getSnapshot()));
     if (e.currentTarget.hasPointerCapture(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -105,7 +103,8 @@ function PaintPane({ store }: PaneProps) {
       <div>
         <h2 className="text-sm font-medium">Paint elevation</h2>
         <p className="mt-1 text-muted-foreground">
-          Black is low. White is high. One stroke is one undo step.
+          Pick a depth in the picker pane, then paint. One stroke is one undo
+          step.
         </p>
       </div>
       <div className="flex flex-wrap gap-1">
@@ -142,32 +141,10 @@ function PaintPane({ store }: PaneProps) {
             className="block w-full"
             type="range"
             min="0.01"
-            max="0.5"
+            max="1"
             step="0.01"
             value={map.strength}
             onChange={(e) => configure({ strength: Number(e.target.value) })}
-          />
-        </label>
-        <label>
-          Low elevation{' '}
-          <input
-            aria-label="Low elevation"
-            key={`low-${map.low}`}
-            className="mt-1 w-full rounded border border-border bg-background p-1"
-            type="number"
-            defaultValue={map.low}
-            onBlur={(e) => configure({ low: Number(e.target.value) })}
-          />
-        </label>
-        <label>
-          High elevation{' '}
-          <input
-            aria-label="High elevation"
-            key={`high-${map.high}`}
-            className="mt-1 w-full rounded border border-border bg-background p-1"
-            type="number"
-            defaultValue={map.high}
-            onBlur={(e) => configure({ high: Number(e.target.value) })}
           />
         </label>
       </div>
@@ -238,11 +215,110 @@ function PaintPane({ store }: PaneProps) {
   );
 }
 
+function PickerPane({ store }: PaneProps) {
+  const map = useMap(store);
+  const [error, setError] = useState('');
+  const configure = (args: Record<string, string | number>) => {
+    const result = store.dispatch({ name: 'depth.configure', args });
+    setError(result.ok === false ? result.error.message : '');
+  };
+  const gray = Math.round(map.value * 255)
+    .toString(16)
+    .padStart(2, '0');
+  return (
+    <div className="flex h-full flex-col gap-4 overflow-auto p-4 text-xs">
+      <h2 className="text-sm font-medium">Elevation picker</h2>
+      <p className="text-muted-foreground">
+        Black is low. White is high. Color brightness becomes a numeric depth.
+      </p>
+      <label>
+        Elevation color
+        <input
+          aria-label="Elevation color"
+          type="color"
+          className="mt-2 h-20 w-full cursor-pointer"
+          value={`#${gray}${gray}${gray}`}
+          onChange={(e) => {
+            const rgb = e.target.value
+              .slice(1)
+              .match(/../g)
+              .map((n) => parseInt(n, 16) / 255);
+            configure({
+              value: rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722,
+              brush: 'level',
+            });
+          }}
+        />
+      </label>
+      <label>
+        Selected depth
+        <input
+          aria-label="Selected depth"
+          type="range"
+          className="mt-2 block w-full"
+          min="0"
+          max="1"
+          step="0.01"
+          value={map.value}
+          onChange={(e) =>
+            configure({ value: Number(e.target.value), brush: 'level' })
+          }
+        />
+      </label>
+      <p className="font-mono">
+        {map.value.toFixed(3)} → elevation{' '}
+        {fit(map.value, map.low, map.high).toFixed(3)}
+      </p>
+      <div className="flex gap-2">
+        {[0, 0.5, 1].map((value) => (
+          <button
+            key={value}
+            className={button}
+            onClick={() => configure({ value, brush: 'level' })}
+          >
+            {value === 0 ? 'Low' : value === 1 ? 'High' : 'Middle'}
+          </button>
+        ))}
+      </div>
+      {(['low', 'high'] as const).map((key) => (
+        <label key={key}>
+          {key === 'low' ? 'Low elevation' : 'High elevation'}
+          <input
+            aria-label={key === 'low' ? 'Low elevation' : 'High elevation'}
+            key={`${key}-${map[key]}`}
+            className="mt-1 w-full rounded border border-border bg-background p-1"
+            type="number"
+            defaultValue={map[key]}
+            onBlur={(e) => configure({ [key]: Number(e.target.value) })}
+          />
+        </label>
+      ))}
+      <p className="text-muted-foreground">
+        The level brush blends toward this depth. Increase strength to paint the
+        chosen height directly.
+      </p>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ScenePane({ store }: PaneProps) {
   const map = useMap(store);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState('');
   const savedView = useRef<ViewState>(null);
+  const renderer = useRef<WebGLRenderer>(null);
+  useEffect(
+    () => () => {
+      renderer.current?.dispose();
+      renderer.current = null;
+    },
+    []
+  );
   useEffect(() => {
     const compiled = compileMap(map);
     if ('diagnostics' in compiled) {
@@ -253,20 +329,33 @@ function ScenePane({ store }: PaneProps) {
       controls: Vim3DViewControls,
       observer: ResizeObserver;
     try {
-      player = new Vim3DPlayer(compiled.value, { canvas: canvas.current });
+      // Reuse a single WebGL context through live previews; only the scene's
+      // geometry/materials are replaced, and are disposed with the old player.
+      renderer.current ??= new WebGLRenderer({
+        canvas: canvas.current,
+        antialias: true,
+      });
+      player = new Vim3DPlayer(compiled.value, {
+        canvas: canvas.current,
+        renderer: renderer.current,
+      });
       controls = new Vim3DViewControls(player, canvas.current, { fly: false });
       if (savedView.current) controls.setView(savedView.current);
       const resize = () => {
         const element = canvas.current;
         if (!element) return;
         const r = element.getBoundingClientRect();
-        element.width = Math.max(1, Math.round(r.width * devicePixelRatio));
-        element.height = Math.max(1, Math.round(r.height * devicePixelRatio));
+        renderer.current.setSize(
+          Math.max(1, Math.round(r.width * devicePixelRatio)),
+          Math.max(1, Math.round(r.height * devicePixelRatio)),
+          false
+        );
         player.renderFrame(0);
       };
       observer = new ResizeObserver(resize);
       observer.observe(canvas.current);
       resize();
+      if (!savedView.current) controls.frameScene();
       setError('');
     } catch (e) {
       observer?.disconnect();
@@ -309,6 +398,11 @@ function ScenePane({ store }: PaneProps) {
 }
 
 export const depthPanes: Record<string, PaneDefinition> = {
+  'depth.picker': {
+    title: 'Elevation picker',
+    icon: Palette,
+    Visual: PickerPane,
+  },
   'depth.paint': { title: 'Depth map', icon: Paintbrush, Visual: PaintPane },
   'depth.scene': { title: 'Vim3D terrain', icon: Mountain, Visual: ScenePane },
 };
