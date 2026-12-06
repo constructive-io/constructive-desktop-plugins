@@ -88,7 +88,8 @@ export type FlowDoc = {
 type FlowView = Pick<FlowDoc, 'selected' | 'values' | 'scope' | 'source'>;
 
 // The subnets made into types: the graph's own definitions.
-const typesOf = (state: WorkspaceState) => definitionsOf(state);
+const typesOf = (state: WorkspaceState) =>
+  definitionsOf(state).filter((d) => d.context === CONTEXT);
 
 // What @fbp/spec refuses is refused as a command is.
 const converted = (convert: () => Graph): Graph => {
@@ -128,7 +129,9 @@ export const flowOf = (state: WorkspaceState): FlowDoc => {
   // The flow as a graph of its own, of the context its definitions are of.
   const view = viewOf<FlowView>(state, ID);
   const external = view?.source && nodeAt(state.graph, view.source);
-  const types = typesOf(state);
+  const types = definitionsOf(state).filter(
+    (d) => d.context === (external ? external.context : CONTEXT)
+  );
   const root: Graph = external
     ? {
         context: external.context,

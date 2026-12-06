@@ -53,7 +53,9 @@ test('focusing pane-owned scene data is rejected without leaving a renderable la
   const before = store.hash();
   assert.equal(store.runLine('focus /vim3d/scene').ok, false);
   assert.equal(store.hash(), before);
-  assert.ok(layoutOf(store.getSnapshot().graph, store.getSnapshot().view.scope));
+  assert.ok(
+    layoutOf(store.getSnapshot().graph, store.getSnapshot().view.scope)
+  );
 });
 
 test('the starter scene frames all geometry after its storage round trip, without pressing frame', () => {
@@ -320,4 +322,19 @@ test('open in graph shows the original scene in Flows and keeps it read-only', (
   assert.equal(store.hash(`${pane.address}/scene`), hash);
   assert.equal(store.runLine('graph.open').ok, true);
   assert.equal(flowOf(store.getSnapshot()).source, undefined);
+});
+
+test('Vim3D scene definitions never become addable JavaScript flow types', () => {
+  const { store } = make();
+  assert.equal(store.runLine('vim3d.graph').ok, true);
+  const sceneType = flowOf(store.getSnapshot()).types[0];
+  assert.equal(sceneType.context, 'vim3d');
+  assert.equal(store.runLine('graph.open').ok, true);
+  assert.ok(flowOf(store.getSnapshot()).types.every((d) => d.context === 'js'));
+  assert.equal(
+    store.runLine(`add-node ${sceneType.category}:${sceneType.name}`).ok,
+    false
+  );
+  assert.equal(store.runLine('add-node const:number --name n').ok, true);
+  assert.equal(store.runLine('graph.run').ok, true);
 });
