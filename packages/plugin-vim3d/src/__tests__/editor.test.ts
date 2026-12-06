@@ -338,3 +338,14 @@ test('Vim3D scene definitions never become addable JavaScript flow types', () =>
   assert.equal(store.runLine('add-node const:number --name n').ok, true);
   assert.equal(store.runLine('graph.run').ok, true);
 });
+
+test('open in graph reveals an existing graph pane inside a different group', () => {
+  const { store } = make();
+  assert.equal(store.runLine('vim3d.graph').ok, true);
+  assert.equal(store.runLine('group /flows --name inspect').ok, true);
+  assert.equal(store.runLine('focus /vim3d').ok, true);
+  assert.equal(store.runLine('vim3d.graph').ok, true);
+  assert.equal(store.getSnapshot().view.scope, '/inspect');
+  assert.equal(store.getSnapshot().view.focus, '/inspect/flows');
+  assert.equal(layoutOf(store.getSnapshot().graph, '/inspect').type, 'pane');
+});

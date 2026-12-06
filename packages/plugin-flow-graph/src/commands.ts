@@ -824,7 +824,7 @@ const graphCommandSpecs: CommandSpec[] = [
     args: {
       properties: { source: { type: 'string' }, node: { type: 'string' } },
     },
-    run: (state, args) => {
+    run: (state, args, ctx) => {
       const source = args.source && nodeAt(state.graph, args.source);
       if (args.source && (!source || !source.nodes || !source.edges))
         throw new WorkspaceError(
@@ -846,7 +846,7 @@ const graphCommandSpecs: CommandSpec[] = [
       );
       const pane = allPanes(next.graph).find((p) => p.kind === CANVAS);
       return pane
-        ? { ...next, view: { ...next.view, focus: pane.address } }
+        ? ctx.run(next, `focus ${JSON.stringify(pane.address)}`)
         : insertPane(next, null, 'right', { kind: CANVAS, name: 'flows' });
     },
   },
