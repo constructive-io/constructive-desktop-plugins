@@ -98,7 +98,7 @@ const own: NodeType[] = [
     // The line with {in} put in, or nothing when `when` is false, 0 or empty.
     impl: (inputs, { line, when }) => ({
       value:
-        (inputs.when ?? when) && line
+        ('when' in inputs ? inputs.when : when) && line
           ? String(line).replaceAll('{in}', String(inputs.in ?? ''))
           : null,
     }),

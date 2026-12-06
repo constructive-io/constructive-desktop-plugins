@@ -404,6 +404,17 @@ test('a command node changes the workspace when the flow runs', () => {
   assert.equal(store.runLine('run').ok, true);
   assert.equal(nodeAt(store.getSnapshot().graph, '/notes').name, 'notes');
 
+  // A command that gave nothing switches off the one it is wired to.
+  store.runLine('param value 0 --node wanted');
+  store.runLine('add-node workspace:command --name after');
+  store.runLine('param line "insert right log --name more"');
+  store.runLine('connect open after.when');
+  assert.equal(store.runLine('run').ok, true);
+  assert.equal(flowOf(store.getSnapshot()).values?.after, null);
+  assert.ok(!nodeAt(store.getSnapshot().graph, '/more'));
+  store.runLine('remove-node after');
+  store.runLine('param value 1 --node wanted');
+
   // A refused command refuses the run and leaves the workspace as it was.
   store.runLine('param line "close /nowhere" --node open');
   const kept = store.hash();
