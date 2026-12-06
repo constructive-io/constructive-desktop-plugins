@@ -163,3 +163,14 @@ test('picked depth fits to world elevation, previews both panes, then commits on
   assert.equal(finishStroke(store, next, points), null);
   assert.equal(mapOf(store.getSnapshot()).value, 0.1);
 });
+
+test('a manually inserted paint pane can commit its first stroke without a layout', () => {
+  const store = createWorkspaceStore({ extensions: [extension] });
+  assert.equal(store.runLine('insert right depth.paint --name paint').ok, true);
+  const before = mapOf(store.getSnapshot());
+  assert.equal(mapOf(store.getSnapshot()), before);
+  assert.equal(finishStroke(store, before, [[0.5, 0.5]])?.ok, true);
+  assert.ok(mapOf(store.getSnapshot()).samples[24 * 49 + 24] > 0);
+  store.runLine('undo');
+  assert.deepEqual(mapOf(store.getSnapshot()), before);
+});

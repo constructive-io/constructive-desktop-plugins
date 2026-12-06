@@ -55,9 +55,10 @@ function fingerprint(state: WorkspaceState) {
   const node = nodeAt(state.graph, '/depth/map');
   return node ? hashOf(node) : '';
 }
+const defaultMap = initialMap();
 export function mapOf(state: WorkspaceState): DepthMap {
   const node = nodeAt(state.graph, '/depth/map');
-  return node ? checkedMap(propsOf(node, props).map) : initialMap();
+  return node ? checkedMap(propsOf(node, props).map) : defaultMap;
 }
 // In-flight UI state stays in the same graph, under Workspace's non-history
 // context. The committed /depth/map is untouched until pointer release.
