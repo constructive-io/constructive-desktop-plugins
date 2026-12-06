@@ -226,16 +226,20 @@ export const roofOf = (b: Building) =>
 export const roofHeight = (b: Building) =>
   roofOf(b) === 'flat' ? 0 : Math.min(b.width, b.depth) * 0.3;
 export const OVERHANG = 0.4;
-// A pitched roof covers the plan and its overhang, along the slope.
+// The sloped faces of a pitched roof, out to the eaves. A gable's ridge runs
+// along the depth; a hip's runs along the longer side.
 export function roofArea(b: Building): number {
-  if (roofOf(b) === 'flat') return area(footprint(b));
-  const run = Math.min(b.width, b.depth) / 2;
-  return (
-    ((b.width + OVERHANG * 2) *
-      (b.depth + OVERHANG * 2) *
-      Math.hypot(run, roofHeight(b))) /
-    run
-  );
+  const kind = roofOf(b);
+  if (kind === 'flat') return area(footprint(b));
+  const rise = roofHeight(b);
+  if (kind === 'gable')
+    return (
+      2 * (b.depth + OVERHANG * 2) * Math.hypot(b.width / 2 + OVERHANG, rise)
+    );
+  const short = Math.min(b.width, b.depth) / 2 + OVERHANG;
+  const long = Math.max(b.width, b.depth) / 2 + OVERHANG;
+  const ridge = Math.abs(b.width - b.depth) / 2;
+  return 2 * (long + ridge + short) * Math.hypot(short, rise);
 }
 
 // What the building is made of, as a quantity take-off. Each line names the

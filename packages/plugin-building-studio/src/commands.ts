@@ -104,11 +104,14 @@ export const buildingCommands: CommandSpec[] = [
 ];
 
 // Lets the Inspector and Parameters panes show and edit the building too.
-// Only while a building pane has the focus, so other extensions' selections
-// still show when theirs does.
+type Tree = NonNullable<WorkspaceState['graph']['nodes']>[number];
+const shown = (node: Tree): boolean =>
+  node.type.startsWith('pane:building.') || (node.nodes ?? []).some(shown);
+// Only in a workspace that shows the building, so one without it still shows
+// other extensions' selections. Focus does not matter: editing in the
+// Parameters pane moves it there.
 export const buildingSelection = (state: WorkspaceState): Selected | null => {
-  const focused = state.view.focus && nodeAt(state.graph, state.view.focus);
-  if (!focused || !focused.type.startsWith('pane:building.')) return null;
+  if (!(state.graph.nodes ?? []).some(shown)) return null;
   const node = nodeAt(state.graph, PATH) ?? blank;
   const b: Record<string, Json> = buildingOf(state);
   return {
