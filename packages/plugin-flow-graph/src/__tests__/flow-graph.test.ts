@@ -415,6 +415,12 @@ test('a command node changes the workspace when the flow runs', () => {
   store.runLine('remove-node after');
   store.runLine('param value 1 --node wanted');
 
+  // Typed in the terminal, false is false.
+  store.runLine('param when false --node resize');
+  assert.equal(store.runLine('run').ok, true);
+  assert.equal(flowOf(store.getSnapshot()).values?.resize, null);
+  store.runLine('param when true --node resize');
+
   // A refused command refuses the run and leaves the workspace as it was.
   store.runLine('param line "close /nowhere" --node open');
   const kept = store.hash();
