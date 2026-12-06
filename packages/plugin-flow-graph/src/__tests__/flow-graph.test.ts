@@ -420,9 +420,10 @@ test('a command node changes the workspace when the flow runs', () => {
   assert.equal(store.runLine('run').ok, true);
   assert.equal(flowOf(store.getSnapshot()).values?.resize, null);
   store.runLine('param when true --node resize');
-  store.runLine('add-node const:string --name off');
-  store.runLine('param value false');
-  assert.equal(store.runLine('connect off resize.when').ok, true);
+  store.runLine('add-node workspace:format --name off');
+  store.runLine('param prefix false');
+  const wired = store.runLine('connect off resize.when');
+  assert.equal(wired.ok, true, wired.ok === false ? wired.error.message : '');
   assert.equal(store.runLine('run').ok, true);
   assert.equal(flowOf(store.getSnapshot()).values?.resize, null);
   store.runLine('remove-node off');
