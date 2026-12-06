@@ -9,6 +9,7 @@ import {
   GRAPH_PROP,
   type Json,
   paramsOf,
+  parseLine,
   promoteParam,
   portNameOf,
   propNameOf,
@@ -1131,7 +1132,9 @@ export const graphCommands: CommandSpec[] = [
       // if typed. One that is refused refuses the run, and nothing changes.
       let next = save(state, { ...doc, values });
       for (const line of lines) {
-        const spec = ctx.registry.get(line.trim().split(/\s+/)[0]);
+        // Read as the workspace reads it, so a quoted or JSON line is the same.
+        const parsed = parseLine(line, next, ctx.registry);
+        const spec = parsed.ok ? ctx.registry.get(parsed.command.name) : null;
         if (spec?.name === 'graph.run' || spec?.effect)
           fail(`A flow cannot run "${line}".`);
         next = ctx.run(next, line);
