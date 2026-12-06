@@ -6,6 +6,6 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { dedupe: ['react', 'react-dom', 'three'] },
   server: process.env.WORKSPACE_DEV_PUBLIC
-    ? { port: 5196, host: true, allowedHosts: true }
+    ? { port: 5196, host: true }
     : { port: 5196 },
 });
