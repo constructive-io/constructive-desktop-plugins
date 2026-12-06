@@ -15,6 +15,7 @@ import {
   mapOf,
   previewOf,
   finishStroke,
+  depthTransient,
 } from '../commands.ts';
 import { checkedMap, fit, heightGrid, initialMap, paint } from '../field.ts';
 import { compileMap } from '../scene.ts';
@@ -24,6 +25,7 @@ const extension: WorkspaceExtension = {
   commands: depthCommands,
   layouts: depthLayouts,
   definitions: depthDefinitions,
+  transient: depthTransient,
   panes: Object.fromEntries(
     Object.values(KINDS).map((k) => [k, {} as PaneDefinition])
   ),
@@ -232,4 +234,27 @@ test('the player initially renders through the overview camera above the flat te
   } finally {
     player.dispose();
   }
+});
+
+test('save/load and undo/redo never resurrect an in-flight stroke', () => {
+  const store = makeStore();
+  const base = mapOf(store.getSnapshot());
+  const preview = () =>
+    store.dispatch({ name: 'depth.preview', args: { points: [[0.5, 0.5]] } });
+  preview();
+  assert.notDeepEqual(previewOf(store.getSnapshot()), base);
+  store.runLine('save unfinished');
+  store.dispatch({ name: 'depth.preview' });
+  store.runLine('load unfinished');
+  assert.deepEqual(previewOf(store.getSnapshot()), base);
+  preview();
+  store.runLine('depth.configure --value 0.1');
+  store.runLine('undo');
+  assert.deepEqual(previewOf(store.getSnapshot()), base);
+  store.runLine('redo');
+  assert.equal(previewOf(store.getSnapshot()), mapOf(store.getSnapshot()));
+  preview();
+  store.dispatch({ name: 'depth.stroke', args: { points: [[0.2, 0.2]] } });
+  store.runLine('undo');
+  assert.equal(previewOf(store.getSnapshot()), mapOf(store.getSnapshot()));
 });

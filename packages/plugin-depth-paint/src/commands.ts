@@ -27,6 +27,7 @@ export const KINDS = {
   paint: 'depth.paint',
   scene: 'depth.scene',
 };
+export const depthTransient = ['/workspace/depth-preview'];
 const props = defineProps([{ name: 'map', type: 'object' }] as const);
 const previewProps = defineProps([
   { name: 'map', type: 'object' },

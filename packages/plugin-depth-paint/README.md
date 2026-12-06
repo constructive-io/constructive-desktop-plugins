@@ -29,6 +29,8 @@ approximate height calculation. Drag the 3D canvas to orbit; scroll to zoom.
 In-flight previews live at `/workspace/depth-preview` in the same typed graph;
 `previewOf(state)` reads the effective map. They do not add undo steps, are
 cleared before stroke commit, and are ignored after an external map edit.
+The extension registers that path as transient with the Workspace kit, so
+unfinished strokes never enter saved workspaces or undo/redo snapshots.
 `heightGrid(map)` from `@constructive-desktop/plugin-depth-paint/model` returns
 the **published Vim3D `HeightGrid` contract**:
 

@@ -20,6 +20,7 @@ import {
   emptyState,
   nodeAt,
   restored,
+  setAt,
   settled,
   WorkspaceError,
   workspaceDefinitions,
@@ -149,7 +150,21 @@ export function createWorkspaceStore(
   const registry =
     options.registry ?? createRegistryWithPlugins(options.extensions);
   const persistence = options.persistence ?? memoryPersistence();
-  let state = settled(options.initial ?? emptyState());
+  const transient = (options.extensions ?? []).flatMap(
+    (e) => e.transient ?? []
+  );
+  if (transient.some((path) => !path.startsWith('/workspace/')))
+    throw new Error('Transient state must be under /workspace/.');
+  function snapshot(state: WorkspaceState) {
+    return settled(
+      transient.reduce(
+        (next, path) =>
+          nodeAt(next.graph, path) ? setAt(next, path, null) : next,
+        state
+      )
+    );
+  }
+  let state = snapshot(settled(options.initial ?? emptyState()));
   let undo: WorkspaceState[] = [];
   let redo: WorkspaceState[] = [];
   let log: LogEntry[] = [];
@@ -206,8 +221,8 @@ export function createWorkspaceStore(
           state,
           error: { code: 'empty_history', message: `Nothing to ${kind}.` },
         };
-      to.push(state);
-      commit(previous);
+      to.push(snapshot(state));
+      commit(snapshot(previous));
       return { ok: true, state };
     }
     if (kind === 'status') {
@@ -222,8 +237,9 @@ export function createWorkspaceStore(
       };
     }
     if (kind === 'save') {
-      persistence.save(name, JSON.stringify(state.graph));
-      kept = state.graph;
+      const saved = snapshot(state);
+      persistence.save(name, JSON.stringify(saved.graph));
+      kept = saved.graph;
       return { ok: true, state, output: `Saved "${name}".` };
     }
     const json = persistence.load(name);
@@ -233,9 +249,9 @@ export function createWorkspaceStore(
         state,
         error: { code: 'not_found', message: `No saved workspace "${name}".` },
       };
-    undo.push(state);
+    undo.push(snapshot(state));
     redo = [];
-    commit(restored(JSON.parse(json)));
+    commit(snapshot(restored(JSON.parse(json))));
     kept = state.graph;
     return { ok: true, state, output: `Loaded "${name}".` };
   }
@@ -257,7 +273,7 @@ export function createWorkspaceStore(
       const data = (path: string) =>
         path !== '/workspace' && !path.startsWith('/workspace/');
       if (changedPaths(state.graph, settled(result.state).graph).some(data)) {
-        undo.push(state);
+        undo.push(snapshot(state));
         redo = [];
       }
       commit(result.state);
