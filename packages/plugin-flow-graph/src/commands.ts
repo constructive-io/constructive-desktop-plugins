@@ -44,6 +44,7 @@ import {
   evaluate,
   definitionFor,
   CONTEXT,
+  COMMAND,
   typeId,
   outOf,
   ID,
@@ -1106,25 +1107,43 @@ export const graphCommands: CommandSpec[] = [
     summary: 'Run the flow and print the value of each node.',
     mutates: true,
     args: { properties: {} },
-    run: (state) => {
+    run: (state, _args, ctx) => {
       const doc = flowOf(state);
       if (!doc.root.nodes.length) fail('The flow has no nodes.');
       let values: Record<string, Json>;
+      // The commands the flow's command nodes gave, in the order they ran.
+      const lines: string[] = [];
       // The flow runs whole, whichever level is being looked at.
       try {
         values = evaluate(
           doc.root,
           (ref) => valueAt(state.graph, ref),
-          doc.types
+          doc.types,
+          (_key, type, value) => {
+            if (typeId(type) === COMMAND && typeof value === 'string')
+              lines.push(value);
+          }
         );
       } catch (stopped) {
         return fail((stopped as Error).message);
       }
+      // The values are kept first, then each command changes the workspace as
+      // if typed. One that is refused refuses the run, and nothing changes.
+      let next = save(state, { ...doc, values });
+      for (const line of lines) {
+        const spec = ctx.registry.get(line.trim().split(/\s+/)[0]);
+        if (spec?.name === 'graph.run' || spec?.effect)
+          fail(`A flow cannot run "${line}".`);
+        next = ctx.run(next, line);
+      }
       return {
-        state: save(state, { ...doc, values }),
-        output: Object.entries(values)
-          .map(([name, value]) => `${name} = ${JSON.stringify(value)}`)
-          .join('\n'),
+        state: next,
+        output: [
+          ...Object.entries(values).map(
+            ([name, value]) => `${name} = ${JSON.stringify(value)}`
+          ),
+          ...lines.map((line) => `ran: ${line}`),
+        ].join('\n'),
       };
     },
   },
@@ -1249,6 +1268,27 @@ export const graphLayouts: Record<string, Layout> = {
       'split column terminal --name commands',
       'set sizes 3,1 --target /split1',
       'focus /canvas',
+    ],
+  },
+  control: {
+    summary: 'A flow that lays out the panes it is shown in.',
+    script: [
+      `insert right ${CANVAS} --name canvas`,
+      'clear-graph',
+      'split column terminal --name commands',
+      'focus /canvas',
+      'add-node const:number --name share --x 24 --y 24',
+      'param value 3',
+      'add-node workspace:command --name resize --x 204 --y 24',
+      'param line "set sizes {in},1 --target /split1"',
+      'connect share resize',
+      'add-node const:number --name logs --x 24 --y 134',
+      'param value 1',
+      'add-node workspace:command --name inspect --x 204 --y 134',
+      'param line "insert right log --name notes --anchor /commands"',
+      'connect logs inspect.when',
+      'run',
+      'select-node share',
     ],
   },
   subnet: {

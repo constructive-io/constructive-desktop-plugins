@@ -1,5 +1,6 @@
 import {
   createWorkspaceStore,
+  layoutOf,
   memoryPersistence,
   nodeAt,
   type PaneDefinition,
@@ -362,4 +363,65 @@ test('text wired into a number input is refused, not joined', () => {
     'connect price total.b',
   ]);
   assert.match(refused(store, 'run'), /total takes a number at a/);
+});
+
+test('a command node changes the workspace when the flow runs', () => {
+  const store = flow([
+    `insert right ${CANVAS} --name canvas`,
+    'split column terminal --name commands',
+    'focus /canvas',
+    'add-node const:number --name share',
+    'param value 3',
+    'add-node workspace:command --name resize',
+    'param line "set sizes {in},1 --target /split1"',
+    'connect share resize',
+    'add-node const:number --name wanted',
+    'param value 0',
+    'add-node workspace:command --name open',
+    'param line "insert right log --name notes --anchor /commands"',
+    'connect wanted open.when',
+  ]);
+  const sizes = () => {
+    const root = layoutOf(store.getSnapshot().graph, '/');
+    return root?.type === 'split' ? root.sizes : null;
+  };
+  const before = store.hash();
+  const ran = store.runLine('run');
+  assert.equal(ran.ok, true, ran.ok === false ? ran.error.message : '');
+  assert.match(ran.ok && ran.output, /ran: set sizes 3,1 --target \/split1/);
+  assert.deepEqual(sizes(), [3, 1]);
+  // The node's value is the command it gave; one whose `when` is 0 gives none.
+  const { values } = flowOf(store.getSnapshot());
+  assert.equal(values.resize, 'set sizes 3,1 --target /split1');
+  assert.equal(values.open, null);
+  assert.ok(!nodeAt(store.getSnapshot().graph, '/notes'));
+  // The run and what it changed are one undo step.
+  store.runLine('undo');
+  assert.equal(store.hash(), before);
+
+  // With `when` set, the flow opens a pane.
+  store.runLine('param value 1 --node wanted');
+  assert.equal(store.runLine('run').ok, true);
+  assert.equal(nodeAt(store.getSnapshot().graph, '/notes').name, 'notes');
+
+  // A refused command refuses the run and leaves the workspace as it was.
+  store.runLine('param line "close /nowhere" --node open');
+  const kept = store.hash();
+  assert.match(refused(store, 'run'), /close \/nowhere/);
+  assert.equal(store.hash(), kept);
+  store.runLine('param line "run" --node open');
+  assert.match(refused(store, 'run'), /cannot run "run"/);
+  store.runLine('param line "undo" --node open');
+  assert.match(refused(store, 'run'), /cannot run "undo"/);
+  assert.deepEqual(
+    validateGraph(flowOf(store.getSnapshot()).graph, {
+      definitions: nodeDefinitions(),
+    }),
+    []
+  );
+});
+
+test('the control layout is a flow that lays out its own panes', () => {
+  const store = flow(['layout control']);
+  assert.equal(nodeAt(store.getSnapshot().graph, '/notes').name, 'notes');
 });
