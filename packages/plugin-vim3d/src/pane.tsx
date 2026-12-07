@@ -10,6 +10,7 @@ import {
 import { editorView, sceneOf } from './state.ts';
 import { SAMPLE } from './scene.ts';
 import { editRequest } from './input.ts';
+import { fileCommand } from './files.ts';
 import { playbackOf, restorePlayback, type Playback } from './playback.ts';
 
 const button = 'rounded border border-border px-2 py-1 text-xs hover:bg-muted';
@@ -232,14 +233,13 @@ export function Vim3DPane({ store, pane }: PaneProps) {
 
   async function importFile(selected: File) {
     try {
-      const text = await selected.text();
-      if (/\.vim3d$/i.test(selected.name)) send('vim3d.source', { text });
-      else {
-        const graph = JSON.parse(text);
-        send(graph.context === 'vim3d' ? 'vim3d.import' : 'vim3d.restore', {
-          graph,
-        });
-      }
+      const result = store.dispatch(
+        await fileCommand(selected, address.current),
+        {
+          source: 'vim3d',
+        }
+      );
+      setError(result.ok === false ? result.error.message : '');
     } catch (e) {
       setError((e as Error).message);
     }

@@ -23,6 +23,7 @@ import {
 import { compileText } from '../scene.ts';
 import { editRequest } from '../input.ts';
 import { playbackOf, restorePlayback } from '../playback.ts';
+import { fileCommand } from '../files.ts';
 import {
   editorView,
   initializeScene,
@@ -210,7 +211,7 @@ test('scene is a playable content-hashed subnet inside the pane, not a source co
   assert.ok(serializeStorageGraph(scene));
 });
 
-test('whole workspace file restores splits, active pane, view and standalone scenes with one undo', () => {
+test('whole workspace file restores splits, active pane, view and standalone scenes with one undo', async () => {
   const { store } = make();
   const pane = paneOf(store.getSnapshot());
   assert.equal(store.runLine('vim3d.mode rotate').ok, true);
@@ -229,7 +230,12 @@ test('whole workspace file restores splits, active pane, view and standalone sce
   const graph = JSON.parse(JSON.stringify(store.getSnapshot().graph));
   const other = createWorkspaceStore({ extensions });
   assert.equal(
-    other.dispatch({ name: 'vim3d.restore', args: { graph } }).ok,
+    other.dispatch(
+      await fileCommand(
+        { name: 'workspace.fbp', text: async () => JSON.stringify(graph) },
+        pane.address
+      )
+    ).ok,
     true
   );
   assert.equal(other.hash(), store.hash());
