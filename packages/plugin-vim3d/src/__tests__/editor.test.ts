@@ -21,6 +21,7 @@ import {
 } from '../../../plugin-flow-graph/src/commands.ts';
 import { compileText } from '../scene.ts';
 import { editRequest } from '../input.ts';
+import { playbackOf, restorePlayback } from '../playback.ts';
 import {
   editorView,
   initializeScene,
@@ -366,4 +367,44 @@ test('restoring a file that differs only in viewer state is still one undo step'
   assert.ok(sceneOf(store.getSnapshot(), pane));
   assert.equal(store.runLine('redo').ok, true);
   assert.equal(store.hash(), original);
+});
+
+test('a modeling edit recreates the player at the saved frame and playback state', () => {
+  const { store } = make();
+  const pane = paneOf(store.getSnapshot());
+  const create = () => {
+    const scene = fromStorageGraph(sceneOf(store.getSnapshot(), pane));
+    assert.ok('value' in scene);
+    return new Vim3DPlayer(scene.value, {
+      renderer: { render() {} },
+      scheduler: { request: () => 1, cancel() {} },
+    });
+  };
+  const before = create();
+  before.seek(42);
+  before.play();
+  const saved = playbackOf(before);
+  before.dispose();
+  assert.equal(
+    store.dispatch({ name: 'vim3d.view', args: { viewer: saved } }).ok,
+    true
+  );
+  assert.equal(
+    store.runLine('vim3d.edit "m 1 0 0" --path /obj/block').ok,
+    true
+  );
+  const after = create();
+  try {
+    restorePlayback(
+      after,
+      editorView(store.getSnapshot(), pane).viewer as typeof saved
+    );
+    assert.equal(after.getFrame(), 42);
+    assert.equal(after.isPlaying, true);
+    restorePlayback(after, { frame: 20, playing: false });
+    assert.equal(after.getFrame(), 20);
+    assert.equal(after.isPlaying, false);
+  } finally {
+    after.dispose();
+  }
 });

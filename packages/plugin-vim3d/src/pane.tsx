@@ -10,6 +10,7 @@ import {
 import { editorView, sceneOf } from './state.ts';
 import { SAMPLE } from './scene.ts';
 import { editRequest } from './input.ts';
+import { playbackOf, restorePlayback, type Playback } from './playback.ts';
 
 const button = 'rounded border border-border px-2 py-1 text-xs hover:bg-muted';
 const download = (name: string, value: unknown) => {
@@ -29,6 +30,7 @@ export function Vim3DPane({ store, pane }: PaneProps) {
   const overlay = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const runtime = useRef<viewer.Vim3DViewControls>(null);
+  const playback = useRef<viewer.Vim3DPlayer>(null);
   const syncing = useRef(false);
   const renderer = useRef<WebGLRenderer>(null);
   const flushView = useRef<() => void>(null);
@@ -75,7 +77,9 @@ export function Vim3DPane({ store, pane }: PaneProps) {
       clearTimeout(viewTimer);
       if (syncing.current || !controls) return;
       const { selection: _selection, ...current } = controls.getViewerState();
-      const value = JSON.parse(JSON.stringify(current));
+      const value = JSON.parse(
+        JSON.stringify({ ...current, ...playbackOf(player) })
+      );
       if (
         JSON.stringify(editorView(store.getSnapshot(), pane).viewer) !==
         JSON.stringify(value)
@@ -106,7 +110,9 @@ export function Vim3DPane({ store, pane }: PaneProps) {
       });
       player = new viewer.Vim3DPlayer(compiled.value, {
         renderer: renderer.current,
+        onFrame: saveView,
       });
+      playback.current = player;
       controls = new viewer.Vim3DViewControls(player, canvas.current, {
         keyTarget: canvas.current,
         preset: 'vi',
@@ -137,6 +143,7 @@ export function Vim3DPane({ store, pane }: PaneProps) {
           ...(current.viewer as unknown as viewer.Vim3DViewerState),
           selection: current.selection || undefined,
         });
+        restorePlayback(player, current.viewer as Partial<Playback>);
       }
       controls.select(current.selection || undefined);
       resize = new ResizeObserver(fit);
@@ -180,6 +187,7 @@ export function Vim3DPane({ store, pane }: PaneProps) {
       resize?.disconnect();
       controls?.dispose();
       runtime.current = null;
+      playback.current = null;
       player?.dispose();
     };
   }, [hash]);
@@ -195,16 +203,21 @@ export function Vim3DPane({ store, pane }: PaneProps) {
   }, [active, view.selection, view.mode]);
 
   useEffect(() => {
-    if (!view.viewer || !runtime.current) return;
+    if (!view.viewer || !runtime.current || !playback.current) return;
     const { selection: _selection, ...current } =
       runtime.current.getViewerState();
-    if (JSON.stringify(current) === JSON.stringify(view.viewer)) return;
+    if (
+      JSON.stringify({ ...current, ...playbackOf(playback.current) }) ===
+      JSON.stringify(view.viewer)
+    )
+      return;
     syncing.current = true;
     try {
       runtime.current.setViewerState({
         ...(view.viewer as unknown as viewer.Vim3DViewerState),
         selection: view.selection || undefined,
       });
+      restorePlayback(playback.current, view.viewer as Partial<Playback>);
     } catch (e) {
       setError((e as Error).message);
     } finally {
