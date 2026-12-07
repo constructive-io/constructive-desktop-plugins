@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Vim3DPlayer } from '@vim3d/threejs';
-import { Frustum, Matrix4, Vector3 } from 'three';
+import { Vim3DPlayer, Vim3DThreeScene } from '@vim3d/threejs';
+import { Frustum, Matrix4, Vector3, type Mesh, type PointLight } from 'three';
 import {
   evaluateFrame,
   fromStorageGraph,
@@ -79,6 +79,73 @@ view camera overview`;
   const loaded = createWorkspaceStore({ extensions, persistence });
   assert.equal(loaded.runLine('workspace.load camera').ok, true);
   assert.equal(cameraOf(loaded.getSnapshot()), '/obj/overview');
+});
+
+test('the released renderer preserves core mesh colors and point-light instances', () => {
+  const compiled = fromStorageGraph(
+    compileText(`add cube
+name colored
+add light
+name lamps
+light point`)
+  );
+  assert.ok('value' in compiled);
+  const result = evaluateFrame(compiled.value, 0);
+  assert.ok('value' in result);
+  const mesh = result.value.objects.find(
+    (object) => object.path === '/obj/colored'
+  );
+  const lamp = result.value.objects.find(
+    (object) => object.path === '/obj/lamps'
+  );
+  assert.ok(mesh);
+  assert.ok(lamp?.light);
+  const colors = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const scene = new Vim3DThreeScene();
+  try {
+    scene.applyFrameSnapshot({
+      ...result.value,
+      objects: [
+        {
+          ...mesh,
+          geometry: undefined,
+          proceduralGeometry: {
+            primitive: 'mesh',
+            positions: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+            indices: [0, 1, 2],
+            colors,
+          },
+        },
+        {
+          ...lamp,
+          lightInstances: [
+            { ...lamp.light, position: [10, 0, 0] },
+            { ...lamp.light, position: [20, 0, 0] },
+          ],
+        },
+      ],
+    });
+    const renderedMesh = scene.getObject(mesh.path)?.children[0] as
+      Mesh | undefined;
+    assert.ok(renderedMesh?.isMesh);
+    assert.deepEqual(
+      Array.from(renderedMesh.geometry.getAttribute('color').array),
+      colors
+    );
+    assert.ok(!Array.isArray(renderedMesh.material));
+    assert.equal(renderedMesh.material.vertexColors, true);
+    const positions: number[][] = [];
+    scene.scene.traverse((object) => {
+      if ((object as PointLight).isPointLight)
+        positions.push(object.position.toArray());
+    });
+    assert.deepEqual(positions, [
+      [10, 0, 0],
+      [20, 0, 0],
+    ]);
+  } finally {
+    scene.dispose();
+  }
 });
 
 test('focusing pane-owned scene data is rejected without leaving a renderable layout', () => {

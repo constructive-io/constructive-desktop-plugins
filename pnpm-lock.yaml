@@ -359,8 +359,8 @@ importers:
         specifier: 0.16.1
         version: 0.16.1
       '@vim3d/threejs':
-        specifier: 0.17.0
-        version: 0.17.0(three@0.170.0)
+        specifier: 0.18.0
+        version: 0.18.0(three@0.170.0)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2361,8 +2361,8 @@ packages:
     peerDependencies:
       three: '>=0.170.0 <1.0.0'
 
-  '@vim3d/threejs@0.17.0':
-    resolution: {integrity: sha512-yldX8a2fIbE/lj70INXwRZLbSmrtYTscdhfKr9TNQShd3Nknc6XK6kZ5TmbNNG70eNOMZ16l6tP/qu5bwHHYMQ==}
+  '@vim3d/threejs@0.18.0':
+    resolution: {integrity: sha512-xy937q9L06NvM1yiibQBTOCQF4MKsiD2EbMje6nVzft/wSSyFMzguA9G1+CyAJBCG40w6npsoTmVWMJyG9bF6g==}
     peerDependencies:
       three: '>=0.170.0 <1.0.0'
 
@@ -7540,7 +7540,7 @@ snapshots:
       '@vim3d/core': 0.10.0
       three: 0.170.0
 
-  '@vim3d/threejs@0.17.0(three@0.170.0)':
+  '@vim3d/threejs@0.18.0(three@0.170.0)':
     dependencies:
       '@vim3d/core': 0.16.1
       three: 0.170.0

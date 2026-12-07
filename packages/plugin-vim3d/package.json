@@ -24,7 +24,7 @@
     "@fbp/types": "^2.0.2",
     "@types/three": "^0.170.0",
     "@vim3d/core": "0.16.1",
-    "@vim3d/threejs": "0.17.0",
+    "@vim3d/threejs": "0.18.0",
     "three": "^0.170.0"
   },
   "devDependencies": {
