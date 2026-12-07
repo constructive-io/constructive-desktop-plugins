@@ -59,6 +59,9 @@ export type WorkspaceStore = {
   layouts: Record<string, Layout>;
   getSnapshot(): WorkspaceState;
   subscribe(listener: () => void): () => void;
+  // Flush live pane state through commands before a persisted snapshot.
+  beforeCapture(listener: () => void): () => void;
+  capture(): WorkspaceState;
   dispatch(
     command: Command,
     options?: { focus?: string; source?: string }
@@ -115,6 +118,10 @@ export function createRegistryWithPlugins(
   extensions: WorkspaceExtension[] = []
 ): CommandRegistry {
   const kinds = [...PANE_KINDS];
+  const panes = Object.assign(
+    {},
+    ...extensions.map((extension) => extension.panes)
+  );
   const plugins: Record<string, CommandSpec[]> = { ide: ideCommands };
   for (const extension of extensions) {
     if (plugins[extension.id])
@@ -130,7 +137,7 @@ export function createRegistryWithPlugins(
   }
   return createRegistry(
     [
-      ...coreCommandsFor(kinds),
+      ...coreCommandsFor(kinds, panes),
       ...keyCommands,
       layoutCommandFor(layoutsWith(extensions)),
       helpCommand,
@@ -169,6 +176,11 @@ export function createWorkspaceStore(
   let redo: WorkspaceState[] = [];
   let log: LogEntry[] = [];
   const listeners = new Set<() => void>();
+  const captures = new Set<() => void>();
+  function capture() {
+    captures.forEach((flush) => flush());
+    return snapshot(state);
+  }
 
   const ctx: CommandContext = {
     registry,
@@ -237,7 +249,7 @@ export function createWorkspaceStore(
       };
     }
     if (kind === 'save') {
-      const saved = snapshot(state);
+      const saved = capture();
       persistence.save(name, JSON.stringify(saved.graph));
       kept = saved.graph;
       return { ok: true, state, output: `Saved "${name}".` };
@@ -272,7 +284,8 @@ export function createWorkspaceStore(
       // only a change outside the workspace context is.
       const data = (path: string) =>
         path !== '/workspace' && !path.startsWith('/workspace/');
-      if (changedPaths(state.graph, settled(result.state).graph).some(data)) {
+      const changes = changedPaths(state.graph, settled(result.state).graph);
+      if (changes.some(data) || (spec.history === 'always' && changes.length)) {
         undo.push(snapshot(state));
         redo = [];
       }
@@ -300,6 +313,11 @@ export function createWorkspaceStore(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    beforeCapture(listener) {
+      captures.add(listener);
+      return () => captures.delete(listener);
+    },
+    capture,
     dispatch,
     runLine(line, opts = {}) {
       const view = opts.focus

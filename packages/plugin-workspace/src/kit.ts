@@ -27,6 +27,7 @@ export {
   setContext,
   setAt,
   setDefinitions,
+  restored,
   shown,
   valueAt,
   viewOf,

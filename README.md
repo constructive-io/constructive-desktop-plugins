@@ -2,7 +2,7 @@
 
 Public pnpm workspace for Constructive Desktop plugins. Desktop selects and
 bundles plugins at build time, pinning this repository to an exact Git commit.
-Packages: [Flows](packages/plugin-flows), [Platform billing](packages/plugin-platform-billing) and the experimental [Workspace panes](packages/plugin-workspace) with [Data studio](packages/plugin-data-studio), a plugin built on it.
+Packages: [Flows](packages/plugin-flows), [Platform billing](packages/plugin-platform-billing) and the experimental [Workspace panes](packages/plugin-workspace) with [Data studio](packages/plugin-data-studio) and the [Vim3D editor](packages/plugin-vim3d), plugins built on it.
 
 ## Development
 

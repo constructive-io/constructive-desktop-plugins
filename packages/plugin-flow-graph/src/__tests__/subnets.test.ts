@@ -663,6 +663,35 @@ test('options cleared on a parameter node are no options', () => {
 // type, and so is every other one added.
 const DEFINED = [...PROMOTED, 'define pricing'];
 
+test('opening a saved subnet inherits the custom definitions and parameters of its context', () => {
+  const store = flow([
+    ...DEFINED,
+    'subnet box --nodes pricing',
+    'graph.open --source /graph/box',
+    'graph.select pricing',
+  ]);
+  assert.equal(
+    nodeAt(store.getSnapshot().graph, '/graph/box')?.context,
+    undefined
+  );
+  const doc = flowOf(store.getSnapshot());
+  assert.equal(doc.root.context, 'js');
+  const pricing = doc.types.find((d) => typeId(d) === 'asset:pricing');
+  assert.ok(pricing);
+  assert.deepEqual(
+    pricing.inputs.map((p) => p.name),
+    ['subtotal']
+  );
+  assert.deepEqual(
+    pricing.outputs.map((p) => p.name),
+    ['out']
+  );
+  assert.deepEqual(
+    graphSelection(store.getSnapshot())?.params.map((p) => p.name),
+    ['rate', 'currency', 'decimals']
+  );
+});
+
 test('a subnet made into a type is kept once, and its node holds only its values', () => {
   const store = flow([
     ...PROMOTED,

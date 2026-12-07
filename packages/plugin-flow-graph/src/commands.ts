@@ -4,6 +4,10 @@ import {
   derivePropDefinitions,
   folder,
   folderOf,
+  allPanes,
+  insertPane,
+  nodeAt,
+  parentScope,
   GRAPH_INPUT,
   GRAPH_OUTPUT,
   GRAPH_PROP,
@@ -65,6 +69,8 @@ export const CANVAS = 'graph.canvas';
 // it is shown, so they are kept in the workspace context (/workspace/graph):
 // saved with the rest, and not an undo step.
 export type FlowDoc = {
+  // An external subnet is viewed in place, never copied into /graph.
+  source?: string;
   // The level of the flow being looked at: the whole flow, or the inside of
   // the subnet at `scope`. Every command acts on this level.
   graph: Graph;
@@ -80,10 +86,11 @@ export type FlowDoc = {
   types: NodeDefinition[];
 };
 
-type FlowView = Pick<FlowDoc, 'selected' | 'values' | 'scope'>;
+type FlowView = Pick<FlowDoc, 'selected' | 'values' | 'scope' | 'source'>;
 
 // The subnets made into types: the graph's own definitions.
-const typesOf = (state: WorkspaceState) => definitionsOf(state);
+const typesOf = (state: WorkspaceState) =>
+  definitionsOf(state).filter((d) => d.context === CONTEXT);
 
 // What @fbp/spec refuses is refused as a command is.
 const converted = (convert: () => Graph): Graph => {
@@ -107,6 +114,15 @@ const withTypes = (state: WorkspaceState, made: Graph): WorkspaceState => {
 
 const names = (scope: string) => scope.split('/').filter(Boolean);
 
+// A subnet may inherit its context from any ancestor, including the root.
+function contextAt(state: WorkspaceState, source: string) {
+  for (let path = source; path !== '/'; path = parentScope(path)) {
+    const context = nodeAt(state.graph, path)?.context;
+    if (context) return context;
+  }
+  return state.graph.context;
+}
+
 // The subnet at a path of the flow, when there is one.
 function subnetAt(root: Scope, scope: string): Node | undefined {
   let found: Node | undefined;
@@ -121,20 +137,30 @@ function subnetAt(root: Scope, scope: string): Node | undefined {
 
 export const flowOf = (state: WorkspaceState): FlowDoc => {
   // The flow as a graph of its own, of the context its definitions are of.
-  const types = typesOf(state);
-  const root = {
-    name: 'flow',
-    context: CONTEXT,
-    ...folderOf(state, ID),
-    ...(types.length ? { definitions: types } : {}),
-  };
   const view = viewOf<FlowView>(state, ID);
+  const external = view?.source && nodeAt(state.graph, view.source);
+  const context = external ? contextAt(state, view.source) : CONTEXT;
+  const types = definitionsOf(state).filter((d) => d.context === context);
+  const root: Graph = external
+    ? {
+        context,
+        nodes: external.nodes ?? [],
+        edges: external.edges ?? [],
+        definitions: types,
+      }
+    : {
+        name: 'flow',
+        context: CONTEXT,
+        ...folderOf(state, ID),
+        ...(types.length ? { definitions: types } : {}),
+      };
   // A subnet that is gone (an undo took it away) shows the top again.
   const inside = view?.scope ? subnetAt(root, view.scope) : undefined;
   return {
     selected: null,
     values: null,
     ...view,
+    source: external ? view.source : undefined,
     types,
     root,
     scope: inside ? view.scope : '',
@@ -175,6 +201,11 @@ const save = (state: WorkspaceState, doc: Omit<FlowDoc, 'root' | 'types'>) => {
   const level = subnetAt(now.root, doc.scope) ?? now.root;
   const changed =
     doc.graph.nodes !== level.nodes || doc.graph.edges !== level.edges;
+  if (changed && now.source)
+    throw new WorkspaceError(
+      'read_only',
+      'Edit this scene in its owning pane. The graph shows the same saved scene, not a copy.'
+    );
   return setAt(
     changed
       ? setAt(
@@ -189,6 +220,7 @@ const save = (state: WorkspaceState, doc: Omit<FlowDoc, 'root' | 'types'>) => {
       values: doc.values,
       // Kept only while a subnet is being looked into.
       ...(doc.scope ? { scope: doc.scope } : {}),
+      ...(now.source ? { source: now.source } : {}),
     })
   );
 };
@@ -792,7 +824,41 @@ const SUBNET_COMMANDS: CommandSpec[] = [
   },
 ];
 
-export const graphCommands: CommandSpec[] = [
+const graphCommandSpecs: CommandSpec[] = [
+  {
+    name: 'graph.open',
+    summary:
+      'Open a saved subnet in the Flows pane, or return to the editable flow.',
+    mutates: true,
+    args: {
+      properties: { source: { type: 'string' }, node: { type: 'string' } },
+    },
+    run: (state, args, ctx) => {
+      const source = args.source && nodeAt(state.graph, args.source);
+      if (args.source && (!source || !source.nodes || !source.edges))
+        throw new WorkspaceError(
+          'not_found',
+          'The scene subnet no longer exists.'
+        );
+      const parts = String(args.node ?? '')
+        .split('/')
+        .filter(Boolean);
+      const selected = parts.pop() ?? null;
+      let next = setAt(
+        state,
+        '/workspace/graph',
+        shown('graph', {
+          ...(source ? { source: args.source, scope: parts.join('/') } : {}),
+          selected,
+          values: null,
+        })
+      );
+      const pane = allPanes(next.graph).find((p) => p.kind === CANVAS);
+      return pane
+        ? ctx.run(next, `focus ${JSON.stringify(pane.address)}`)
+        : insertPane(next, null, 'right', { kind: CANVAS, name: 'flows' });
+    },
+  },
   {
     name: 'graph.add',
     aliases: ['add-node'],
@@ -1110,6 +1176,10 @@ export const graphCommands: CommandSpec[] = [
     args: { properties: {} },
     run: (state, _args, ctx) => {
       const doc = flowOf(state);
+      if (doc.source)
+        fail(
+          'This scene runs in its owning pane, not the JavaScript flow evaluator.'
+        );
       if (!doc.root.nodes.length) fail('The flow has no nodes.');
       let values: Record<string, Json>;
       // The commands the flow's command nodes gave, in the order they ran.
@@ -1167,12 +1237,36 @@ export const graphCommands: CommandSpec[] = [
   ...SUBNET_COMMANDS,
 ];
 
+// Inspection may change selection or level, never the viewed scene (nor a
+// similarly named JavaScript flow). Guard before commands with multi-step
+// conversions have a chance to write anything.
+const inspection = new Set([
+  'graph.open',
+  'graph.select',
+  'graph.dive',
+  'graph.surface',
+]);
+export const graphCommands: CommandSpec[] = graphCommandSpecs.map((spec) => ({
+  ...spec,
+  run: (state, args, ctx) => {
+    if (spec.mutates && !inspection.has(spec.name) && flowOf(state).source)
+      throw new WorkspaceError(
+        'read_only',
+        'Edit this scene in its owning pane. The graph shows the same saved scene, not a copy.'
+      );
+    return spec.run(state, args, ctx);
+  },
+}));
+
 // What the other panes show for the selected node.
 export function graphSelection(state: WorkspaceState): Selected | null {
   const doc = flowOf(state);
   const selected = doc.graph.nodes.find((n) => n.name === doc.selected);
   if (!selected) return null;
-  const type = typeOf(selected, doc.types);
+  const type = typeOf(
+    { ...selected, context: selected.context ?? doc.root.context },
+    doc.types
+  );
   const key = doc.scope ? `${doc.scope}/${selected.name}` : selected.name;
   return {
     title: selected.name,

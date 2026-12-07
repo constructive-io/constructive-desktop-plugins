@@ -343,7 +343,10 @@ function scopeAt(graph: Graph, scope: string, folders = false): Scope {
     if (
       !node ||
       (node.type !== GROUP &&
-        !(folders && (node.type === FOLDER || node.type === CONTEXT)))
+        !(
+          folders &&
+          (node.type === FOLDER || node.type === CONTEXT || isPane(node))
+        ))
     )
       fail('not_found', `No group at ${scope}.`);
     current = { nodes: node.nodes ?? [], edges: node.edges ?? [] };
@@ -906,7 +909,14 @@ export function focus(state: WorkspaceState, target: string): WorkspaceState {
       },
     };
   }
-  requireNode(state.graph, target);
+  // A pane's children are saved data, not a scope the workspace can render.
+  scopeAt(state.graph, parentScope(target));
+  const node = requireNode(state.graph, target);
+  if (!isPane(node) && node.type !== GROUP && node.type !== SPLIT)
+    fail(
+      'invalid_target',
+      'Focus a pane, split or group in the workspace layout.'
+    );
   return {
     ...state,
     view: { ...state.view, scope: parentScope(target), focus: target },

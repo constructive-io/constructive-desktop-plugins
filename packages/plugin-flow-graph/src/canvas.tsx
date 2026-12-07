@@ -25,7 +25,9 @@ const inputY = (index: number) => HEAD + ROW * index + ROW / 2;
 // The canvas draws the flow and changes nothing itself: a click, a drag and a
 // wire each run one command, the same ones a terminal line runs.
 export function Canvas({ store, pane }: PaneProps) {
-  const { graph, selected, values, scope, types } = flowOf(store.getSnapshot());
+  const { graph, root, selected, values, scope, types, source } = flowOf(
+    store.getSnapshot()
+  );
   const path = scope.split('/').filter(Boolean);
   const kinds = addable(types, scope);
   const picked = graph.nodes.find((n) => n.name === selected);
@@ -45,10 +47,22 @@ export function Canvas({ store, pane }: PaneProps) {
     const node = graph.nodes.find((n) => n.name === name);
     return dragged?.name === name
       ? dragged
-      : { x: Number(node?.meta?.x ?? 0), y: Number(node?.meta?.y ?? 0) };
+      : {
+          x: Number(
+            node?.meta?.x ??
+              (source ? (graph.nodes.indexOf(node) % 4) * 190 + 25 : 0)
+          ),
+          y: Number(
+            node?.meta?.y ??
+              (source
+                ? Math.floor(graph.nodes.indexOf(node) / 4) * 220 + 25
+                : 0)
+          ),
+        };
   };
 
   function move(event: PointerEvent) {
+    if (source) return;
     if (!drag.current) return;
     setDragged({
       name: drag.current.name,
@@ -68,55 +82,64 @@ export function Canvas({ store, pane }: PaneProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs">
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-dashed border-border bg-card px-3 py-2">
-        <span className="mr-1 text-muted-foreground">Add node</span>
-        {kinds.map(({ value: type, detail }) => (
-          <button
-            key={type}
-            type="button"
-            title={detail}
-            className={BUTTON}
-            onClick={() => run(`add-node ${type}`)}
-          >
-            {type}
+      {source ? (
+        <div className="flex items-center gap-3 border-b border-border p-2">
+          <span>Scene graph · edit in Vim3D</span>
+          <button className={BUTTON} onClick={() => run('graph.open')}>
+            Return to flow
           </button>
-        ))}
-        <span className="flex-1" />
-        <button
-          type="button"
-          className={`${BUTTON} gap-1.5`}
-          disabled={!picked || BOUNDARY.includes(picked.type)}
-          title="Put the selected node in a subnet"
-          onClick={() => run('subnet')}
-        >
-          <Boxes className="size-3" /> Subnet
-        </button>
-        <button
-          type="button"
-          className={`${BUTTON} gap-1.5`}
-          disabled={picked?.type !== SUBNET}
-          title="Make the selected subnet a type: it is kept once, and nodes of that type run it"
-          onClick={() => run('define')}
-        >
-          <Shapes className="size-3" /> Make type
-        </button>
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={!selected}
-          aria-label="Remove the selected node"
-          onClick={() => run('remove-node')}
-        >
-          <Trash2 className="size-3" />
-        </button>
-        <button
-          type="button"
-          className={`${BUTTON} gap-1.5 border-primary/20 bg-primary/10 text-primary hover:bg-primary/15`}
-          onClick={() => run('run')}
-        >
-          <Play className="size-3" /> Run
-        </button>
-      </div>
+        </div>
+      ) : (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-dashed border-border bg-card px-3 py-2">
+          <span className="mr-1 text-muted-foreground">Add node</span>
+          {kinds.map(({ value: type, detail }) => (
+            <button
+              key={type}
+              type="button"
+              title={detail}
+              className={BUTTON}
+              onClick={() => run(`add-node ${type}`)}
+            >
+              {type}
+            </button>
+          ))}
+          <span className="flex-1" />
+          <button
+            type="button"
+            className={`${BUTTON} gap-1.5`}
+            disabled={!picked || BOUNDARY.includes(picked.type)}
+            title="Put the selected node in a subnet"
+            onClick={() => run('subnet')}
+          >
+            <Boxes className="size-3" /> Subnet
+          </button>
+          <button
+            type="button"
+            className={`${BUTTON} gap-1.5`}
+            disabled={picked?.type !== SUBNET}
+            title="Make the selected subnet a type: it is kept once, and nodes of that type run it"
+            onClick={() => run('define')}
+          >
+            <Shapes className="size-3" /> Make type
+          </button>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={!selected}
+            aria-label="Remove the selected node"
+            onClick={() => run('remove-node')}
+          >
+            <Trash2 className="size-3" />
+          </button>
+          <button
+            type="button"
+            className={`${BUTTON} gap-1.5 border-primary/20 bg-primary/10 text-primary hover:bg-primary/15`}
+            onClick={() => run('run')}
+          >
+            <Play className="size-3" /> Run
+          </button>
+        </div>
+      )}
       {scope && (
         <nav
           aria-label="Subnet"
@@ -177,7 +200,10 @@ export function Canvas({ store, pane }: PaneProps) {
             // A parameter fed by another node has no input: its dashed line
             // ends at the head of the node.
             const input = target
-              ? typeOf(target, types).inputs.indexOf(edge.dst.port)
+              ? typeOf(
+                  { ...target, context: target.context ?? root.context },
+                  types
+                ).inputs.indexOf(edge.dst.port)
               : -1;
             const y2 = to.y + (input < 0 ? HEAD / 2 : inputY(input));
             const bend = Math.max(30, (to.x - x1) / 2);
@@ -195,7 +221,10 @@ export function Canvas({ store, pane }: PaneProps) {
         </svg>
         {graph.nodes.map((node) => {
           const { x, y } = place(node.name);
-          const type = typeOf(node, types);
+          const type = typeOf(
+            { ...node, context: node.context ?? root.context },
+            types
+          );
           const key = scope ? `${scope}/${node.name}` : node.name;
           return (
             <div
@@ -266,6 +295,7 @@ export function Canvas({ store, pane }: PaneProps) {
                   <button
                     type="button"
                     aria-label={`Wire from ${node.name}`}
+                    disabled={!!source}
                     title="Wire this node into an input"
                     className={`-mr-3 size-3 shrink-0 rounded-full border border-border ${
                       wire === node.name ? 'bg-primary' : 'bg-background'
@@ -284,6 +314,7 @@ export function Canvas({ store, pane }: PaneProps) {
                     <button
                       type="button"
                       aria-label={`Input ${input} of ${node.name}`}
+                      disabled={!!source}
                       className="-ml-1.5 size-3 shrink-0 rounded-full border border-border bg-background hover:bg-primary"
                       onClick={() => {
                         if (!wire) return;
@@ -306,17 +337,23 @@ export function Canvas({ store, pane }: PaneProps) {
         {graph.nodes.length === 0 && (
           <EmptyState
             icon={Workflow}
-            title="Build your first flow"
-            description="Start with a number, then connect nodes to transform it."
+            title={source ? 'No nodes in this group' : 'Build your first flow'}
+            description={
+              source
+                ? 'Use Vim3D to edit this scene.'
+                : 'Start with a number, then connect nodes to transform it.'
+            }
             className="m-auto max-w-md pt-16"
             action={
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => run('add-node const:number')}
-              >
-                Add a number
-              </Button>
+              !source && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => run('add-node const:number')}
+                >
+                  Add a number
+                </Button>
+              )
             }
           />
         )}

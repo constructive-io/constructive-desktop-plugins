@@ -33,6 +33,7 @@ jobs:
       - run: >-
           pnpm -r
           --filter '!@constructive-desktop/plugin-workspace'
+          --filter '!@constructive-desktop/plugin-vim3d'
           --filter '!@constructive-desktop/plugin-building-studio'
           --filter '!@constructive-desktop/plugin-data-studio'
           --filter '!@constructive-desktop/plugin-depth-paint'

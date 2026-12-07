@@ -19,7 +19,12 @@ import {
 
 import { listDir, readFile } from '../fs.ts';
 import { keyOf } from '../keys.ts';
-import { allPanes, outline, type PaneEntry } from '../model.ts';
+import {
+  allPanes,
+  outline,
+  type PaneEntry,
+  type WorkspaceState,
+} from '../model.ts';
 import type { WorkspaceStore } from '../store.ts';
 import { Console } from './console.tsx';
 import { EmptyState, Panel } from '@constructive-io/ui/workspace-kit';
@@ -31,6 +36,9 @@ export type PaneDefinition = {
   title: string;
   icon: ComponentType<{ className?: string }>;
   Visual: ComponentType<PaneProps>;
+  // Initialize saved pane content within insert/split's one undo step,
+  // rather than creating state from a renderer mount effect.
+  initialize?(state: WorkspaceState, pane: PaneEntry): WorkspaceState;
   // What the terminal renderer prints for the same pane. A pane without it
   // has only its visual view.
   text?(props: PaneProps): string;
