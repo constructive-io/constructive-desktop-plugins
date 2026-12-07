@@ -7,6 +7,7 @@ import {
   allPanes,
   insertPane,
   nodeAt,
+  parentScope,
   GRAPH_INPUT,
   GRAPH_OUTPUT,
   GRAPH_PROP,
@@ -113,6 +114,15 @@ const withTypes = (state: WorkspaceState, made: Graph): WorkspaceState => {
 
 const names = (scope: string) => scope.split('/').filter(Boolean);
 
+// A subnet may inherit its context from any ancestor, including the root.
+function contextAt(state: WorkspaceState, source: string) {
+  for (let path = source; path !== '/'; path = parentScope(path)) {
+    const context = nodeAt(state.graph, path)?.context;
+    if (context) return context;
+  }
+  return state.graph.context;
+}
+
 // The subnet at a path of the flow, when there is one.
 function subnetAt(root: Scope, scope: string): Node | undefined {
   let found: Node | undefined;
@@ -129,12 +139,11 @@ export const flowOf = (state: WorkspaceState): FlowDoc => {
   // The flow as a graph of its own, of the context its definitions are of.
   const view = viewOf<FlowView>(state, ID);
   const external = view?.source && nodeAt(state.graph, view.source);
-  const types = definitionsOf(state).filter(
-    (d) => d.context === (external ? external.context : CONTEXT)
-  );
+  const context = external ? contextAt(state, view.source) : CONTEXT;
+  const types = definitionsOf(state).filter((d) => d.context === context);
   const root: Graph = external
     ? {
-        context: external.context,
+        context,
         nodes: external.nodes ?? [],
         edges: external.edges ?? [],
         definitions: types,
