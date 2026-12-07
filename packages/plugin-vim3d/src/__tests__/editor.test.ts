@@ -51,6 +51,36 @@ function make() {
   return { store, persistence };
 }
 
+test('an imported authored camera survives pane storage, modeling and workspace saves', () => {
+  const { store, persistence } = make();
+  const text = `add cube
+name block
+add camera
+name overview
+position 20 15 -25
+camera lookat 0 0 0
+view camera overview`;
+  assert.equal(
+    store.dispatch({ name: 'vim3d.source', args: { text } }).ok,
+    true
+  );
+  const cameraOf = (state: ReturnType<typeof store.getSnapshot>) => {
+    const result = fromStorageGraph(sceneOf(state, paneOf(state)));
+    assert.ok('value' in result);
+    return result.value.view?.camera;
+  };
+  assert.equal(cameraOf(store.getSnapshot()), '/obj/overview');
+  assert.equal(
+    store.runLine('vim3d.edit "m 1 0 0" --path /obj/block').ok,
+    true
+  );
+  assert.equal(cameraOf(store.getSnapshot()), '/obj/overview');
+  assert.equal(store.runLine('workspace.save camera').ok, true);
+  const loaded = createWorkspaceStore({ extensions, persistence });
+  assert.equal(loaded.runLine('workspace.load camera').ok, true);
+  assert.equal(cameraOf(loaded.getSnapshot()), '/obj/overview');
+});
+
 test('focusing pane-owned scene data is rejected without leaving a renderable layout', () => {
   const { store } = make();
   const before = store.hash();

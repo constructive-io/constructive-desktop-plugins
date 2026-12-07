@@ -356,8 +356,8 @@ importers:
         specifier: ^0.170.0
         version: 0.170.0
       '@vim3d/core':
-        specifier: 0.16.0
-        version: 0.16.0
+        specifier: 0.16.1
+        version: 0.16.1
       '@vim3d/threejs':
         specifier: 0.17.0
         version: 0.17.0(three@0.170.0)
@@ -2347,8 +2347,8 @@ packages:
   '@vim3d/core@0.10.0':
     resolution: {integrity: sha512-8smrobzfGh1grdK3kxbBRdqw1Nu7l2v0mDfqK4JnDsNB8C6oscre79r0f6L3Ei5T4B14Eh5Y+5fOp1FM3fYHCA==}
 
-  '@vim3d/core@0.16.0':
-    resolution: {integrity: sha512-hkGEPkiPcY8KSU4Hi1tWi0nDON1t8kGXoZk5gUN3mw5AEPctVv0cS5VBa4sXj2jlSWncMsd0fRYe+Bk7aEHEcw==}
+  '@vim3d/core@0.16.1':
+    resolution: {integrity: sha512-DKIkaxwrhZTDeIVa6mxZ9GOumSrq7x5Mbk0uhO6uM6J4A171ZP/I4eXGE5ar03aSIUOGOmPI7yn+7pJDQonNmQ==}
 
   '@vim3d/parser@0.6.0':
     resolution: {integrity: sha512-ibjCxto5mf0WytEM+17fBzMKYkW5VfcpBw+XPq5dzqBe0MqFKJs54ho+RfuLh+wZ/F5LAjuFELMLXfldaGIoAQ==}
@@ -7526,7 +7526,7 @@ snapshots:
     dependencies:
       '@vim3d/parser': 0.6.0
 
-  '@vim3d/core@0.16.0':
+  '@vim3d/core@0.16.1':
     dependencies:
       '@vim3d/parser': 0.7.0
       earcut: 2.2.4
@@ -7542,7 +7542,7 @@ snapshots:
 
   '@vim3d/threejs@0.17.0(three@0.170.0)':
     dependencies:
-      '@vim3d/core': 0.16.0
+      '@vim3d/core': 0.16.1
       three: 0.170.0
       three-bvh-csg: 0.0.17(three-mesh-bvh@0.8.3(three@0.170.0))(three@0.170.0)
       three-mesh-bvh: 0.8.3(three@0.170.0)
