@@ -127,6 +127,7 @@ export function Vim3DPane({ store, pane }: PaneProps) {
         },
       });
       runtime.current = controls;
+      off.push(store.beforeCapture(saveViewNow));
       const fit = () => {
         const r = canvas.current.getBoundingClientRect();
         renderer.current.setSize(
@@ -253,8 +254,7 @@ export function Vim3DPane({ store, pane }: PaneProps) {
         <button
           className={button}
           onClick={() => {
-            flushView.current?.();
-            download('workspace.fbp', store.getSnapshot().graph);
+            download('workspace.fbp', store.capture().graph);
           }}
         >
           Save workspace

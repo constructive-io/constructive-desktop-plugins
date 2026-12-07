@@ -11,6 +11,7 @@ import {
   allPanes,
   createWorkspaceStore,
   memoryPersistence,
+  restored,
   nodeAt,
   layoutOf,
   type WorkspaceExtension,
@@ -406,5 +407,46 @@ test('a modeling edit recreates the player at the saved frame and playback state
     assert.equal(after.isPlaying, false);
   } finally {
     after.dispose();
+  }
+});
+
+test('workspace save and file capture flush the live playback frame before taking a snapshot', () => {
+  const { store, persistence } = make();
+  const pane = paneOf(store.getSnapshot());
+  const compiled = fromStorageGraph(sceneOf(store.getSnapshot(), pane));
+  assert.ok('value' in compiled);
+  const player = new Vim3DPlayer(compiled.value, {
+    renderer: { render() {} },
+    scheduler: { request: () => 1, cancel() {} },
+  });
+  const stop = store.beforeCapture(() => {
+    store.dispatch({
+      name: 'vim3d.view',
+      args: { viewer: playbackOf(player) },
+    });
+  });
+  try {
+    player.seek(42);
+    player.play();
+    assert.equal(store.runLine('workspace.save playing').ok, true);
+    const saved = restored(JSON.parse(persistence.load('playing')));
+    assert.deepEqual(editorView(saved, pane).viewer, {
+      frame: 42,
+      playing: true,
+    });
+    player.seek(84);
+    assert.deepEqual(editorView(store.capture(), pane).viewer, {
+      frame: 84,
+      playing: true,
+    });
+    stop();
+    player.seek(100);
+    assert.deepEqual(editorView(store.capture(), pane).viewer, {
+      frame: 84,
+      playing: true,
+    });
+  } finally {
+    stop();
+    player.dispose();
   }
 });
