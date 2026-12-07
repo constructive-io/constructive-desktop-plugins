@@ -3,9 +3,9 @@
 A Constructive Desktop plugin that adds a **Platform billing** frame for platform
 operators, read-only:
 
-- **Overview**: MRR per currency and paid invoices per month, customers and paying customers, lifecycle mix, and a needs-attention list: customers past due, in grace or suspended; customers needing review, by reason; subscriptions set to end at period end; payments taken after a plan ended; suspended databases; billing checks that are not ready; and usage reports the provider has not received yet. Also the busiest databases and usage totals.
+- **Overview**: MRR per currency and paid invoices per month, customers and paying customers, lifecycle mix, and a needs-attention list: customers past due, in grace or suspended; customers needing review, by reason; subscriptions set to end at period end; payments taken after a plan ended; suspended databases; billing checks that are not ready; and usage reports the provider has not received yet. Also compute calls and storage held in the window, the busiest databases, and each database's billing check. A needs-attention row that a tab can show opens that tab.
 - **Revenue**: customers, paying customers and MRR per plan, with plan names (`billingRevenueSummary` and the `plan` catalog), plus paid invoices per month (`billingRevenueTrend`).
-- **Customers**: each platform customer's provider id, plan, lifecycle, payment state, scheduled change or pending cancellation (`billingSubscription.cancelAt`) and review reason, with search and a lifecycle filter.
+- **Customers**: each platform customer's provider id, plan, lifecycle, payment state, scheduled change or pending cancellation (`billingSubscription.cancelAt`) and review reason, with search and a lifecycle filter. Customers who need action (payment trouble, review, a pending change) are listed first.
 - **Usage**: compute, inference and storage per database for the last 7, 30 or 90 days, with totals and the busiest tasks and models, plus static-site transfer as a platform total.
 
 It shows the platform's own billing: what each tenant uses and pays the

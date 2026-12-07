@@ -215,6 +215,11 @@ const REVIEW_REASONS: Record<string, string> = {
   paid_after_end: 'paid after their plan ended',
 };
 
+/** One review reason in words, or the recorded reason when it is not one the seam documents. */
+export function reviewReasonText(reason: string): string {
+  return REVIEW_REASONS[reason] ?? reason;
+}
+
 /** What the customers needing review have in common, by reason, most common first. */
 export function reviewDetail(customers: { reviewReason?: string | null }[]): string {
   const counts = new Map<string, number>();

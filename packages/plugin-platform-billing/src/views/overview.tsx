@@ -1,38 +1,78 @@
-import { Badge } from '@constructive-io/ui/badge';
+import { focusRingClass, IconTile, Panel, ToneBadge, type Tone } from '@constructive-io/ui/workspace-kit';
+import {
+  Activity, ArrowRight, CalendarX, CircleCheck, Database, ExternalLink, HardDrive, Hourglass, type LucideIcon, PlugZap, ReceiptText, RefreshCcw, ShieldAlert, Users, Wallet,
+} from 'lucide-react';
 
 import type { createBillingApi } from '../billing-api';
+import type { Tab } from '../billing-screen';
 import {
   big, databaseLabel, formatBytes, formatMoney, lifecycleMix, revenueOverview, revenueTrend, reviewDetail, riskSummary, shortId, trendMonth, upcomingCancellations, usageByDatabase, usageTotals,
 } from '../billing-model';
 import type { PlatformDatabase, SuspendedDatabase, createPlatformApi } from '../platform-api';
 import { useLoad } from '../use-load';
-import { Bars, BillingError, BillingState, Panel, Partial, ShareBar, Stat, Table } from './kit';
+import { Bars, BillingError, BillingState, DatabaseName, enter, humanize, LIFECYCLE_FILL, Partial, RankedList, ShareBar, type StatItem, Stats, ViewBody } from './kit';
 
 type Api = ReturnType<typeof createBillingApi>;
 type PlatformApi = ReturnType<typeof createPlatformApi>;
 
-const count = (value: bigint) => value.toLocaleString('en-US');
-const day = (value: string | null | undefined) => (value ? value.slice(0, 10) : '—');
-const LIFECYCLE_CLASSES = [
-  'bg-primary/70', 'bg-foreground/30', 'bg-destructive/60', 'bg-foreground/20', 'bg-primary/40', 'bg-foreground/50',
-];
+type AttentionItem = {
+  id: string;
+  icon: LucideIcon;
+  tone: Tone;
+  title: string;
+  detail: string;
+  /** The tab that shows these rows, when one does. */
+  tab?: Tab;
+  /** The provider's page for this item, when it has one. */
+  href?: string;
+};
 
-function Attention({ item }: { item: { title: string; detail: string; tone?: 'warning' | 'danger' } }) {
-  return (
-    <li className='flex items-start gap-3 py-2'>
-      <span
-        aria-hidden='true'
-        className={`mt-1.5 size-2 shrink-0 rounded-full ${item.tone === 'danger' ? 'bg-destructive' : 'bg-foreground/40'}`}
-      />
+const count = (value: bigint | number) => value.toLocaleString('en-US');
+const day = (value: string | null | undefined) => (value ? value.slice(0, 10) : '—');
+
+function Attention({ item, open }: { item: AttentionItem; open: (tab: Tab) => void }) {
+  const body = (
+    <>
+      <IconTile icon={item.icon} tone={item.tone} />
       <span className='min-w-0 flex-1'>
-        <span className='block text-sm font-medium'>{item.title}</span>
-        <span className='block text-xs text-muted-foreground'>{item.detail}</span>
+        <span className='block text-[0.8125rem] font-medium text-foreground [overflow-wrap:anywhere]'>{item.title}</span>
+        <span title={item.detail} className='line-clamp-3 block text-pretty text-xs text-muted-foreground [overflow-wrap:anywhere]'>
+          {item.detail}
+        </span>
       </span>
+    </>
+  );
+  const rowClass = '-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-lg px-2 py-2 text-start';
+  if (item.tab) {
+    const tab = item.tab;
+    return (
+      <li>
+        <button type='button' onClick={() => open(tab)} className={`${rowClass} cursor-pointer hover:bg-overlay-hover ${focusRingClass}`}>
+          {body}
+          <ArrowRight aria-hidden='true' className='mt-1.5 size-3.5 shrink-0 text-subtle-foreground rtl:-scale-x-100' />
+        </button>
+      </li>
+    );
+  }
+  return (
+    <li className={rowClass}>
+      {body}
+      {item.href ? (
+        <a
+          href={item.href}
+          target='_blank'
+          rel='noreferrer'
+          className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-overlay-hover hover:text-foreground ${focusRingClass}`}
+        >
+          Invoice
+          <ExternalLink aria-hidden='true' className='size-3' />
+        </a>
+      ) : null}
     </li>
   );
 }
 
-export function Overview({ api, platformApi, version, retry, days }: { api: Api; platformApi: PlatformApi; version: number; retry: () => void; days: number }) {
+export function Overview({ api, platformApi, version, retry, days, open }: { api: Api; platformApi: PlatformApi; version: number; retry: () => void; days: number; open: (tab: Tab) => void }) {
   const load = useLoad(async () => {
     const directories = platformApi.databases().then(
       (value) => ({ ...value, failed: false }),
@@ -66,200 +106,189 @@ export function Overview({ api, platformApi, version, retry, days }: { api: Api;
   const pending = big(sync?.pending);
   const partial = !revenue.complete || !customers.complete || !trend.complete || !usage.complete || !health.complete || !payments.complete || !suspendedDatabases.complete || (!databases.complete && !databases.failed);
 
-  const attention: { title: string; detail: string; tone?: 'warning' | 'danger' }[] = [];
+  const attention: AttentionItem[] = [];
   if (risk.atRisk > 0) {
     attention.push({
-      title: `${risk.atRisk.toLocaleString('en-US')} ${risk.atRisk === 1 ? 'customer is' : 'customers are'} past due, in grace or suspended`,
-      detail: `${risk.pastDue} past due · ${risk.grace} in grace · ${risk.suspended} suspended`,
+      id: 'at-risk',
+      icon: Hourglass,
       tone: risk.pastDue > 0 ? 'danger' : 'warning',
+      title: `${count(risk.atRisk)} ${risk.atRisk === 1 ? 'customer is' : 'customers are'} past due, in grace or suspended`,
+      detail: `${risk.pastDue} past due · ${risk.grace} in grace · ${risk.suspended} suspended`,
+      tab: 'customers',
     });
   }
   if (risk.review > 0) {
     attention.push({
+      id: 'review',
+      icon: ShieldAlert,
+      tone: 'violet',
       title: `${risk.review} ${risk.review === 1 ? 'customer needs' : 'customers need'} review`,
       detail: reviewDetail(customers.rows),
+      tab: 'customers',
     });
   }
   const leaving = upcomingCancellations(customers.rows);
   if (leaving.count > 0) {
     attention.push({
+      id: 'leaving',
+      icon: CalendarX,
+      tone: 'warning',
       title: `${leaving.count} ${leaving.count === 1 ? 'customer cancels' : 'customers cancel'} at period end`,
       detail: `The first subscription ends on ${leaving.first}.`,
-      tone: 'warning',
+      tab: 'customers',
+    });
+  }
+  for (const payment of payments.rows) {
+    attention.push({
+      id: `paid-${payment.entityId}-${payment.paidAt}`,
+      icon: ReceiptText,
+      tone: 'danger',
+      title: `${shortId(payment.entityId)} paid ${formatMoney(big(payment.amountPaid), payment.currency ?? '')} after the plan ended`,
+      detail: `Paid ${day(payment.paidAt)}, plan ended ${day(payment.endedAt)}. Refund it in the provider, or reinstate the plan.`,
+      href: payment.hostedInvoiceUrl ?? undefined,
     });
   }
   if (suspended.length > 0) {
     attention.push({
-      title: `${suspended.length} ${suspended.length === 1 ? 'database is' : 'databases are'} suspended`,
-      detail: suspended.slice(0, 3).map((database) => database.name || database.id).join(', '),
+      id: 'suspended',
+      icon: Database,
       tone: 'danger',
+      title: `${suspended.length} ${suspended.length === 1 ? 'database is' : 'databases are'} suspended`,
+      detail: suspended.slice(0, 3).map((database) => database.name || shortId(database.id)).join(', '),
     });
   }
   if (notReady.length > 0) {
     attention.push({
-      title: `${notReady.length} billing ${notReady.length === 1 ? 'check is' : 'checks are'} not ready`,
-      detail: notReady[0].nextStep || 'Run the billing doctor and fix the failing checks.',
+      id: 'checks',
+      icon: PlugZap,
       tone: 'warning',
+      title: `${notReady.length} billing ${notReady.length === 1 ? 'check is' : 'checks are'} not ready`,
+      detail: `${notReady
+        .slice(0, 3)
+        .map((row) => {
+          const label = databaseLabel(row.databaseId ?? '', names);
+          return label === row.databaseId ? shortId(label) : label;
+        })
+        .join(', ')} · steps under Billing checks`,
     });
   }
   if (pending > 0n) {
     attention.push({
+      id: 'usage-sync',
+      icon: RefreshCcw,
+      tone: 'info',
       title: `${count(pending)} usage ${pending === 1n ? 'report is' : 'reports are'} pending`,
       detail: sync?.lastRunAt ? `Last run ${sync.lastRunAt.slice(0, 10)}.` : 'The provider has not received them yet.',
     });
   }
 
+  const stats: StatItem[] = [
+    ...(overview.mrr.length
+      ? overview.mrr.map((total) => ({ icon: Wallet, label: overview.mrr.length > 1 ? `Monthly recurring, ${total.currency.toUpperCase()}` : 'Monthly recurring', value: formatMoney(total.mrrMinor, total.currency), hint: `${count(overview.paying)} paying` }))
+      : [{ icon: Wallet, label: 'Monthly recurring', value: '—', hint: 'No paid plans yet' }]),
+    { icon: Users, label: 'Customers', value: count(overview.customers), hint: risk.atRisk ? `${count(risk.atRisk)} at risk` : 'None at risk' },
+    { icon: Activity, label: 'Compute calls', value: count(totals.computeCalls), hint: `Last ${days} days` },
+    { icon: HardDrive, label: 'Storage held', value: formatBytes(totals.storagePeakBytes), hint: 'Largest day, all databases' },
+  ];
+
   const top = lines.slice(0, 5);
+  const busiest = top.length ? Number(top[0].computeCalls) || 1 : 1;
 
   return (
-    <div className='@container flex min-h-0 flex-1 flex-col overflow-auto'>
+    <ViewBody>
       {partial ? <Partial /> : null}
-      <div className='grid gap-3 p-3 @sm:grid-cols-2 @2xl:grid-cols-4'>
-        <Stat label='Customers' value={count(overview.customers)} />
-        <Stat label='Paying' value={count(overview.paying)} />
-        {overview.mrr.length ? (
-          overview.mrr.map((total) => (
-            <Stat key={total.currency} label={`MRR (${total.currency.toUpperCase()})`} value={formatMoney(total.mrrMinor, total.currency)} />
-          ))
-        ) : (
-          <Stat label='Monthly recurring revenue' value='0' />
-        )}
-      </div>
+      <Stats items={stats} />
 
-      <div className='grid gap-3 px-3 pb-3 @2xl:grid-cols-2'>
-        <Panel
-          title='Needs attention'
-          description={attention.length || payments.rows.length ? undefined : 'Nothing right now.'}
-        >
-          {attention.length ? (
-            <ul className='flex flex-col'>
-              {attention.map((item) => (
-                <Attention key={item.title} item={item} />
-              ))}
-            </ul>
-          ) : payments.rows.length ? null : (
-            <p className='flex items-center gap-2 text-sm text-muted-foreground'>
-              Payments, billing checks and standing are in order.
-            </p>
-          )}
-          {payments.rows.length ? (
-            <div className={attention.length ? 'mt-3 border-t border-border pt-3' : undefined}>
-              <h3 className='text-sm font-medium'>Paid after the plan ended</h3>
-              <p className='text-xs text-muted-foreground'>
-                Money taken for a period no plan covers. Refund it in the provider, or reinstate the plan.
+      <div className='grid grid-cols-1 items-start gap-3 @2xl/view:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @3xl/view:gap-4'>
+        <div className='flex flex-col gap-3 @3xl/view:gap-4'>
+          <Panel {...enter(1)} title='Needs attention' description={attention.length ? undefined : 'Nothing right now.'}>
+            {attention.length ? (
+              <ul className='flex flex-col gap-1'>
+                {attention.map((item) => (
+                  <Attention key={item.id} item={item} open={open} />
+                ))}
+              </ul>
+            ) : (
+              <p className='flex items-center gap-2 text-[0.8125rem] text-muted-foreground'>
+                <CircleCheck aria-hidden='true' className='size-4 text-success' />
+                Payments, billing checks and standing are in order.
               </p>
-              <ul className='mt-1 flex flex-col'>
-                {payments.rows.map((payment) => (
-                  <li key={`${payment.entityId}-${payment.paidAt}`} className='flex items-start gap-3 py-2'>
-                    <span className='min-w-0 flex-1'>
-                      <span className='block text-sm'>
-                        <span className='font-mono text-xs'>{payment.entityId}</span> paid{' '}
-                        <span className='tabular-nums'>{formatMoney(big(payment.amountPaid), payment.currency ?? '')}</span>
-                      </span>
-                      <span className='block text-xs text-muted-foreground tabular-nums'>
-                        Paid {day(payment.paidAt)} · plan ended {day(payment.endedAt)}
-                      </span>
+            )}
+          </Panel>
+
+          <Panel {...enter(2)} title='Billing checks' description={health.rows.length ? `${health.rows.length} ${health.rows.length === 1 ? 'database' : 'databases'} checked` : undefined} bodyClassName='px-0 pb-1'>
+            {health.rows.length ? (
+              <ul>
+                {health.rows.map((row) => (
+                  <li key={row.id} className='flex items-start gap-3 border-t border-border px-4 py-2.5'>
+                    <span className='flex min-w-0 flex-1 flex-col'>
+                      <DatabaseName label={databaseLabel(row.databaseId ?? '', names)} className='text-[0.8125rem]' />
+                      {row.nextStep ? <span className='text-pretty text-xs text-muted-foreground'>{row.nextStep}</span> : null}
                     </span>
-                    {payment.hostedInvoiceUrl ? (
-                      <a
-                        href={payment.hostedInvoiceUrl}
-                        target='_blank'
-                        rel='noreferrer'
-                        className='mt-0.5 shrink-0 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground'
-                      >
-                        Invoice
-                      </a>
-                    ) : null}
+                    {row.ready === false ? (
+                      <ToneBadge tone='danger'>Not ready</ToneBadge>
+                    ) : row.ready === true ? (
+                      <ToneBadge tone='success'>Ready</ToneBadge>
+                    ) : (
+                      <ToneBadge tone='neutral'>Unknown</ToneBadge>
+                    )}
                   </li>
                 ))}
               </ul>
-            </div>
-          ) : null}
-        </Panel>
+            ) : (
+              <p className='px-4 pb-3 text-[0.8125rem] text-muted-foreground'>No billing check results.</p>
+            )}
+          </Panel>
+        </div>
 
-        <Panel title='Customers by lifecycle'>
-          {mix.length ? (
-            <ShareBar
-              parts={mix.map((slice, index) => ({
-                label: slice.lifecycle,
-                count: slice.count,
-                className: LIFECYCLE_CLASSES[index % LIFECYCLE_CLASSES.length],
+        <div className='flex flex-col gap-3 @3xl/view:gap-4'>
+          <Panel {...enter(2)} title='Revenue' description={series.length ? `Paid invoices per month, last ${series[0].points.length} months` : undefined}>
+            {series.length ? (
+              <div className='flex flex-col gap-4'>
+                {series.map((trendSeries) => (
+                  <div key={trendSeries.currency}>
+                    {series.length > 1 ? <p className='text-xs text-muted-foreground'>{trendSeries.currency.toUpperCase()}</p> : null}
+                    <Bars
+                      label={`Paid invoices in ${trendSeries.currency.toUpperCase()}`}
+                      points={trendSeries.points.map((point) => ({ label: trendMonth(point.month), value: point.amountMinor }))}
+                      format={(value) => formatMoney(value, trendSeries.currency)}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className='text-[0.8125rem] text-muted-foreground'>No revenue history yet.</p>
+            )}
+          </Panel>
+
+          <Panel {...enter(3)} title='Customers by lifecycle'>
+            {mix.length ? (
+              <ShareBar
+                parts={mix.map((slice) => ({
+                  key: slice.lifecycle,
+                  label: humanize(slice.lifecycle),
+                  count: slice.count,
+                  className: LIFECYCLE_FILL[slice.lifecycle] ?? 'bg-foreground/25',
+                }))}
+              />
+            ) : (
+              <p className='text-[0.8125rem] text-muted-foreground'>No lifecycle data.</p>
+            )}
+          </Panel>
+
+          <Panel {...enter(4)} title='Busiest databases' description={databases.failed ? 'Database names unavailable; showing ids' : `Compute calls, last ${days} days`}>
+            <RankedList
+              empty='No usage in this window.'
+              rows={top.map((line) => ({
+                key: line.databaseId,
+                label: <DatabaseName label={databaseLabel(line.databaseId, names)} />,
+                value: count(line.computeCalls),
+                share: Number(line.computeCalls) / busiest,
               }))}
             />
-          ) : (
-            <p className='text-sm text-muted-foreground'>No lifecycle data.</p>
-          )}
-        </Panel>
+          </Panel>
+        </div>
       </div>
-
-      <div className='grid gap-3 px-3 pb-3 @2xl:grid-cols-2'>
-        <Panel title='Revenue' description={series.length ? `Paid invoices per month, last ${series[0].points.length} months` : undefined}>
-          {series.length ? (
-            <div className='flex flex-col gap-4'>
-              {series.map((trendSeries) => (
-                <Bars
-                  key={trendSeries.currency}
-                  label={trendSeries.currency.toUpperCase()}
-                  points={trendSeries.points.map((point) => ({ label: trendMonth(point.month), value: point.amountMinor }))}
-                  format={(value) => formatMoney(value, trendSeries.currency)}
-                />
-              ))}
-            </div>
-          ) : (
-            <p className='text-sm text-muted-foreground'>No revenue history yet.</p>
-          )}
-        </Panel>
-
-        <Panel title='Top databases' description={databases.failed ? 'Database names unavailable; showing ids' : `Compute calls, last ${days} days`}>
-          {top.length ? (
-            <ul className='flex flex-col gap-2 text-sm'>
-              {top.map((line) => (
-                <li key={line.databaseId} className='flex items-center gap-2'>
-                  <span className='min-w-0 flex-1 truncate' title={databaseLabel(line.databaseId, names)}>{shortId(databaseLabel(line.databaseId, names))}</span>
-                  <span className='text-muted-foreground tabular-nums'>{count(line.computeCalls)} calls</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className='text-sm text-muted-foreground'>No usage in this window.</p>
-          )}
-        </Panel>
-      </div>
-
-      <div className='grid gap-3 px-3 pb-3 @2xl:grid-cols-2'>
-        <Panel title='Usage totals' description={`Last ${days} days`}>
-          <dl className='grid grid-cols-2 gap-3 text-sm'>
-            <div><dt className='text-xs text-muted-foreground'>Compute calls</dt><dd className='tabular-nums'>{count(totals.computeCalls)}</dd></div>
-            <div><dt className='text-xs text-muted-foreground'>Failed calls</dt><dd className='tabular-nums'>{count(totals.computeFailed)}</dd></div>
-            <div><dt className='text-xs text-muted-foreground'>Inference tokens</dt><dd className='tabular-nums'>{count(totals.inferenceTokens)}</dd></div>
-            <div><dt className='text-xs text-muted-foreground'>Storage peak</dt><dd className='tabular-nums'>{formatBytes(totals.storagePeakBytes)}</dd></div>
-          </dl>
-        </Panel>
-
-        <Panel title='Billing checks' description={health.rows.length ? `${health.rows.length} databases checked` : undefined}>
-          {health.rows.length ? (
-            <Table head={['Database', 'Status', 'Next step']}>
-              {health.rows.map((row) => (
-                <tr key={row.id}>
-                  <td className='truncate'>{databaseLabel(row.databaseId ?? '', names)}</td>
-                  <td>
-                    {row.ready === false ? (
-                      <Badge variant='destructive'>Not ready</Badge>
-                    ) : row.ready === true ? (
-                      <Badge variant='outline'>Ready</Badge>
-                    ) : (
-                      <Badge variant='outline'>Unknown</Badge>
-                    )}
-                  </td>
-                  <td className='text-xs text-muted-foreground'>{row.nextStep || '—'}</td>
-                </tr>
-              ))}
-            </Table>
-          ) : (
-            <p className='text-sm text-muted-foreground'>No billing check results.</p>
-          )}
-        </Panel>
-      </div>
-    </div>
+    </ViewBody>
   );
 }

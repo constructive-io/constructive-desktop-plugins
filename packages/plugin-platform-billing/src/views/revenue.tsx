@@ -1,7 +1,10 @@
+import { Panel, SectionHeading } from '@constructive-io/ui/workspace-kit';
+import { CreditCard, ReceiptText, Users, Wallet } from 'lucide-react';
+
 import type { createBillingApi } from '../billing-api';
 import { big, formatMoney, planLabel, revenueOverview, revenueTrend, trendMonth } from '../billing-model';
 import { useLoad } from '../use-load';
-import { Bars, BillingError, BillingState, Panel, Partial, Stat, Table } from './kit';
+import { Bars, BillingError, BillingState, enter, LifecycleBadge, numericCell, Partial, rowClass, type StatItem, Stats, Table, ViewBody } from './kit';
 
 type Api = ReturnType<typeof createBillingApi>;
 
@@ -21,50 +24,61 @@ export function Revenue({ api, version, retry }: { api: Api; version: number; re
 
   const overview = revenueOverview(revenue.rows);
   const series = revenueTrend(trend.rows);
+  const several = overview.mrr.length > 1;
+
+  const stats: StatItem[] = [
+    ...(overview.mrr.length
+      ? overview.mrr.map((total) => ({ icon: Wallet, label: several ? `Monthly recurring, ${total.currency.toUpperCase()}` : 'Monthly recurring', value: formatMoney(total.mrrMinor, total.currency) }))
+      : [{ icon: Wallet, label: 'Monthly recurring', value: '—', hint: 'No paid plans yet' }]),
+    ...series.map((trendSeries) => {
+      const latest = trendSeries.points[trendSeries.points.length - 1];
+      return { icon: ReceiptText, label: several ? `Paid, ${trendSeries.currency.toUpperCase()}` : 'Paid invoices', value: formatMoney(latest.amountMinor, trendSeries.currency), hint: `In ${trendMonth(latest.month)}` };
+    }),
+    { icon: Users, label: 'Customers', value: count(overview.customers) },
+    { icon: CreditCard, label: 'Paying', value: count(overview.paying), hint: overview.customers ? `${Math.round((Number(overview.paying) / Number(overview.customers)) * 100)}% of customers` : undefined },
+  ];
 
   return (
-    <div className='@container flex min-h-0 flex-1 flex-col overflow-auto'>
+    <ViewBody>
       {!revenue.complete || !trend.complete ? <Partial /> : null}
-      <div className='grid gap-3 p-3 @sm:grid-cols-2 @2xl:grid-cols-4'>
-        <Stat label='Customers' value={count(overview.customers)} />
-        <Stat label='Paying' value={count(overview.paying)} />
-        {overview.mrr.length ? (
-          overview.mrr.map((total) => (
-            <Stat key={total.currency} label={`MRR (${total.currency.toUpperCase()})`} value={formatMoney(total.mrrMinor, total.currency)} />
-          ))
-        ) : (
-          <Stat label='Monthly recurring revenue' value='0' />
-        )}
-      </div>
+      <Stats items={stats} />
 
       {series.length ? (
-        <div className='px-3 pb-3'>
-          <Panel title='Revenue history' description={`Paid invoices per month, last ${series[0].points.length} months`}>
-            <div className='flex flex-col gap-4'>
-              {series.map((trendSeries) => (
+        <Panel {...enter(1)} title='Paid invoices per month' description={`Last ${series[0].points.length} months`}>
+          <div className='flex flex-col gap-4'>
+            {series.map((trendSeries) => (
+              <div key={trendSeries.currency}>
+                {several ? <p className='text-xs text-muted-foreground'>{trendSeries.currency.toUpperCase()}</p> : null}
                 <Bars
-                  key={trendSeries.currency}
-                  label={trendSeries.currency.toUpperCase()}
+                  label={`Paid invoices in ${trendSeries.currency.toUpperCase()}`}
                   points={trendSeries.points.map((point) => ({ label: trendMonth(point.month), value: point.amountMinor }))}
                   format={(value) => formatMoney(value, trendSeries.currency)}
                 />
-              ))}
-            </div>
-          </Panel>
-        </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
       ) : null}
 
-      <Table head={['Plan', 'Lifecycle', 'Customers', 'Paying', 'MRR']}>
-        {revenue.rows.map((row) => (
-          <tr key={`${row.planId}-${row.lifecycle}-${row.currency}`}>
-            <td className={row.planName ? undefined : 'font-mono text-xs'}>{planLabel(row)}</td>
-            <td>{row.lifecycle ?? '—'}</td>
-            <td className='tabular-nums'>{count(big(row.customers))}</td>
-            <td className='tabular-nums'>{count(big(row.paying))}</td>
-            <td className='tabular-nums'>{formatMoney(big(row.mrrMinor), row.currency ?? '')}</td>
-          </tr>
-        ))}
-      </Table>
-    </div>
+      <section {...enter(2, 'flex flex-col gap-2')}>
+        <SectionHeading title='By plan' description='Customers, paying customers and monthly recurring revenue for each plan and lifecycle.' />
+        <Table
+          minWidth='30rem'
+          head={[{ label: 'Plan' }, { label: 'Lifecycle' }, { label: 'MRR', numeric: true }, { label: 'Customers', numeric: true }, { label: 'Paying', numeric: true }]}
+        >
+          {revenue.rows.map((row) => (
+            <tr key={`${row.planId}-${row.lifecycle}-${row.currency}`} className={rowClass}>
+              <td className={row.planName ? 'font-medium' : 'font-mono text-xs'}>{planLabel(row)}</td>
+              <td>
+                <LifecycleBadge lifecycle={row.lifecycle} />
+              </td>
+              <td className={numericCell}>{row.currency ? formatMoney(big(row.mrrMinor), row.currency) : '—'}</td>
+              <td className={numericCell}>{count(big(row.customers))}</td>
+              <td className={numericCell}>{count(big(row.paying))}</td>
+            </tr>
+          ))}
+        </Table>
+      </section>
+    </ViewBody>
   );
 }
