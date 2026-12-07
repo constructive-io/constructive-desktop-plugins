@@ -1,71 +1,73 @@
 import type { PluginHost } from '@constructive-desktop/plugin-sdk';
 import type {
-  BillingCustomerOverviewRecord, BillingProviderState, BillingRevenueSummaryRecord, Plan, PlatformComputeUsageSummary,
-  PlatformInferenceUsageSummary, PlatformStorageUsageSummary, PlatformTransferUsageSummary,
+  BillingCustomerOverviewRecord,
+  BillingHealth,
+  BillingPaymentsAfterEndRecord,
+  BillingProviderState,
+  BillingRevenueSummaryRecord,
+  BillingRevenueTrendRecord,
+  BillingSubscription,
+  Plan,
+  BillingUsageSyncStatusRecord,
+  Ledger,
+  PlatformComputeUsageSummary,
+  PlatformInferenceUsageSummary,
+  PlatformStorageUsageSummary,
+  StorageUsageSummary,
 } from '@constructive-io/sdk/usage/orm/input-types';
 import type { usage } from '@constructive-io/sdk';
 
 import { windowStart } from './billing-model.ts';
 import { createUsageClient } from './graphql-adapter.ts';
+import { PAGE_SIZE, readAll } from './pagination.ts';
 
 const revenueSelect = {
   planId: true, lifecycle: true, currency: true, customers: true, paying: true, mrrMinor: true,
 } as const;
 const customerSelect = {
-  entityId: true, planId: true, lifecycle: true, live: true, customerSince: true,
+  entityId: true, externalCustomerId: true, planId: true, lifecycle: true, live: true, customerSince: true,
   planStartedAt: true, reviewReason: true, scheduledState: true, scheduledEffectiveAt: true,
 } as const;
-const providerStateSelect = { entityId: true, providerStatus: true, pastDueSince: true, graceDeadlineAt: true } as const;
 const planSelect = { id: true, name: true } as const;
-const computeSelect = { databaseId: true, totalCalls: true, failed: true, totalDurationMs: true } as const;
-const inferenceSelect = { databaseId: true, requestCount: true, totalTokens: true } as const;
-const storageSelect = { databaseId: true, date: true, bytesUploaded: true, bytesDownloaded: true, peakBytes: true } as const;
-const transferSelect = { databaseId: true, totalRequests: true, totalBytes: true } as const;
+const subscriptionSelect = { entityId: true, status: true, cancelAt: true } as const;
+const providerStateSelect = { entityId: true, providerStatus: true, pastDueSince: true, graceDeadlineAt: true } as const;
+const computeSelect = {
+  databaseId: true, taskIdentifier: true, totalCalls: true, failed: true, totalDurationMs: true,
+} as const;
+const inferenceSelect = { databaseId: true, model: true, requestCount: true, totalTokens: true } as const;
+const storageSelect = { databaseId: true, date: true, peakBytes: true } as const;
+const ledgerSelect = { meterSlug: true, ledgerClass: true, entryType: true, delta: true } as const;
+const trendSelect = { month: true, amountMinor: true, currency: true } as const;
+const healthSelect = { id: true, databaseId: true, ready: true, nextStep: true } as const;
+const usageSyncSelect = { lastRunAt: true, pending: true, reported: true } as const;
+const paymentAfterEndSelect = {
+  entityId: true, amountPaid: true, currency: true, paidAt: true, endedAt: true, hostedInvoiceUrl: true,
+} as const;
 
 export type Revenue = usage.InferSelectResult<BillingRevenueSummaryRecord, typeof revenueSelect>;
 export type Customer = usage.InferSelectResult<BillingCustomerOverviewRecord, typeof customerSelect>;
+type PlanRow = usage.InferSelectResult<Plan, typeof planSelect>;
+type Subscription = usage.InferSelectResult<BillingSubscription, typeof subscriptionSelect>;
 export type ProviderState = usage.InferSelectResult<BillingProviderState, typeof providerStateSelect>;
-type PlanName = usage.InferSelectResult<Plan, typeof planSelect>;
+export type Trend = usage.InferSelectResult<BillingRevenueTrendRecord, typeof trendSelect>;
+export type Health = usage.InferSelectResult<BillingHealth, typeof healthSelect>;
+export type UsageSync = usage.InferSelectResult<BillingUsageSyncStatusRecord, typeof usageSyncSelect>;
+export type PaymentAfterEnd = usage.InferSelectResult<BillingPaymentsAfterEndRecord, typeof paymentAfterEndSelect>;
 type Compute = usage.InferSelectResult<PlatformComputeUsageSummary, typeof computeSelect>;
 type Inference = usage.InferSelectResult<PlatformInferenceUsageSummary, typeof inferenceSelect>;
 type Storage = usage.InferSelectResult<PlatformStorageUsageSummary, typeof storageSelect>;
-type Transfer = usage.InferSelectResult<PlatformTransferUsageSummary, typeof transferSelect>;
+type DatabaseStorage = usage.InferSelectResult<StorageUsageSummary, typeof storageSelect>;
+type LedgerEntry = usage.InferSelectResult<Ledger, typeof ledgerSelect>;
 
-export const PAGE_SIZE = 500;
-export const MAX_PAGES = 20;
-
-type Page<T> = {
-  nodes?: (T | null)[] | null;
-  pageInfo?: { hasNextPage?: boolean | null; endCursor?: string | null } | null;
-};
-
-/**
- * Reads a connection to its end. `complete` is false when the page budget ran
- * out first, so the screen can say its totals are partial instead of showing
- * them as whole.
- */
-export async function readAll<T>(
-  page: (after: string | undefined) => Promise<Page<T> | null | undefined>,
-  maxPages = MAX_PAGES,
-): Promise<{ rows: T[]; complete: boolean }> {
-  const rows: T[] = [];
-  let after: string | undefined;
-  for (let read = 0; read < maxPages; read += 1) {
-    const connection = await page(after);
-    for (const row of connection?.nodes ?? []) if (row != null) rows.push(row);
-    const next = connection?.pageInfo?.hasNextPage ? connection.pageInfo.endCursor : null;
-    if (!next) return { rows, complete: true };
-    after = next;
-  }
-  return { rows, complete: false };
-}
+/** Stripe subscription statuses that are over: their cancel_at is history, not a pending end. */
+const ENDED_STATUSES = new Set(['canceled', 'incomplete_expired']);
 
 export function createBillingApi(host: PluginHost) {
   const db = createUsageClient(host);
 
   /** Plan names by plan id, so rows can show "pro" instead of an id. */
   async function planNames() {
-    const plans = await readAll<PlanName>(async (after) => {
+    const plans = await readAll<PlanRow>(async (after) => {
       const { plans } = await db.plan.findMany({ select: planSelect, first: PAGE_SIZE, after }).unwrap();
       return plans;
     });
@@ -90,9 +92,50 @@ export function createBillingApi(host: PluginHost) {
       };
     },
 
-    /** Customers with the provider's payment state, which says why an account is in grace. */
+    /** Monthly MRR history per currency, as the database recorded it. */
+    async trend() {
+      return readAll<Trend>(async (after) => {
+        const { billingRevenueTrend } = await db.billingRevenueTrendRecord
+          .findMany({ select: trendSelect, first: PAGE_SIZE, after })
+          .unwrap();
+        return billingRevenueTrend;
+      });
+    },
+
+    /** Readiness verdicts for platform billing, one row per database the worker checked. */
+    async health() {
+      return readAll<Health>(async (after) => {
+        const { billingHealths } = await db.billingHealth
+          .findMany({ select: healthSelect, first: PAGE_SIZE, after })
+          .unwrap();
+        return billingHealths;
+      });
+    },
+
+    /** The last usage report run: what is pending and what reached the provider. */
+    async usageSync() {
+      const { billingUsageSyncStatus } = await db.query
+        .billingUsageSyncStatus({ select: usageSyncSelect })
+        .unwrap();
+      return billingUsageSyncStatus;
+    },
+
+    /** Money the provider took after the plan it billed had ended, for the operator to review. */
+    async paymentsAfterEnd() {
+      return readAll<PaymentAfterEnd>(async (after) => {
+        const { billingPaymentsAfterEnd } = await db.billingPaymentsAfterEndRecord
+          .findMany({ select: paymentAfterEndSelect, first: PAGE_SIZE, after })
+          .unwrap();
+        return billingPaymentsAfterEnd;
+      });
+    },
+
+    /**
+     * Customers with the provider's payment state, which says why an account is in grace, and the date a
+     * live subscription is set to end (billingCustomerOverview has no column for a pending cancellation).
+     */
     async customers() {
-      const [customers, states, plans] = await Promise.all([
+      const [customers, states, subscriptions, plans] = await Promise.all([
         readAll<Customer>(async (after) => {
           const { billingCustomerOverview } = await db.billingCustomerOverviewRecord
             .findMany({ select: customerSelect, first: PAGE_SIZE, after })
@@ -105,23 +148,40 @@ export function createBillingApi(host: PluginHost) {
             .unwrap();
           return billingProviderStates;
         }),
+        readAll<Subscription>(async (after) => {
+          const { billingSubscriptions } = await db.billingSubscription
+            .findMany({ select: subscriptionSelect, where: { cancelAt: { isNull: false } }, first: PAGE_SIZE, after })
+            .unwrap();
+          return billingSubscriptions;
+        }),
         planNames(),
       ]);
       const stateByEntity = new Map(states.rows.map((state) => [state.entityId, state]));
+      const cancelByEntity = new Map<string, string>();
+      for (const subscription of subscriptions.rows) {
+        if (!subscription.cancelAt || ENDED_STATUSES.has(subscription.status ?? '')) continue;
+        const known = cancelByEntity.get(subscription.entityId);
+        if (!known || subscription.cancelAt < known) cancelByEntity.set(subscription.entityId, subscription.cancelAt);
+      }
       return {
         rows: customers.rows.map((customer) => ({
           ...customer,
           payment: stateByEntity.get(customer.entityId),
+          cancelAt: cancelByEntity.get(customer.entityId) ?? null,
           planName: customer.planId ? plans.names.get(customer.planId) : undefined,
         })),
-        complete: customers.complete && states.complete && plans.complete,
+        complete: customers.complete && states.complete && subscriptions.complete && plans.complete,
       };
     },
 
     /** Platform usage rollups for the last `days` days, across every database the caller may see. */
     async usage(days: number) {
       const where = { date: { greaterThanOrEqualTo: windowStart(days) } };
-      const [compute, inference, storage, transfer] = await Promise.all([
+      // Compute and inference calls are written to the platform log as well as the tenant's, so the
+      // platform rollups hold every database. Storage is snapshotted at the files' own scope only: a
+      // tenant database's bytes are in the per-database rollup, never in the platform one. Static
+      // egress is charged on the transfer_mb meter, so it is read from the ledger.
+      const [compute, inference, storage, databaseStorage, transfer] = await Promise.all([
         readAll<Compute>(async (after) => {
           const { platformComputeUsageSummaries } = await db.platformComputeUsageSummary
             .findMany({ select: computeSelect, where, first: PAGE_SIZE, after })
@@ -140,16 +200,32 @@ export function createBillingApi(host: PluginHost) {
             .unwrap();
           return platformStorageUsageSummaries;
         }),
-        readAll<Transfer>(async (after) => {
-          const { platformTransferUsageSummaries } = await db.platformTransferUsageSummary
-            .findMany({ select: transferSelect, where, first: PAGE_SIZE, after })
+        readAll<DatabaseStorage>(async (after) => {
+          const { storageUsageSummaries } = await db.storageUsageSummary
+            .findMany({ select: storageSelect, where, first: PAGE_SIZE, after })
             .unwrap();
-          return platformTransferUsageSummaries;
+          return storageUsageSummaries;
+        }),
+        readAll<LedgerEntry>(async (after) => {
+          const { ledgers } = await db.ledger
+            .findMany({
+              select: ledgerSelect,
+              where: { meterSlug: { equalTo: 'transfer_mb' }, createdAt: { greaterThanOrEqualTo: windowStart(days) } },
+              first: PAGE_SIZE,
+              after,
+            })
+            .unwrap();
+          return ledgers;
         }),
       ]);
       return {
-        rows: { compute: compute.rows, inference: inference.rows, storage: storage.rows, transfer: transfer.rows },
-        complete: compute.complete && inference.complete && storage.complete && transfer.complete,
+        rows: {
+          compute: compute.rows,
+          inference: inference.rows,
+          storage: [...storage.rows, ...databaseStorage.rows],
+        },
+        transfer: transfer.rows,
+        complete: compute.complete && inference.complete && storage.complete && databaseStorage.complete && transfer.complete,
       };
     },
   };

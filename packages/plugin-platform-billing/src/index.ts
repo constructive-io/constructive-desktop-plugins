@@ -6,7 +6,7 @@ export const platformBillingPlugin = defineDesktopPlugin({
   id: 'platform-billing',
   title: 'Platform billing',
   icon: ReceiptText,
-  description: 'Revenue, subscriptions, and platform usage per database.',
+  description: 'Revenue, customers, and platform usage for the platform operator.',
   Screen: lazy(() => import('./billing-screen')),
 });
 
