@@ -909,10 +909,14 @@ export function focus(state: WorkspaceState, target: string): WorkspaceState {
       },
     };
   }
-  requireNode(state.graph, target);
-  // Only visible layout entries can own focus; a pane's saved scene is data.
-  if (!focusOrder(state.graph, parentScope(target)).includes(target))
-    fail('invalid_target', 'Focus a pane or group in the workspace layout.');
+  // A pane's children are saved data, not a scope the workspace can render.
+  scopeAt(state.graph, parentScope(target));
+  const node = requireNode(state.graph, target);
+  if (!isPane(node) && node.type !== GROUP && node.type !== SPLIT)
+    fail(
+      'invalid_target',
+      'Focus a pane, split or group in the workspace layout.'
+    );
   return {
     ...state,
     view: { ...state.view, scope: parentScope(target), focus: target },
