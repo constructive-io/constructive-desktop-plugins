@@ -69,8 +69,14 @@ plugin, so that flow experiments have a place to put their inputs.
   of the window's mutations (`main/backend-transport/guard.ts:143-178`,
   `transport.ts:85`). Plugin GraphQL goes through `plugins:graphql`, not that
   transport, so an upload URL a plugin receives is not recorded today.
-- `@constructive-io/sdk@1.24.0` has a `storage` ORM with a `bucket` model and
-  `provisionBucket` / `uploadFile` mutations, but no file model.
+- `@constructive-io/sdk@1.24.0` (the version billing uses and Desktop has)
+  has a `storage` ORM with `bucket` and `file` models and the
+  `provisionBucket` / `uploadFile` mutations, and an `auth` ORM with
+  `currentUser`. Its documents are printed from an AST, so a mutation starts
+  with `mutation`.
+- The plugins repo forbids handwritten GraphQL: `scripts/check-graphql.mjs`
+  fails on any document literal and on any `graphql(` call outside the files
+  listed in its `approvedAdapters`.
 - After the PUT the platform confirms the upload asynchronously
   (`storage:confirm_upload`): the row moves `requested → uploaded` or
   `rejected` within seconds (observed: `uploaded` about 8 s after the PUT).
@@ -94,7 +100,8 @@ plugin, so that flow experiments have a place to put their inputs.
 1. `packages/plugin-sdk/src/index.ts`
    - `GraphqlService` gains `'storage'`.
    - `PluginHost` gains
-     `upload(url: string, headers: Record<string, string>, file: Blob, options?: { onProgress?(loaded: number, total: number): void; signal?: AbortSignal }): Promise<{ status: number; statusText: string; body: string }>`.
+     `upload(url: string, file: Blob, options: { headers: Record<string, string>; onProgress?(progress: { loaded: number; total: number; percentage: number }): void; signal?: AbortSignal }): Promise<{ status: number; statusText: string; body: string }>`,
+     the same shape as Desktop's `backendPut` so the host passes it through.
 2. `apps/desktop/src/main/ipc/plugins.ts`
    - `SERVICE_ENDPOINT.storage = (config) => deriveSubdomainEndpoint(config.apiEndpoint, 'storage')`,
      the same derivation as `usage`.
@@ -131,9 +138,9 @@ plugin, so that flow experiments have a place to put their inputs.
   poll the file row until `status` is `uploaded` or `rejected`, then show it.
 - **Files:** `files(where: { bucketId })` newest first, with status,
   MIME type, size, created time, and copy buttons for `id`, `bucketId`, `key`.
-- GraphQL documents for `files` are written by hand (the SDK has no file
-  model); buckets may use the SDK ORM or hand-written documents, whichever
-  matches the other plugins.
+- All GraphQL goes through the generated SDK (`storage` and `auth` clients)
+  behind one `src/graphql-adapter.ts`, added to `approvedAdapters` in
+  `scripts/check-graphql.mjs`, the same shape as billing.
 - Errors from the API are shown as they come back (e.g. a database the user
   has no storage rights on), never swallowed.
 - Desktop registers it in `apps/desktop/src/plugins/installed.ts` and
@@ -183,9 +190,12 @@ On the local `fun up` stack, in one Desktop instance started with
 - **MIME rejection test.** The New bucket form stays key + private/public.
   Verification step 3 creates its restricted bucket out of band (GraphQL
   with `allowedMimeTypes`) and only the upload goes through the plugin.
-- **Local wiring.** While nothing is pushed, Desktop's `package.json` uses a
-  temporary `link:` to the plugin package for testing; it becomes a git pin
-  like the others only when the user asks to push.
+- **Local wiring.** While nothing is pushed, the plugin package (without its
+  `node_modules`) is copied into Desktop's
+  `node_modules/@constructive-desktop/plugin-storage`, which is what the git
+  install produces, so it shares Desktop's React and SDK; a `link:` would load
+  a second React from the plugins repo. The `installed.ts` / `package.json`
+  registration is committed only with the git pin, when the user asks to push.
 - **`deduplicated`.** When `uploadFile` answers `deduplicated: true` there is
   no `uploadUrl`; the plugin shows the existing file instead of uploading.
 
@@ -193,4 +203,3 @@ On the local `fun up` stack, in one Desktop instance started with
 
 - Layout and wording of the screen, following the billing and flows plugins.
 - Poll interval and timeout for the confirm step.
-- Whether bucket queries use the SDK ORM or raw documents.
