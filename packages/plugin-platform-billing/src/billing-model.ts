@@ -78,10 +78,10 @@ export function formatBytes(bytes: bigint): string {
   return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
-export type ComputeRow = { databaseId?: string | null; totalCalls?: string | null; failed?: string | null; totalDurationMs?: string | null };
-export type InferenceRow = { databaseId?: string | null; requestCount?: string | null; totalTokens?: string | null };
-export type StorageRow = { databaseId?: string | null; date?: string | null; bytesUploaded?: string | null; bytesDownloaded?: string | null; peakBytes?: string | null };
-export type TransferRow = { databaseId?: string | null; totalRequests?: string | null; totalBytes?: string | null };
+export type ComputeRow = { databaseId?: string | null; taskIdentifier?: string | null; totalCalls?: string | null; failed?: string | null; totalDurationMs?: string | null };
+export type InferenceRow = { databaseId?: string | null; model?: string | null; requestCount?: string | null; totalTokens?: string | null };
+export type StorageRow = { databaseId?: string | null; date?: string | null; peakBytes?: string | null };
+export type LedgerRow = { meterSlug?: string | null; ledgerClass?: string | null; entryType?: string | null; delta?: string | null };
 
 export type DatabaseUsage = {
   databaseId: string;
@@ -91,12 +91,9 @@ export type DatabaseUsage = {
   inferenceRequests: bigint;
   inferenceTokens: bigint;
   storagePeakBytes: bigint;
-  storageBytesMoved: bigint;
-  transferRequests: bigint;
-  transferBytes: bigint;
 };
 
-export type UsageRows = { compute: ComputeRow[]; inference: InferenceRow[]; storage: StorageRow[]; transfer: TransferRow[] };
+export type UsageRows = { compute: ComputeRow[]; inference: InferenceRow[]; storage: StorageRow[] };
 
 /** Daily summary rows rolled up to one line per database, busiest compute first. */
 export function usageByDatabase(rows: UsageRows): DatabaseUsage[] {
@@ -107,7 +104,7 @@ export function usageByDatabase(rows: UsageRows): DatabaseUsage[] {
     if (!usage) {
       usage = {
         databaseId: id, computeCalls: 0n, computeFailed: 0n, computeMs: 0n, inferenceRequests: 0n,
-        inferenceTokens: 0n, storagePeakBytes: 0n, storageBytesMoved: 0n, transferRequests: 0n, transferBytes: 0n,
+        inferenceTokens: 0n, storagePeakBytes: 0n,
       };
       byId.set(id, usage);
     }
@@ -133,12 +130,6 @@ export function usageByDatabase(rows: UsageRows): DatabaseUsage[] {
     const peak = (dayPeaks.get(day) ?? 0n) + big(row.peakBytes);
     dayPeaks.set(day, peak);
     if (peak > usage.storagePeakBytes) usage.storagePeakBytes = peak;
-    usage.storageBytesMoved += big(row.bytesUploaded) + big(row.bytesDownloaded);
-  }
-  for (const row of rows.transfer) {
-    const usage = line(row.databaseId);
-    usage.transferRequests += big(row.totalRequests);
-    usage.transferBytes += big(row.totalBytes);
   }
   return [...byId.values()].sort((a, b) =>
     a.computeCalls === b.computeCalls ? a.databaseId.localeCompare(b.databaseId) : a.computeCalls > b.computeCalls ? -1 : 1,
@@ -149,6 +140,194 @@ export function usageByDatabase(rows: UsageRows): DatabaseUsage[] {
 export function windowStart(days: number, now = new Date()): string {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (days - 1)));
   return start.toISOString().slice(0, 10);
+}
+
+export type TrendRow = { month?: string | null; amountMinor?: string | null; currency?: string | null };
+export type TrendSeries = { currency: string; points: { month: string; amountMinor: bigint }[] };
+
+/**
+ * Monthly MRR rows grouped per currency, oldest first. Amounts in different
+ * currencies are never added together, so each currency keeps its own series.
+ */
+export function revenueTrend(rows: TrendRow[], months = 12): TrendSeries[] {
+  const byCurrency = new Map<string, Map<string, bigint>>();
+  for (const row of rows) {
+    const currency = (row.currency ?? '').toLowerCase();
+    const month = row.month ?? '';
+    if (!currency || !month) continue;
+    const series = byCurrency.get(currency) ?? new Map<string, bigint>();
+    series.set(month, (series.get(month) ?? 0n) + big(row.amountMinor));
+    byCurrency.set(currency, series);
+  }
+  return [...byCurrency.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, series]) => ({
+      currency,
+      points: [...series.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-months)
+        .map(([month, amountMinor]) => ({ month, amountMinor })),
+    }));
+}
+
+/** The `YYYY-MM` a trend row's month is labelled with. */
+export function trendMonth(month: string): string {
+  return month.slice(0, 7);
+}
+
+export type LifecycleSlice = { lifecycle: string; count: number };
+
+/** Customers per lifecycle, largest first, with unknown lifecycles kept visible. */
+export function lifecycleMix(customers: { lifecycle?: string | null }[]): LifecycleSlice[] {
+  const counts = new Map<string, number>();
+  for (const customer of customers) {
+    const lifecycle = customer.lifecycle?.trim().toLowerCase() || 'unknown';
+    counts.set(lifecycle, (counts.get(lifecycle) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([lifecycle, count]) => ({ lifecycle, count }))
+    .sort((a, b) => b.count - a.count || a.lifecycle.localeCompare(b.lifecycle));
+}
+
+export type RiskSummary = { atRisk: number; pastDue: number; grace: number; suspended: number; review: number };
+
+/** Customers a person should look at: past due, in grace, suspended, or needing review. */
+export function riskSummary(
+  customers: { lifecycle?: string | null; reviewReason?: string | null; payment?: PaymentState | null }[],
+): RiskSummary {
+  const summary: RiskSummary = { atRisk: 0, pastDue: 0, grace: 0, suspended: 0, review: 0 };
+  for (const customer of customers) {
+    const lifecycle = (customer.lifecycle ?? '').toLowerCase();
+    if (lifecycle === 'grace') summary.grace += 1;
+    if (lifecycle === 'suspended') summary.suspended += 1;
+    if (customer.payment?.pastDueSince) summary.pastDue += 1;
+    if (lifecycle === 'grace' || lifecycle === 'suspended' || customer.payment?.pastDueSince) summary.atRisk += 1;
+    if (customer.reviewReason) summary.review += 1;
+  }
+  return summary;
+}
+
+/** The review reasons the provider-state seam records (constructive-db observation_functions.sql). */
+const REVIEW_REASONS: Record<string, string> = {
+  over_target_limits: 'over the limits of their scheduled plan',
+  unknown_price: 'on a price no plan offers',
+  multiple_subscriptions: 'with more than one live subscription',
+  paid_after_end: 'paid after their plan ended',
+};
+
+/** One review reason in words, or the recorded reason when it is not one the seam documents. */
+export function reviewReasonText(reason: string): string {
+  return REVIEW_REASONS[reason] ?? reason;
+}
+
+/** What the customers needing review have in common, by reason, most common first. */
+export function reviewDetail(customers: { reviewReason?: string | null }[]): string {
+  const counts = new Map<string, number>();
+  for (const { reviewReason } of customers) if (reviewReason) counts.set(reviewReason, (counts.get(reviewReason) ?? 0) + 1);
+  return [...counts]
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+    .map(([reason, n]) => `${n} ${REVIEW_REASONS[reason] ?? reason}`)
+    .join(' · ');
+}
+
+/**
+ * Megabytes of static egress charged in the window. The static gateway meters bytes on `transfer_mb`
+ * (whole MiB per owner), so the ledger is the record; the ledger row names the payer, not a database.
+ */
+export function transferMegabytes(rows: LedgerRow[]): bigint {
+  let total = 0n;
+  // Only increments are egress: record_usage books credit coverage on the same meter as a negative
+  // 'credits_consumed' usage row, which is how it was paid for, not fewer bytes served.
+  for (const row of rows) if (row.meterSlug === 'transfer_mb' && row.entryType === 'increment') total += big(row.delta);
+  return total;
+}
+
+type ChangeFields = { scheduledState?: string | null; scheduledEffectiveAt?: string | null; cancelAt?: string | null };
+
+/** A customer's pending changes: a scheduled plan change, a subscription set to end, or both. */
+export function scheduledChange(row: ChangeFields): string {
+  const parts: string[] = [];
+  if (row.scheduledState) parts.push(`${row.scheduledState} on ${(row.scheduledEffectiveAt ?? '').slice(0, 10)}`);
+  if (row.cancelAt) parts.push(`cancels on ${row.cancelAt.slice(0, 10)}`);
+  return parts.length ? parts.join(' · ') : '—';
+}
+
+/** Customers whose subscription is set to end, and the first day one of them leaves. */
+export function upcomingCancellations(rows: { cancelAt?: string | null }[]): { count: number; first: string | null } {
+  const dates = rows.map((row) => row.cancelAt).filter((value): value is string => Boolean(value)).sort();
+  return { count: dates.length, first: dates.length ? dates[0].slice(0, 10) : null };
+}
+
+export type UsageTotals = {
+  computeCalls: bigint;
+  computeFailed: bigint;
+  computeMs: bigint;
+  inferenceRequests: bigint;
+  inferenceTokens: bigint;
+  storagePeakBytes: bigint;
+};
+
+/** One total per metric across every database line. */
+export function usageTotals(lines: DatabaseUsage[]): UsageTotals {
+  const totals: UsageTotals = {
+    computeCalls: 0n, computeFailed: 0n, computeMs: 0n, inferenceRequests: 0n, inferenceTokens: 0n,
+    storagePeakBytes: 0n,
+  };
+  for (const line of lines) {
+    totals.computeCalls += line.computeCalls;
+    totals.computeFailed += line.computeFailed;
+    totals.computeMs += line.computeMs;
+    totals.inferenceRequests += line.inferenceRequests;
+    totals.inferenceTokens += line.inferenceTokens;
+    // Each line is one database's high-water mark, so the platform total is their sum.
+    totals.storagePeakBytes += line.storagePeakBytes;
+  }
+  return totals;
+}
+
+export type TaskUsage = { taskIdentifier: string; calls: bigint; failed: bigint };
+
+/** Compute calls grouped by task, busiest first. */
+export function topTasks(rows: ComputeRow[], limit = 5): TaskUsage[] {
+  const byTask = new Map<string, TaskUsage>();
+  for (const row of rows) {
+    const taskIdentifier = row.taskIdentifier?.trim() || 'unknown';
+    const usage = byTask.get(taskIdentifier) ?? { taskIdentifier, calls: 0n, failed: 0n };
+    usage.calls += big(row.totalCalls);
+    usage.failed += big(row.failed);
+    byTask.set(taskIdentifier, usage);
+  }
+  return [...byTask.values()]
+    .sort((a, b) => (a.calls === b.calls ? a.taskIdentifier.localeCompare(b.taskIdentifier) : a.calls > b.calls ? -1 : 1))
+    .slice(0, limit);
+}
+
+export type ModelUsage = { model: string; requests: bigint; tokens: bigint };
+
+/** Inference requests grouped by model, most tokens first. */
+export function topModels(rows: InferenceRow[], limit = 5): ModelUsage[] {
+  const byModel = new Map<string, ModelUsage>();
+  for (const row of rows) {
+    const model = row.model?.trim() || 'unknown';
+    const usage = byModel.get(model) ?? { model, requests: 0n, tokens: 0n };
+    usage.requests += big(row.requestCount);
+    usage.tokens += big(row.totalTokens);
+    byModel.set(model, usage);
+  }
+  return [...byModel.values()]
+    .sort((a, b) => (a.tokens === b.tokens ? a.model.localeCompare(b.model) : a.tokens > b.tokens ? -1 : 1))
+    .slice(0, limit);
+}
+
+/** A database's display name when the platform directory has one, else its id. */
+/** A UUID cut to its first 8 characters for a narrow column; anything else is returned as is. */
+export function shortId(value: string): string {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(value) ? `${value.slice(0, 8)}…` : value;
+}
+
+export function databaseLabel(databaseId: string, names: ReadonlyMap<string, string>): string {
+  if (!databaseId) return 'Platform';
+  return names.get(databaseId) || databaseId;
 }
 
 /** The plan's name; the id only when the plan catalog has no row for it. */
