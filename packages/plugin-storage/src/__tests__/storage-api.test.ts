@@ -175,3 +175,16 @@ test('a Desktop without plugin uploads gets a clear error before anything is req
   );
   assert.equal(calls.length, 0);
 });
+
+test('a bucket that is created but not yet provisioned says so when the wait runs out', async () => {
+  const { host } = fakeHost(({ document }) => {
+    if (document.includes('currentUser')) return { currentUser: { id: USER } };
+    if (document.includes('createBucket(')) return { createBucket: { bucket: { id: 'b1', key: 'k', type: 'PRIVATE', isPublic: false, physicalName: null, createdAt: 't' } } };
+    if (document.includes('buckets(')) return { buckets: { nodes: [{ id: 'b1', key: 'k', type: 'PRIVATE', isPublic: false, physicalName: null, createdAt: 't' }] } };
+    throw new Error(`unexpected ${document}`);
+  });
+  await assert.rejects(
+    createStorageApi(host, { pollMs: 1, timeoutMs: 5 }).createBucket({ databaseId: DB, key: 'k', isPublic: false }),
+    /Bucket k was created but is not provisioned yet/,
+  );
+});

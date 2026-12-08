@@ -22,12 +22,12 @@ export function createStorageApi(host: PluginHost, { pollMs = 1000, timeoutMs = 
   const db = createStorageClient(host);
   const authDb = createAuthClient(host);
 
-  async function poll<T>(read: () => Promise<T>, done: (value: T) => boolean, failure: string): Promise<T> {
+  async function poll<T>(read: () => Promise<T>, done: (value: T) => boolean, failure: (seconds: number) => string): Promise<T> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const value = await read();
       if (done(value)) return value;
-      if (Date.now() >= deadline) throw new Error(`${failure} in ${Math.round(timeoutMs / 1000)} s.`);
+      if (Date.now() >= deadline) throw new Error(failure(Math.round(timeoutMs / 1000)));
       await sleep(pollMs);
     }
   }
@@ -66,7 +66,8 @@ export function createStorageApi(host: PluginHost, { pollMs = 1000, timeoutMs = 
           return bucket;
         },
         (bucket) => !!bucket.physicalName,
-        `Bucket ${key} was not provisioned`,
+        (seconds) =>
+          `Bucket ${key} was created but is not provisioned yet after ${seconds} s. Refresh the bucket list in a moment.`,
       );
     },
 
@@ -78,7 +79,7 @@ export function createStorageApi(host: PluginHost, { pollMs = 1000, timeoutMs = 
     },
 
     waitForSettled(fileId: string): Promise<StoredFile> {
-      return poll(() => readFile(fileId), (file) => settled(file.status), `File ${fileId} did not finish uploading`);
+      return poll(() => readFile(fileId), (file) => settled(file.status), (seconds) => `File ${fileId} did not finish uploading in ${seconds} s.`);
     },
 
     async upload({

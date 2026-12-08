@@ -185,9 +185,13 @@ export default function StorageScreen() {
           <div className='flex w-64 shrink-0 flex-col border-e border-border'>
             <NewBucket
               create={async (key, isPublic) => {
-                const created = await api.createBucket({ databaseId, key, isPublic });
-                setSelected(created.id);
-                setVersion((value) => value + 1);
+                try {
+                  const created = await api.createBucket({ databaseId, key, isPublic });
+                  setSelected(created.id);
+                } finally {
+                  // A bucket the wait gave up on still exists: list it either way.
+                  setVersion((value) => value + 1);
+                }
               }}
             />
             {buckets.state === 'loading' && <p role='status' className='p-3 text-sm'>Loading buckets…</p>}
