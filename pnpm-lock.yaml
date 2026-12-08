@@ -486,9 +486,15 @@ importers:
 
   packages/workspace-demo:
     devDependencies:
+      '@constructive-desktop/plugin-building-studio':
+        specifier: workspace:*
+        version: link:../plugin-building-studio
       '@constructive-desktop/plugin-data-studio':
         specifier: workspace:*
         version: link:../plugin-data-studio
+      '@constructive-desktop/plugin-depth-paint':
+        specifier: workspace:*
+        version: link:../plugin-depth-paint
       '@constructive-desktop/plugin-flow-graph':
         specifier: workspace:*
         version: link:../plugin-flow-graph
@@ -510,6 +516,9 @@ importers:
       '@constructive-desktop/plugin-sdk':
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
+      '@constructive-desktop/plugin-vim3d':
+        specifier: workspace:*
+        version: link:../plugin-vim3d
       '@constructive-desktop/plugin-workspace':
         specifier: workspace:*
         version: link:../plugin-workspace
@@ -537,6 +546,9 @@ importers:
       tailwindcss:
         specifier: ^4.1.0
         version: 4.3.5
+      three:
+        specifier: ^0.170.0
+        version: 0.170.0
       vite:
         specifier: ^7.0.0
         version: 7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)
