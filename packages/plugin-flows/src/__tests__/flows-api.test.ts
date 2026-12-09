@@ -13,7 +13,6 @@ const flow = { id: 'source', name: graph.name, storeId: store.id, context: 'func
 function mockCompute(definitionsCommitId: string | null, importedId: string | null) {
   const calls: { operation: string; variables: Record<string, unknown> | undefined }[] = [];
   const api = createFlowsApi({
-    project: null,
     async graphql<T>(service: string, document: string, variables?: Record<string, unknown>) {
       assert.equal(service, 'compute');
       if (/\bdatabaseFunctionGraphs\s*[{(]/.test(document)) {
@@ -86,7 +85,6 @@ test('a rejected draft import never starts an execution', async () => {
 test('a failed snapshot write without an identical readable object does not create a commit', async () => {
   const unavailable = new Error('Compute rejected the object write');
   const api = createFlowsApi({
-    project: null,
     async graphql<T>(service: string, document: string) {
       assert.equal(service, 'compute');
       if (/\bdatabaseGraphRefs\s*\(/.test(document))

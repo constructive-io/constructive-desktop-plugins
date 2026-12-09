@@ -66,6 +66,7 @@ const empty: unknown = new Proxy(
 const host: PluginHost = {
   project: null,
   graphql: <T,>() => Promise.resolve(empty as T),
+  upload: () => Promise.reject(new Error('The demo host has no uploads.')),
 };
 
 const { Screen } = workspacePlugin;
