@@ -13,7 +13,8 @@ import {
   GRAPH_PROP,
   type Json,
   paramsOf,
-  parseLine,
+  bind,
+  parseScript,
   promoteParam,
   portNameOf,
   propNameOf,
@@ -1203,10 +1204,13 @@ const graphCommandSpecs: CommandSpec[] = [
       let next = save(state, { ...doc, values });
       for (const line of lines) {
         // Read as the workspace reads it, so a quoted or JSON line is the same.
-        const parsed = parseLine(line, next, ctx.registry);
-        const spec = parsed.ok ? ctx.registry.get(parsed.command.name) : null;
-        if (spec?.name === 'graph.run' || spec?.effect)
-          fail(`A flow cannot run "${line}".`);
+        // A line may be several commands: each one is checked.
+        for (const statement of parseScript(line).statements) {
+          const parsed = bind(statement, next, ctx.registry);
+          const spec = parsed.ok ? ctx.registry.get(parsed.command.name) : null;
+          if (spec?.name === 'graph.run' || spec?.effect)
+            fail(`A flow cannot run "${line}".`);
+        }
         next = ctx.run(next, line);
       }
       return {

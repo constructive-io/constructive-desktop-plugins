@@ -892,7 +892,9 @@ export default function WorkspaceScreen({
                   } else if (event.key === 'Tab') {
                     event.preventDefault();
                     if (hints.length === 1)
-                      setLine(`${line.replace(/\S*$/, '')}${hints[0].value} `);
+                      setLine(
+                        `${line.replace(/[^\s;]*$/, '')}${hints[0].value} `
+                      );
                   } else if (event.key === 'Escape') event.currentTarget.blur();
                 }}
               />
@@ -907,7 +909,9 @@ export default function WorkspaceScreen({
                 className={`mt-1 max-h-32 overflow-auto whitespace-pre-wrap ${result.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
               >
                 {result.ok === false
-                  ? result.error.message
+                  ? [result.output, result.error.message]
+                      .filter(Boolean)
+                      .join('\n')
                   : (result.output ??
                     (status.command ? JSON.stringify(status.command) : ''))}
               </pre>

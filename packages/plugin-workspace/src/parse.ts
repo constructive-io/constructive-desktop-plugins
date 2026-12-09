@@ -178,7 +178,13 @@ export function bind(
       if (!bare && !token.quoted && token.text === '--') {
         // Everything after "--" is a value, even when it starts with a dash.
         bare = true;
-      } else if (!bare && !token.quoted && token.text.startsWith('--')) {
+      } else if (
+        !bare &&
+        // In --key="a value" only the value is quoted: it is still a flag.
+        (token.quoted
+          ? /^--[^=]+=/.test(token.lead)
+          : token.text.startsWith('--'))
+      ) {
         const equals = token.text.indexOf('=');
         const key = token.text.slice(2, equals < 0 ? undefined : equals);
         const inline: Word | undefined =
@@ -351,13 +357,24 @@ export function complete(
     );
   const spec = registry.get(tokens[0]);
   if (!spec) return [];
-  const last = tokens.at(-1);
-  if (
-    tokens.length > 1 &&
-    last.startsWith('--') &&
-    spec.args.properties[last.slice(2)]?.type !== 'boolean'
-  )
-    return match(valuesFor(spec, last.slice(2), state));
+  // The argument a flag word names, and whether the next word is its value.
+  const flagOf = (token: string) => {
+    const short = /^-[a-zA-Z]$/.test(token)
+      ? Object.keys(spec.args.properties).find(
+          (key) => spec.args.properties[key].alias === token[1]
+        )
+      : undefined;
+    if (!short && !token.startsWith('--')) return null;
+    const inline = !short && token.includes('=');
+    const key = short ?? token.slice(2).split('=')[0];
+    const takesNext =
+      !inline &&
+      !!spec.args.properties[key] &&
+      spec.args.properties[key].type !== 'boolean';
+    return { key, takesNext };
+  };
+  const last = tokens.length > 1 ? flagOf(tokens.at(-1)) : null;
+  if (last?.takesNext) return match(valuesFor(spec, last.key, state));
   const equals = partial.startsWith('--') ? partial.indexOf('=') : -1;
   if (equals > 0) {
     // --key=val: the values of that argument, written with the flag.
@@ -372,7 +389,7 @@ export function complete(
   if (partial.startsWith('--'))
     return match(
       Object.entries(spec.args.properties)
-        .filter(([key]) => !tokens.includes(`--${key}`))
+        .filter(([key]) => !tokens.some((token) => flagOf(token)?.key === key))
         .map(([key, schema]) => ({
           value: `--${key}`,
           detail: schema.description,
@@ -380,9 +397,9 @@ export function complete(
     );
   let used = 0;
   for (let i = 1; i < tokens.length; i += 1) {
-    if (tokens[i].startsWith('--')) {
-      if (spec.args.properties[tokens[i].slice(2)]?.type !== 'boolean') i += 1;
-    } else used += 1;
+    const flag = flagOf(tokens[i]);
+    if (flag?.takesNext) i += 1;
+    else if (!flag) used += 1;
   }
   const slots = (spec.positional ?? []).slice(used);
   // An optional slot can be skipped, so the one after it is offered too.

@@ -527,3 +527,53 @@ test('bind reads a bare address in the group on screen', () => {
     args: { target: '/box/b' },
   });
 });
+
+test('only the value of --key="a value" is quoted: it is still a flag', () => {
+  const store = storeWith();
+  const parsed = parseLine(
+    'save --name="My layout"',
+    store.getSnapshot(),
+    store.registry
+  );
+  assert.deepEqual(parsed.ok && parsed.command.args, { name: 'My layout' });
+  const quoted = parseLine(
+    'save "--name=x"',
+    store.getSnapshot(),
+    store.registry
+  );
+  assert.deepEqual(quoted.ok && quoted.command.args, { name: '--name=x' });
+});
+
+test('a script that moves the focus acts on the pane it focused', () => {
+  const store = storeWith();
+  store.runLine('insert down terminal --name term');
+  // Typed in the terminal: "close" closes /a, which the script focused.
+  const ran = store.runLine('focus /a; close', { focus: '/term' });
+  assert.equal(ran.ok, true);
+  assert.equal(nodeAt(store.getSnapshot().graph, '/a'), undefined);
+  assert.ok(nodeAt(store.getSnapshot().graph, '/term'));
+  // With no focus command, each statement acts on the pane it was typed in.
+  store.runLine('focus /b');
+  assert.equal(store.runLine('panes; close', { focus: '/term' }).ok, true);
+  assert.equal(nodeAt(store.getSnapshot().graph, '/term'), undefined);
+  assert.ok(nodeAt(store.getSnapshot().graph, '/b'));
+});
+
+test('a script that fails still gives what it printed before', () => {
+  const store = storeWith();
+  const failed = store.runLine('greet ann; focus /nope');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.ok === false && failed.output, 'hi ann');
+});
+
+test('completion knows short flags and --key=value', () => {
+  const store = storeWith();
+  const state = store.getSnapshot();
+  const values = (line: string) =>
+    complete(line, state, store.registry).map((item) => item.value);
+  assert.deepEqual(values('greet ann --tone w'), ['warm']);
+  assert.deepEqual(values('open -s le'), ['left']);
+  // A flag with its value inline is done: the next word is not its value.
+  assert.deepEqual(values('insert --name=x le'), ['left']);
+  assert.ok(!values('greet ann -n 2 --').includes('--times'));
+});

@@ -214,6 +214,8 @@ export type Executed =
       ok: false;
       state: WorkspaceState;
       error: { code: string; message: string };
+      // What the commands of a script printed before the one that failed.
+      output?: string;
     };
 
 // Validates and runs one command. Never throws: a bad command returns the same

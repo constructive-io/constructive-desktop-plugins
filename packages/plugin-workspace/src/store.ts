@@ -408,24 +408,34 @@ export function createWorkspaceStore(
     at = 0,
     outputs: string[] = []
   ): Result {
+    const refused = (result: Result & { ok: false }): Result =>
+      outputs.length ? { ...result, output: outputs.join('\n') } : result;
+    let rest = opts;
     for (let i = at; i < statements.length; i += 1) {
-      const view = opts.focus
-        ? { ...state.view, focus: opts.focus }
+      const view = rest.focus
+        ? { ...state.view, focus: rest.focus }
         : state.view;
       const bound = bind(statements[i], { ...state, view }, registry);
-      if (bound.ok === false) return { ok: false, state, error: bound.error };
-      const result = dispatch(bound.command, { source: 'terminal', ...opts });
-      if (result.ok === false) return result;
-      if (result.pending)
+      if (bound.ok === false)
+        return refused({ ok: false, state, error: bound.error });
+      const focused = state.view.focus;
+      const result = dispatch(bound.command, { source: 'terminal', ...rest });
+      if (result.ok === false) return refused(result);
+      // Once the script moves the focus, the commands after it act on the
+      // pane it focused, not on the pane the line was typed in.
+      if (state.view.focus !== focused) rest = { ...rest, focus: undefined };
+      if (result.pending) {
+        const after = rest;
         return {
           ok: true,
           state,
-          pending: result.pending.then((after) => {
-            if (after.ok === false) return after;
-            const printed = after.output ? [...outputs, after.output] : outputs;
-            return settle(runStatements(statements, opts, i + 1, printed));
+          pending: result.pending.then((done) => {
+            if (done.ok === false) return refused(done);
+            const printed = done.output ? [...outputs, done.output] : outputs;
+            return settle(runStatements(statements, after, i + 1, printed));
           }),
         };
+      }
       if (result.output) outputs.push(result.output);
     }
     return {

@@ -444,6 +444,9 @@ test('a command node changes the workspace when the flow runs', () => {
   assert.match(refused(store, 'run'), /cannot run/);
   store.runLine(`param line '{"name":"history.undo"}' --node open`);
   assert.match(refused(store, 'run'), /cannot run/);
+  // Or after another command on the same line.
+  store.runLine('param line "panes; run" --node open');
+  assert.match(refused(store, 'run'), /cannot run "panes; run"/);
   assert.deepEqual(
     validateGraph(flowOf(store.getSnapshot()).graph, {
       definitions: nodeDefinitions(),

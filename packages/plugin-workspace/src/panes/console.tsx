@@ -58,7 +58,12 @@ export function Console({
         : result.output
           ? { kind: 'out', text: result.output }
           : null;
-    setLines((all) => [...all, typed, ...(reply ? [reply] : [])]);
+    // What a script printed before one of its commands failed.
+    const before: Line[] =
+      result.ok === false && result.output
+        ? [{ kind: 'out', text: result.output }]
+        : [];
+    setLines((all) => [...all, typed, ...before, ...(reply ? [reply] : [])]);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -74,7 +79,7 @@ export function Console({
         (s) => s.value
       );
       if (found.length === 1) {
-        const stem = value.replace(/\S*$/, '');
+        const stem = value.replace(/[^\s;]*$/, '');
         setValue(`${stem}${found[0]}${found[0].endsWith('/') ? '' : ' '}`);
         setHints([]);
       } else setHints(found.slice(0, 24));

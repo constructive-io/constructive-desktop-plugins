@@ -15,8 +15,11 @@ export type Span = { from: number; to: number };
 export type Word = Span & {
   // The value, with quotes and escapes taken out.
   text: string;
-  // Whether any part was quoted or escaped: such a word is never a flag.
+  // Whether any part was quoted or escaped: such a word is never a flag,
+  // unless only the value of --key="a value" is.
   quoted: boolean;
+  // The text before the first quote or escape. Set only on a quoted word.
+  lead?: string;
 };
 
 export type Statement = Span &
@@ -80,10 +83,12 @@ export function parseScript(text: string): Script {
     const from = at;
     let value = '';
     let quoted = false;
+    let lead: string | undefined;
     while (at < text.length) {
       const char = text[at];
       if (isSpace(char) || isBreak(char)) break;
       if (char === '"' || char === "'") {
+        lead ??= value;
         quoted = true;
         const open = at;
         at += 1;
@@ -101,6 +106,7 @@ export function parseScript(text: string): Script {
           });
         else at += 1;
       } else if (char === '\\' && at + 1 < text.length) {
+        lead ??= value;
         quoted = true;
         value += text[at + 1];
         at += 2;
@@ -109,7 +115,7 @@ export function parseScript(text: string): Script {
         at += 1;
       }
     }
-    return { text: value, quoted, from, to: at };
+    return { text: value, quoted, ...(quoted ? { lead } : {}), from, to: at };
   }
 
   while (at < text.length) {
