@@ -1091,13 +1091,12 @@ export function groupNode(
   name?: string
 ): WorkspaceState {
   const asked = target ?? state.view.focus;
+  const at = requireNode(state.graph, asked);
   const scopePath = parentScope(asked);
   const scope = scopeAt(state.graph, scopePath);
   // A group is not a tab: grouping a tab groups the tabs it is one of.
-  const holder = scope.nodes.find(
-    (n) => n.name === parentOf(scope, requireNode(state.graph, asked).name)
-  );
-  const node = holder?.type === TABS ? holder : requireNode(state.graph, asked);
+  const holder = scope.nodes.find((n) => n.name === parentOf(scope, at.name));
+  const node = holder?.type === TABS ? holder : at;
   const inside = new Set(subtree(scope, node.name));
   const group: Node = {
     name: nextName(scope, name ?? 'group'),
