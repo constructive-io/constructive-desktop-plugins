@@ -122,11 +122,6 @@ export function adjacentPane(
     h: number;
   }[] = [];
   function walk(node: LayoutNode, x = 0, y = 0, w = 1, h = 1) {
-    if (node.type === 'tabs') {
-      const tab = node.children.find((child) => child.name === node.active);
-      if (tab) walk(tab, x, y, w, h);
-      return;
-    }
     if (node.type !== 'split') {
       panes.push({ address: node.address, x, y, w, h });
       return;
