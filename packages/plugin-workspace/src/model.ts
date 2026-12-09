@@ -784,14 +784,19 @@ export function pointed(state: WorkspaceState): WorkspaceState {
 // The pane a follower shows the folder, resource and selection of.
 export function leaderOf(
   state: WorkspaceState,
-  pane: PaneEntry
+  pane: PaneEntry,
+  seen: string[] = []
 ): PaneEntry | null {
   const { process } = pane.context;
   if (!process) return pane;
   const id = process.startsWith(FOLLOW)
     ? process.slice(FOLLOW.length)
     : state.view.active;
-  return allPanes(state.graph).find((p) => p.id === id) ?? null;
+  const leader = allPanes(state.graph).find((p) => p.id === id) ?? null;
+  // A pane that began to follow after it was followed: go on to its leader.
+  if (leader?.context.process && !seen.includes(leader.id))
+    return leaderOf(state, leader, [...seen, pane.id]);
+  return leader;
 }
 
 // A follower as its body sees it: itself, showing its leader's process.
@@ -1077,10 +1082,14 @@ export function groupNode(
   target: string | null | undefined,
   name?: string
 ): WorkspaceState {
-  const address = target ?? state.view.focus;
-  const node = requireNode(state.graph, address);
-  const scopePath = parentScope(address);
+  const asked = target ?? state.view.focus;
+  const scopePath = parentScope(asked);
   const scope = scopeAt(state.graph, scopePath);
+  // A group is not a tab: grouping a tab groups the tabs it is one of.
+  const holder = scope.nodes.find(
+    (n) => n.name === parentOf(scope, requireNode(state.graph, asked).name)
+  );
+  const node = holder?.type === TABS ? holder : requireNode(state.graph, asked);
   const inside = new Set(subtree(scope, node.name));
   const group: Node = {
     name: nextName(scope, name ?? 'group'),

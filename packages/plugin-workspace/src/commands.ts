@@ -236,7 +236,13 @@ const paneArgsFor = (kinds: string[]): Record<string, ArgSchema> => ({
 // "active" is whichever process is in use; an address is that one pane's.
 function processRef(state: WorkspaceState, leader: string): string {
   if (leader === 'active' || leaf(leader) === 'active') return ACTIVE;
-  return `${FOLLOW}${paneAt(state, leader).id}`;
+  const pane = paneAt(state, leader);
+  if (pane.context.process)
+    throw new WorkspaceError(
+      'invalid_target',
+      `${pane.address} is a follower. Follow the pane it follows.`
+    );
+  return `${FOLLOW}${pane.id}`;
 }
 
 function paneAt(state: WorkspaceState, target: string | null | undefined) {
@@ -473,14 +479,6 @@ export function coreCommandsFor(
         const process = processRef(state, args.leader ?? 'active');
         if (process === `${FOLLOW}${pane.id}`)
           throw new WorkspaceError('same_pane', 'A pane cannot follow itself.');
-        const leader = allPanes(state.graph).find(
-          (p) => `${FOLLOW}${p.id}` === process
-        );
-        if (leader?.context.process)
-          throw new WorkspaceError(
-            'invalid_target',
-            `${leader.address} is a follower. Follow the pane it follows.`
-          );
         return setContext(state, pane.address, { process });
       },
     },

@@ -186,7 +186,7 @@ test('a pane pinned to one process stays on it while the active process moves', 
   assert.equal(target(store), '/app-tsx');
   const chain = store.runLine('follow /pinned --target /source');
   assert.equal(chain.ok === false && chain.error.code, 'invalid_target');
-  const self = store.runLine('follow /pinned --target /pinned');
+  const self = store.runLine('follow /app-tsx --target /app-tsx');
   assert.equal(self.ok === false && self.error.code, 'same_pane');
   // Unfollow gives the pane its own process back.
   run(store, 'unfollow --target /pinned');
@@ -294,4 +294,74 @@ test('the pointers keep to a pane when grouping changes its address', () => {
   ]);
   assert.equal(target(store), '/g/README-md');
   assert.equal(shows(store, '/pinned'), '/workspace/README.md');
+});
+
+test('grouping a tab groups its tabs, so no tab is a group', () => {
+  const store = workspace([
+    ...TREE,
+    'open /workspace/apps/web/src/app.tsx',
+    'group /app-tsx --name g',
+  ]);
+  assert.deepEqual(outline(store.getSnapshot().graph), [
+    'split1/  row 1:1',
+    '  tree  explorer  cwd=/workspace',
+    '  g/  group, 2 panes',
+  ]);
+  assert.equal(target(store), '/g/app-tsx');
+});
+
+test('a file opened in a named pane of another group shows that group', () => {
+  const store = workspace([
+    ...TREE,
+    'insert right editor --name spare',
+    'group /spare --name g',
+  ]);
+  assert.equal(store.getSnapshot().view.scope, '/');
+  run(store, 'open /workspace/package.json --pane /g/spare');
+  assert.deepEqual(
+    [store.getSnapshot().view.scope, store.getSnapshot().view.focus],
+    ['/g', '/g/spare']
+  );
+});
+
+test('with the target in a group off screen a file opens in an editor that is on it', () => {
+  const store = workspace([
+    ...TREE,
+    'insert right editor --name spare',
+    'group /README-md --name g',
+    'enter /g',
+    'focus /g/README-md',
+    'up',
+    'focus /tree',
+  ]);
+  assert.equal(target(store), '/g/README-md');
+  run(store, 'open apps/web/src/app.tsx', '/tree');
+  assert.equal(
+    pane(store, '/spare').context.resource.id,
+    '/workspace/apps/web/src/app.tsx'
+  );
+});
+
+test('a command in a follower runs in the folder the follower shows', () => {
+  const store = workspace([
+    'insert right explorer --cwd /workspace/apps --name tree',
+    'insert right explorer --name mirror --follow /tree',
+  ]);
+  assert.equal(run(store, 'pwd', '/mirror').output, '/workspace/apps');
+  run(store, 'cd web', '/mirror');
+  assert.equal(pane(store, '/tree').context.cwd, '/workspace/apps/web');
+  assert.equal(pane(store, '/mirror').context.cwd, undefined);
+});
+
+test('a new pane cannot follow a follower, and a chain made later ends at its leader', () => {
+  const store = workspace([
+    ...TREE,
+    'open /workspace/apps/web/src/app.tsx',
+    'insert right editor --name one --follow /README-md',
+  ]);
+  const chain = store.runLine('insert right editor --follow /one');
+  assert.equal(chain.ok === false && chain.error.code, 'invalid_target');
+  // README-md is followed, then made a follower itself.
+  run(store, 'follow /app-tsx --target /README-md');
+  assert.equal(shows(store, '/one'), '/workspace/apps/web/src/app.tsx');
 });

@@ -2,13 +2,14 @@ import type { CommandSpec, Suggestion } from './commands.ts';
 import { HOME, isDir, isFile, listDir, readFile, resolvePath } from './fs.ts';
 import {
   allPanes,
-  contextOf,
+  followed,
   insertPane,
   insertTab,
-  tabsWith,
-  nodeAt,
+  leaderOf,
   parentScope,
   setContext,
+  tabsWith,
+  targetable,
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';
@@ -18,8 +19,10 @@ import {
 // stored folder, and the pane shows the new folder on its next render.
 
 export function cwdOf(state: WorkspaceState, target?: string | null): string {
-  const node = nodeAt(state.graph, target ?? state.view.focus ?? '');
-  return (node && contextOf(node).cwd) || HOME;
+  const at = target ?? state.view.focus;
+  const pane = allPanes(state.graph).find((p) => p.address === at);
+  // A follower is in its leader's folder, the one it shows.
+  return (pane && followed(state, pane).context.cwd) || HOME;
 }
 
 const entries = (_arg: string, state: WorkspaceState): Suggestion[] =>
@@ -62,7 +65,12 @@ export const ideCommands: CommandSpec[] = [
       const target = resolvePath(cwdOf(state), args.path ?? HOME);
       if (!isDir(target))
         throw new WorkspaceError('not_found', `cd: ${target} is not a folder.`);
-      return setContext(state, null, { cwd: target });
+      // In a follower the folder shown is its leader's, so that one changes.
+      const pane = allPanes(state.graph).find(
+        (p) => p.address === state.view.focus
+      );
+      const leader = pane && leaderOf(state, pane);
+      return setContext(state, leader?.address ?? null, { cwd: target });
     },
   },
   {
@@ -184,7 +192,11 @@ export const ideCommands: CommandSpec[] = [
         (kind === 'explorer' || args.side
           ? undefined
           : (here.find((p) => p.id === from?.context.linkTo) ??
-            here.find((p) => p.id === state.view.target)));
+            here.find((p) => p.id === state.view.target) ??
+            // The target is in a group that is not on screen.
+            (state.view.recent ?? [])
+              .map((id) => here.find((p) => p.id === id))
+              .find((p) => p && targetable(p))));
       if (!to) return insertPane(state, null, args.side ?? 'right', pane);
       // A pane with nothing in it, or a preview tab, is taken over. The
       // preview tab of the same tab group counts, whichever tab is shown.
@@ -197,7 +209,14 @@ export const ideCommands: CommandSpec[] = [
       if (taken) {
         const { preview: _, ...rest } = taken.context;
         return setContext(
-          { ...state, view: { ...state.view, focus: taken.address } },
+          {
+            ...state,
+            view: {
+              ...state.view,
+              scope: parentScope(taken.address),
+              focus: taken.address,
+            },
+          },
           taken.address,
           { ...rest, ...context, preview: args.preview ? true : undefined }
         );
