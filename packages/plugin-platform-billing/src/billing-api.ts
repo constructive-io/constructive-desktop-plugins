@@ -62,7 +62,7 @@ type LedgerEntry = usage.InferSelectResult<Ledger, typeof ledgerSelect>;
 /** Stripe subscription statuses that are over: their cancel_at is history, not a pending end. */
 const ENDED_STATUSES = new Set(['canceled', 'incomplete_expired']);
 
-export function createBillingApi(host: PluginHost) {
+export function createBillingApi(host: Pick<PluginHost, 'graphql'>) {
   const db = createUsageClient(host);
 
   /** Plan names by plan id, so rows can show "pro" instead of an id. */

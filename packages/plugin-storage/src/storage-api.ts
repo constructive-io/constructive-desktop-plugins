@@ -93,8 +93,6 @@ export function createStorageApi(host: PluginHost, { pollMs = 1000, timeoutMs = 
       file: File;
       onProgress?: PluginUploadOptions['onProgress'];
     }): Promise<StoredFile> {
-      const put = host.upload;
-      if (!put) throw new Error('This Desktop cannot upload files from plugins. Update Constructive Desktop.');
       const { uploadFile } = await db.mutation
         .uploadFile(
           {
@@ -109,7 +107,7 @@ export function createStorageApi(host: PluginHost, { pollMs = 1000, timeoutMs = 
       if (!uploadFile) throw new Error('The storage service did not answer the upload.');
       if (!uploadFile.deduplicated) {
         if (!uploadFile.uploadUrl) throw new Error('The storage service issued no upload URL.');
-        const answer = await put(uploadFile.uploadUrl, file, {
+        const answer = await host.upload(uploadFile.uploadUrl, file, {
           headers: (uploadFile.uploadHeaders ?? {}) as Record<string, string>,
           ...(onProgress ? { onProgress } : {}),
         });

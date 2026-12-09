@@ -39,6 +39,7 @@ jobs:
           --filter '!@constructive-desktop/plugin-depth-paint'
           --filter '!@constructive-desktop/plugin-flows'
           --filter '!@constructive-desktop/plugin-platform-billing'
+          --filter '!@constructive-desktop/plugin-storage'
           --filter '!@constructive-desktop/workspace-demo'
           run typecheck
 

@@ -8,7 +8,7 @@ as `document:extract_file_text` is given.
 
 The database is the open Desktop project's, or a database ID you enter.
 
-It needs a Desktop whose plugin host offers the `storage` GraphQL service and
+It uses the plugin host's `storage` GraphQL service and
 `host.upload`: the file's bytes are sent by Desktop's main process to the URL
 the backend issued for this upload, so browser CORS does not apply.
 

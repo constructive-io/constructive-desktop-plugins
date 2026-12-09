@@ -160,22 +160,6 @@ test('listFiles reads the bucket newest first', async () => {
   assert.match(JSON.stringify(calls[0]), /CREATED_AT_DESC/);
 });
 
-test('a Desktop without plugin uploads gets a clear error before anything is requested', async () => {
-  const calls: string[] = [];
-  const host: PluginHost = {
-    project: null,
-    async graphql<T>(_service: string, document: string): Promise<T> {
-      calls.push(document);
-      return {} as T;
-    },
-  };
-  await assert.rejects(
-    createStorageApi(host).upload({ databaseId: DB, bucketKey: 'k', file: new File(['abc'], 'a.pdf') }),
-    /This Desktop cannot upload files from plugins/,
-  );
-  assert.equal(calls.length, 0);
-});
-
 test('a bucket that is created but not yet provisioned says so when the wait runs out', async () => {
   const { host } = fakeHost(({ document }) => {
     if (document.includes('currentUser')) return { currentUser: { id: USER } };

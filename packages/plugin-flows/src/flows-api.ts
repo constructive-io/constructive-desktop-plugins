@@ -87,7 +87,7 @@ function draftName(flow: Flow | undefined) {
   return flow ? `desktop-draft:${flow.id}` : 'desktop-draft';
 }
 
-export function createFlowsApi(host: PluginHost) {
+export function createFlowsApi(host: Pick<PluginHost, 'graphql'>) {
   const db = createComputeClient(host);
 
   async function references(store: Store, flow: Flow | undefined) {

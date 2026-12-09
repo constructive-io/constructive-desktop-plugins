@@ -20,7 +20,7 @@ const suspendedSelect = { id: true, name: true, suspendedAt: true, suspendedReas
 export type SuspendedDatabase = api.InferSelectResult<ListSuspendedDatabasesRecord, typeof suspendedSelect>;
 
 /** Platform-owned database directory: names for usage rows, and the suspension list. */
-export function createPlatformApi(host: PluginHost) {
+export function createPlatformApi(host: Pick<PluginHost, 'graphql'>) {
   const db = createPlatformClient(host);
 
   return {
