@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./kit": "./src/kit.ts",
+    "./react": "./src/react.ts",
     "./registry": "./src/registry.ts",
     "./plugin": "./src/plugin-pane.tsx",
     "./screen": "./src/workspace-screen.tsx",

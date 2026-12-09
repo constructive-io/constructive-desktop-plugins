@@ -3,9 +3,30 @@
 export type {
   ArgSchema,
   Command,
+  CommandContext,
+  CommandOutput,
   CommandSpec,
+  EffectContext,
+  Executed,
   Suggestion,
+  WorkspaceServices,
 } from './commands.ts';
+export {
+  arg,
+  type ArgsOf,
+  type CommandDefinition,
+  type DefinedCommand,
+  defineCommand,
+  type InputOf,
+} from './define.ts';
+export {
+  parseScript,
+  quote,
+  type Script,
+  type Span,
+  type Statement,
+  type Word,
+} from './syntax.ts';
 export type { Selected, WorkspaceExtension } from './extension.ts';
 export { changedPaths, hashOf } from './hash.ts';
 export type { Layout } from './layouts.ts';
@@ -89,5 +110,11 @@ export {
   WORKSPACE_VERSION,
 } from './version.ts';
 export { type PaletteItem, paletteItems, searchPalette } from './palette.ts';
-export { parseLine } from './parse.ts';
+export {
+  bind,
+  complete,
+  type Parsed,
+  type ParseError,
+  parseLine,
+} from './parse.ts';
 export { keysOf } from './keys.ts';

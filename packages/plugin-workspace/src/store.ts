@@ -5,10 +5,13 @@ import {
   type CommandContext,
   type CommandRegistry,
   type CommandSpec,
+  type EffectContext,
+  type WorkspaceServices,
   coreCommandsFor,
   createRegistry,
   type Executed,
   execute,
+  withDefaults,
   PANE_KINDS,
 } from './commands.ts';
 import type { Selected, WorkspaceExtension } from './extension.ts';
@@ -22,11 +25,13 @@ import {
   restored,
   setAt,
   settled,
+  shared,
   WorkspaceError,
   workspaceDefinitions,
   type WorkspaceState,
 } from './model.ts';
-import { help, parseLine } from './parse.ts';
+import { bind, help, parseStatements } from './parse.ts';
+import type { Statement } from './syntax.ts';
 
 // Where a saved workspace goes. The store only sees names and JSON text, so a
 // browser store, a file or the database can sit behind it.
@@ -66,7 +71,17 @@ export type WorkspaceStore = {
     command: Command,
     options?: { focus?: string; source?: string }
   ): Result;
+  // Runs a terminal line: one command, or several with ";" between them.
+  // They run in order, each on what the one before left, and stop at the
+  // first that fails.
   runLine(line: string, options?: { focus?: string; source?: string }): Result;
+  // The same as dispatch or runLine, resolved once every async effect is
+  // done. Abort the signal to tell an effect its result is no longer wanted.
+  run(
+    input: Command | string,
+    options?: { focus?: string; source?: string; signal?: AbortSignal }
+  ): Promise<Result>;
+  services: WorkspaceServices;
   canUndo(): boolean;
   canRedo(): boolean;
   log(): readonly LogEntry[];
@@ -152,6 +167,8 @@ export function createWorkspaceStore(
     registry?: CommandRegistry;
     extensions?: WorkspaceExtension[];
     initial?: WorkspaceState;
+    // What the host gives effects to work with, beyond history and saves.
+    services?: Omit<WorkspaceServices, 'history' | 'saves'>;
   } = {}
 ): WorkspaceStore {
   const registry =
@@ -185,21 +202,26 @@ export function createWorkspaceStore(
   const ctx: CommandContext = {
     registry,
     run(current, line) {
-      const parsed = parseLine(line, current, registry);
+      const parsed = parseStatements(line);
       if (parsed.ok === false)
         throw new WorkspaceError(parsed.error.code, parsed.error.message);
-      const result = execute(current, parsed.command, ctx);
-      if (result.ok === false)
-        throw new WorkspaceError(
-          result.error.code,
-          `${line}: ${result.error.message}`
-        );
-      return result.state;
+      return parsed.statements.reduce((before, statement) => {
+        const bound = bind(statement, before, registry);
+        if (bound.ok === false)
+          throw new WorkspaceError(bound.error.code, bound.error.message);
+        const result = execute(before, bound.command, ctx);
+        if (result.ok === false)
+          throw new WorkspaceError(
+            result.error.code,
+            `${line}: ${result.error.message}`
+          );
+        return result.state;
+      }, current);
     },
   };
 
   function commit(changed: WorkspaceState) {
-    const next = settled(changed);
+    const next = shared(state, settled(changed));
     if (next === state) return;
     state = next;
     listeners.forEach((listener) => listener());
@@ -221,56 +243,101 @@ export function createWorkspaceStore(
   let kept = state.graph;
   const changes = () => changedPaths(kept, state.graph);
 
-  function effect(kind: string, command: Command): Result {
-    const name = (command.args?.name as string) ?? 'default';
-    if (kind === 'undo' || kind === 'redo') {
-      const from = kind === 'undo' ? undo : redo;
-      const to = kind === 'undo' ? redo : undo;
-      const previous = from.pop();
-      if (!previous)
-        return {
-          ok: false,
-          state,
-          error: { code: 'empty_history', message: `Nothing to ${kind}.` },
-        };
-      to.push(snapshot(state));
-      commit(snapshot(previous));
-      return { ok: true, state };
+  function step(kind: 'undo' | 'redo') {
+    const from = kind === 'undo' ? undo : redo;
+    const to = kind === 'undo' ? redo : undo;
+    const previous = from.pop();
+    if (!previous) return false;
+    to.push(snapshot(state));
+    commit(snapshot(previous));
+    return true;
+  }
+  const services: WorkspaceServices = {
+    ...options.services,
+    history: {
+      canUndo: () => undo.length > 0,
+      canRedo: () => redo.length > 0,
+      undo: () => step('undo'),
+      redo: () => step('redo'),
+    },
+    saves: {
+      list: () => persistence.list(),
+      save(name) {
+        const saved = capture();
+        persistence.save(name, JSON.stringify(saved.graph));
+        kept = saved.graph;
+      },
+      load(name) {
+        const json = persistence.load(name);
+        if (!json) return false;
+        undo.push(snapshot(state));
+        redo = [];
+        commit(snapshot(restored(JSON.parse(json))));
+        kept = state.graph;
+        return true;
+      },
+      changes,
+      hash: () => hashOf(state.graph),
+    },
+  };
+
+  const failed = (caught: unknown): Result => {
+    const known = caught instanceof WorkspaceError;
+    return {
+      ok: false,
+      state,
+      error: {
+        code: known ? caught.code : 'effect_failed',
+        message: caught instanceof Error ? caught.message : String(caught),
+      },
+    };
+  };
+
+  // Runs the effect of a command. One that is done at once gives its result;
+  // an async one gives a result that is `pending` until it is.
+  function effect(
+    spec: CommandSpec,
+    command: Command,
+    opts: { source?: string; signal?: AbortSignal }
+  ): Result {
+    const printed: string[] = [];
+    const context: EffectContext = {
+      registry,
+      services,
+      getState: () => state,
+      dispatch: (next) => dispatch(next, { source: opts.source ?? 'effect' }),
+      print: (text) => void printed.push(text),
+      signal: opts.signal ?? new AbortController().signal,
+    };
+    const done = (text: string | void): Result => {
+      const output = [...printed, ...(text ? [text] : [])].join('\n');
+      return { ok: true, state, ...(output ? { output } : {}) };
+    };
+    try {
+      const started = spec.effect(withDefaults(spec, command.args), context);
+      if (!(started instanceof Promise)) return done(started);
+      return { ok: true, state, pending: started.then(done, failed) };
+    } catch (caught) {
+      return failed(caught);
     }
-    if (kind === 'status') {
-      const paths = changes();
-      return {
-        ok: true,
-        state,
-        output: [
-          `Workspace ${hashOf(state.graph).slice(0, 12)}.`,
-          paths.length ? `Changed: ${paths.join(', ')}.` : 'Nothing changed.',
-        ].join(' '),
-      };
-    }
-    if (kind === 'save') {
-      const saved = capture();
-      persistence.save(name, JSON.stringify(saved.graph));
-      kept = saved.graph;
-      return { ok: true, state, output: `Saved "${name}".` };
-    }
-    const json = persistence.load(name);
-    if (!json)
-      return {
-        ok: false,
-        state,
-        error: { code: 'not_found', message: `No saved workspace "${name}".` },
-      };
-    undo.push(snapshot(state));
-    redo = [];
-    commit(snapshot(restored(JSON.parse(json))));
-    kept = state.graph;
-    return { ok: true, state, output: `Loaded "${name}".` };
+  }
+
+  function record(command: Command, result: Result, source: string) {
+    log = [
+      ...log,
+      {
+        command,
+        ok: result.ok,
+        source,
+        output: result.ok === false ? result.error.message : result.output,
+      },
+    ].slice(-200);
+    listeners.forEach((listener) => listener());
   }
 
   function dispatch(
     command: Command,
-    opts: { focus?: string; source?: string } = {}
+    opts: { focus?: string; source?: string; signal?: AbortSignal } = {}
   ): Result {
     const spec = registry.get(command.name);
     // A command typed in a pane acts on that pane unless it names a target.
@@ -278,8 +345,8 @@ export function createWorkspaceStore(
       ? { ...state, view: { ...state.view, focus: opts.focus } }
       : state;
     let result = execute(before, command, ctx);
-    if (result.ok && spec?.effect) result = effect(spec.effect, command);
-    else if (result.ok && spec?.mutates && result.state !== before) {
+    let committed = false;
+    if (result.ok && spec?.mutates && result.state !== before) {
       // Focus, navigation and what is shown are not worth an undo step:
       // only a change outside the workspace context is.
       const data = (path: string) =>
@@ -289,20 +356,95 @@ export function createWorkspaceStore(
         undo.push(snapshot(state));
         redo = [];
       }
+      const was = state;
       commit(result.state);
+      committed = state !== was;
+    }
+    if (result.ok && spec?.effect) {
+      const printed = result.output;
+      const merge = (after: Result): Result =>
+        after.ok && printed
+          ? {
+              ...after,
+              output: [printed, after.output].filter(Boolean).join('\n'),
+            }
+          : after;
+      result = merge(effect(spec, command, opts));
+      if (result.ok && result.pending)
+        result = { ...result, pending: result.pending.then(merge) };
+    }
+    const logged = {
+      name: spec?.name ?? command.name,
+      args: command.args ?? {},
+    };
+    const source = opts.source ?? 'api';
+    if (result.ok && result.pending) {
+      // The log gets the line when the effect is done.
+      const pending = result.pending.then((after) => {
+        record(logged, after, source);
+        return after;
+      });
+      return { ...result, pending };
     }
     log = [
       ...log,
       {
-        command: { name: spec?.name ?? command.name, args: command.args ?? {} },
+        command: logged,
         ok: result.ok,
-        source: opts.source ?? 'api',
+        source,
         output: result.ok === false ? result.error.message : result.output,
       },
     ].slice(-200);
-    if (result.ok === false || !spec?.mutates)
-      listeners.forEach((listener) => listener());
+    // A commit told the listeners already; the log is new either way.
+    if (!committed) listeners.forEach((listener) => listener());
     return result;
+  }
+
+  // Runs the statements from `at` on, one after the other. When one has an
+  // async effect, the rest wait for it.
+  function runStatements(
+    statements: Statement[],
+    opts: { focus?: string; source?: string; signal?: AbortSignal },
+    at = 0,
+    outputs: string[] = []
+  ): Result {
+    for (let i = at; i < statements.length; i += 1) {
+      const view = opts.focus
+        ? { ...state.view, focus: opts.focus }
+        : state.view;
+      const bound = bind(statements[i], { ...state, view }, registry);
+      if (bound.ok === false) return { ok: false, state, error: bound.error };
+      const result = dispatch(bound.command, { source: 'terminal', ...opts });
+      if (result.ok === false) return result;
+      if (result.pending)
+        return {
+          ok: true,
+          state,
+          pending: result.pending.then((after) => {
+            if (after.ok === false) return after;
+            const printed = after.output ? [...outputs, after.output] : outputs;
+            return settle(runStatements(statements, opts, i + 1, printed));
+          }),
+        };
+      if (result.output) outputs.push(result.output);
+    }
+    return {
+      ok: true,
+      state,
+      ...(outputs.length ? { output: outputs.join('\n') } : {}),
+    };
+  }
+
+  const settle = async (result: Result): Promise<Result> =>
+    result.ok && result.pending ? settle(await result.pending) : result;
+
+  function runLine(
+    line: string,
+    opts: { focus?: string; source?: string; signal?: AbortSignal } = {}
+  ): Result {
+    const parsed = parseStatements(line);
+    if (parsed.ok === false) return { ok: false, state, error: parsed.error };
+    return runStatements(parsed.statements, opts);
   }
 
   return {
@@ -319,14 +461,12 @@ export function createWorkspaceStore(
     },
     capture,
     dispatch,
-    runLine(line, opts = {}) {
-      const view = opts.focus
-        ? { ...state.view, focus: opts.focus }
-        : state.view;
-      const parsed = parseLine(line, { ...state, view }, registry);
-      if (parsed.ok === false) return { ok: false, state, error: parsed.error };
-      return dispatch(parsed.command, { source: 'terminal', ...opts });
-    },
+    runLine,
+    run: (input, opts = {}) =>
+      settle(
+        typeof input === 'string' ? runLine(input, opts) : dispatch(input, opts)
+      ),
+    services,
     canUndo: () => undo.length > 0,
     canRedo: () => redo.length > 0,
     log: () => log,

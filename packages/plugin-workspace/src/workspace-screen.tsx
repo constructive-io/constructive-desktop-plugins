@@ -19,9 +19,9 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
-  useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@constructive-io/ui/button';
@@ -56,6 +56,7 @@ import { PaneBody, PANES } from './panes/panes.tsx';
 import { complete } from './parse.ts';
 import { PaneHost, pluginExtension } from './plugin-pane.tsx';
 import { type WorkspaceOffer, workspaceOffers } from './registry.ts';
+import { PaneProvider, WorkspaceProvider } from './react.ts';
 import { checkVersions } from './version.ts';
 import { browserPersistence } from './browser-persistence.ts';
 import {
@@ -145,10 +146,11 @@ export default function WorkspaceScreen({
   const [definitions] = useState(() =>
     Object.assign({}, PANES, ...extensions.map((e) => e.panes))
   );
-  const [, refresh] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => store.subscribe(refresh), [store]);
-
-  const state = store.getSnapshot();
+  // The screen lays out every pane, so it reads the whole workspace. A pane
+  // reads only what it shows, through the hooks of ./react.ts.
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  // A command that only prints, or a save, changes the log and not the state.
+  useSyncExternalStore(store.subscribe, store.log);
   const [status, setStatus] = useState<{ command?: Command; result?: Result }>(
     {}
   );
@@ -705,7 +707,7 @@ export default function WorkspaceScreen({
     state.view.focus && nodeAt(state.graph, state.view.focus)?.type === GROUP;
   const result = status.result;
 
-  return (
+  const screen = (
     <PaneHost value={host ?? null}>
       <div
         className="relative flex h-full min-h-0 w-full flex-col bg-muted/30 text-foreground outline-none"
@@ -958,11 +960,13 @@ export default function WorkspaceScreen({
                 title={definitions[pane.kind]?.title ?? pane.name}
               >
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-                  <PaneBody
-                    store={store}
-                    pane={followed(state, pane)}
-                    definitions={definitions}
-                  />
+                  <PaneProvider id={pane.id}>
+                    <PaneBody
+                      store={store}
+                      pane={followed(state, pane)}
+                      definitions={definitions}
+                    />
+                  </PaneProvider>
                 </div>
               </PaneBoundary>
             </div>,
@@ -972,5 +976,6 @@ export default function WorkspaceScreen({
         )}
       </div>
     </PaneHost>
-  );
+  ); // The hooks of ./react.ts work anywhere under the screen.
+  return <WorkspaceProvider store={store}>{screen}</WorkspaceProvider>;
 }

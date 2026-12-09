@@ -1,4 +1,5 @@
 import type { CommandSpec, Suggestion } from './commands.ts';
+import { arg, defineCommand } from './define.ts';
 import { HOME, isDir, isFile, listDir, readFile, resolvePath } from './fs.ts';
 import {
   allPanes,
@@ -25,25 +26,24 @@ export function cwdOf(state: WorkspaceState, target?: string | null): string {
   return (pane && followed(state, pane).context.cwd) || HOME;
 }
 
-const entries = (_arg: string, state: WorkspaceState): Suggestion[] =>
+const entries = (state: WorkspaceState): Suggestion[] =>
   listDir(cwdOf(state)).map((entry) => ({
     value: entry.dir ? `${entry.name}/` : entry.name,
     detail: entry.dir ? 'folder' : 'file',
   }));
 
-const path = { type: 'string', format: 'path' } as const;
+const folders = (state: WorkspaceState) =>
+  entries(state).filter((entry) => entry.detail === 'folder');
 
 export const ideCommands: CommandSpec[] = [
-  {
+  defineCommand({
     name: 'ide.ls',
     aliases: ['ls'],
     summary: "List the files in the pane's folder.",
-    positional: ['path'],
     mutates: false,
-    args: { properties: { path } },
-    complete: entries,
-    run: (state, args) => {
-      const target = resolvePath(cwdOf(state), args.path ?? '.');
+    args: { path: arg.path().positional().default('.').complete(entries) },
+    run: (state, { path }) => {
+      const target = resolvePath(cwdOf(state), path);
       if (!isDir(target))
         throw new WorkspaceError('not_found', `ls: ${target} is not a folder.`);
       const output = listDir(target).map((entry) =>
@@ -51,18 +51,14 @@ export const ideCommands: CommandSpec[] = [
       );
       return { state, output: output.join('\n') };
     },
-  },
-  {
+  }),
+  defineCommand({
     name: 'ide.cd',
     aliases: ['cd'],
     summary: "Change the pane's folder. Each pane has its own.",
-    positional: ['path'],
-    mutates: true,
-    args: { properties: { path } },
-    complete: (arg, state) =>
-      entries(arg, state).filter((entry) => entry.detail === 'folder'),
-    run: (state, args) => {
-      const target = resolvePath(cwdOf(state), args.path ?? HOME);
+    args: { path: arg.path().positional().default(HOME).complete(folders) },
+    run: (state, { path }) => {
+      const target = resolvePath(cwdOf(state), path);
       if (!isDir(target))
         throw new WorkspaceError('not_found', `cd: ${target} is not a folder.`);
       // In a follower the folder shown is its leader's, so that one changes.
@@ -72,62 +68,53 @@ export const ideCommands: CommandSpec[] = [
       const leader = pane && leaderOf(state, pane);
       return setContext(state, leader?.address ?? null, { cwd: target });
     },
-  },
-  {
+  }),
+  defineCommand({
     name: 'ide.pwd',
     aliases: ['pwd'],
     summary: "Print the pane's folder.",
     mutates: false,
-    args: { properties: {} },
     run: (state) => ({ state, output: cwdOf(state) }),
-  },
-  {
+  }),
+  defineCommand({
     name: 'ide.cat',
     aliases: ['cat'],
     summary: 'Print a file.',
-    positional: ['path'],
     mutates: false,
-    args: { required: ['path'], properties: { path } },
-    complete: entries,
-    run: (state, args) => {
-      const target = resolvePath(cwdOf(state), args.path);
+    args: { path: arg.path().positional().complete(entries) },
+    run: (state, { path }) => {
+      const target = resolvePath(cwdOf(state), path);
       const text = readFile(target);
       if (text === undefined)
         throw new WorkspaceError('not_found', `cat: ${target} is not a file.`);
       return { state, output: text.trimEnd() };
     },
-  },
-  {
+  }),
+  defineCommand({
     name: 'ide.open',
     aliases: ['open'],
     summary:
       'Open a file in an editor, a folder in an explorer, or a URL in a preview.',
-    positional: ['path'],
-    mutates: true,
     args: {
-      required: ['path'],
-      properties: {
-        path,
-        side: {
-          type: 'string',
-          enum: ['left', 'right', 'up', 'down'],
-          description: 'Open in a new pane on this side, not as a tab.',
-        },
-        renderer: { type: 'string', enum: ['visual', 'terminal'] },
-        pane: {
-          type: 'string',
-          format: 'address',
-          description:
-            'Pane to open it in. Default: the pane this one is linked to, else the target.',
-        },
-        preview: {
-          type: 'boolean',
-          description:
-            'Open in a tab that the next preview takes the place of.',
-        },
-      },
+      path: arg.path().positional().complete(entries),
+      side: arg
+        .enum(['left', 'right', 'up', 'down'])
+        .optional()
+        .alias('s')
+        .describe('Open in a new pane on this side, not as a tab.'),
+      renderer: arg.enum(['visual', 'terminal']).optional(),
+      pane: arg
+        .address()
+        .optional()
+        .describe(
+          'Pane to open it in. Default: the pane this one is linked to, else the target.'
+        ),
+      preview: arg
+        .boolean()
+        .optional()
+        .alias('p')
+        .describe('Open in a tab that the next preview takes the place of.'),
     },
-    complete: entries,
     run: (state, args) => {
       const url = /^https?:\/\//.test(args.path);
       const target = url ? args.path : resolvePath(cwdOf(state), args.path);
@@ -223,5 +210,5 @@ export const ideCommands: CommandSpec[] = [
       }
       return insertTab(state, to.address, pane);
     },
-  },
+  }),
 ];

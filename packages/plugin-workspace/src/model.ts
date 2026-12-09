@@ -159,6 +159,23 @@ export function settled(given: WorkspaceState): WorkspaceState {
   };
 }
 
+// The next state, with every part that did not change kept as the object it
+// was. A selector compares by reference, so a command that changes nothing
+// gives back `previous` itself and nothing renders again.
+export function shared(
+  previous: WorkspaceState,
+  next: WorkspaceState
+): WorkspaceState {
+  if (next === previous) return previous;
+  const view =
+    next.view === previous.view ||
+    JSON.stringify(next.view) === JSON.stringify(previous.view)
+      ? previous.view
+      : next.view;
+  if (next.graph === previous.graph && view === previous.view) return previous;
+  return view === next.view ? next : { graph: next.graph, view };
+}
+
 function viewFrom(graph: Graph): View {
   const context = graph.nodes.find(isContext);
   const { scope, focus, target, active, recent } = valuesOf(context);

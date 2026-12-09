@@ -107,6 +107,106 @@ load one built for a version it is not compatible with, and shows the reason
 above the toolbar instead of failing when the plugin is used. A plugin that
 names no version loads as before.
 
+### Commands
+
+A command is declared once with `defineCommand`. The declaration gives the
+terminal line, help, completion and validation, the types of the handler's
+arguments, and a function that makes the command:
+
+```ts
+import { arg, defineCommand } from '@constructive-desktop/plugin-workspace/kit';
+
+export const open = defineCommand({
+  name: 'notes.open',
+  aliases: ['note'],
+  summary: 'Open a note beside the pane.',
+  args: {
+    path: arg.path().positional(),
+    side: arg.enum(['left', 'right']).default('right').alias('s'),
+    pinned: arg.boolean().optional(),
+  },
+  // (state, { path: string; side: 'left' | 'right'; pinned?: boolean })
+  run: (state, { path, side }) => insertNote(state, path, side),
+});
+
+open({ path: '/todo.md' }); // { name: 'notes.open', args: { path: '/todo.md' } }
+```
+
+`arg` has `string`, `number`, `boolean`, `enum`, `array`, `json`, `object`,
+`address`, `path` and `resource`, each with `.positional()`, `.optional()`,
+`.default(value)`, `.alias(letter)`, `.describe(text)` and
+`.complete(state => suggestions)`; an array also has `.variadic()`. UI code
+sends `open({ path })` and never builds a line of text, so a path with a space
+or a quote in it needs no care.
+
+On a terminal line the same command reads `note /todo.md -s left`,
+`note /todo.md --side=left` or `note --path "/my notes.md" --no-pinned`.
+Several commands go on one line with `;` between them; they run in order, each
+on what the one before left, and stop at the first that fails. A value of the
+wrong type is refused with the place in the text it is at. Pipes, `&&` and `||`
+are refused by name. `parseScript` (the kit) gives the statements and words of
+a line with their spans, for highlighting or a linter.
+
+`run` is the change to the workspace: pure and synchronous, so it can be undone
+and replayed. What a command does outside the workspace goes in `effect`, which
+may be async and works with the services the host gives the store:
+
+```ts
+declare module '@constructive-desktop/plugin-workspace/kit' {
+  interface WorkspaceServices {
+    files: { read(path: string, signal: AbortSignal): Promise<string> };
+  }
+}
+
+export const cat = defineCommand({
+  name: 'notes.cat',
+  summary: 'Print a note.',
+  args: { path: arg.path().positional() },
+  effect: ({ path }, { services, signal }) => services.files.read(path, signal),
+});
+
+createWorkspaceStore({ extensions, services: { files } });
+```
+
+An effect reads the state with `getState()`, changes it with
+`dispatch(command)`, and prints with `print(text)` or by returning text.
+`store.run(command or line)` resolves when every effect is done;
+`store.dispatch` returns at once with the result `pending`. Undo, redo, save,
+load and status are commands of this kind, over `services.history` and
+`services.saves`.
+
+### React
+
+`@constructive-desktop/plugin-workspace/react` reads the store with
+`useSyncExternalStore`. A component renders again only when what it selected
+changed. The screen provides the store, and each pane its own id, so a pane
+uses the hooks with no setup:
+
+```tsx
+import {
+  useCommand,
+  useCommandEffect,
+  usePaneContext,
+  useWorkspace,
+} from '@constructive-desktop/plugin-workspace/react';
+
+function Notes() {
+  const cwd = usePaneContext('cwd');
+  const focus = useWorkspace((state) => state.view.focus);
+  const openNote = useCommand(open); // (args: { path: string; ... }) => result
+  const { run, pending, error } = useCommandEffect(cat);
+  ...
+}
+```
+
+`useWorkspace(selector, isEqual?)` takes `shallowEqual` for a selector that
+makes a new array or object. `useDispatch`, `useHistory`, `usePane` and
+`useCommandLog` are the rest. Outside the screen, wrap the tree in
+`<WorkspaceProvider store={store}>`. A command sent from inside a pane acts on
+that pane unless its arguments name another. The store keeps every node a
+change did not touch as the same object, and a command that changes nothing
+gives the same state, which is what makes selectors cheap.
+
 ### Properties
 
 An extension that keeps nodes describes what can be set on each type with FBP

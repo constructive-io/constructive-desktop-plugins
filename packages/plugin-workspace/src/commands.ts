@@ -26,6 +26,7 @@ import {
   WorkspaceError,
   type WorkspaceState,
 } from './model.ts';
+import { arg, defineCommand } from './define.ts';
 import type { PaneDefinition } from './panes/panes.tsx';
 
 // The canonical command: a name plus JSON arguments. Keys, the palette, the
@@ -42,6 +43,12 @@ export type ArgSchema = {
   description?: string;
   // 'address' is a pane path, 'resource' is written kind:id on a terminal line.
   format?: 'address' | 'resource' | 'path';
+  // A one-letter flag on a terminal line: alias 'f' reads "-f".
+  alias?: string;
+  // The value when the argument is left out.
+  default?: Json;
+  // An array that, as the last bare argument, takes every word left.
+  variadic?: boolean;
 };
 export type ArgsSchema = {
   properties: Record<string, ArgSchema>;
@@ -54,6 +61,47 @@ export type CommandContext = {
   run(state: WorkspaceState, line: string): WorkspaceState;
 };
 export type CommandOutput = { state: WorkspaceState; output: string };
+
+// What a host gives effects to work with: a file system, a database, an
+// agent. The workspace adds `history` and `saves`. A host or an extension
+// names its own with declaration merging:
+//
+//   declare module '@constructive-desktop/plugin-workspace/kit' {
+//     interface WorkspaceServices { files: FileService }
+//   }
+export interface WorkspaceServices {
+  history: {
+    canUndo(): boolean;
+    canRedo(): boolean;
+    // False when there is nothing to undo or redo.
+    undo(): boolean;
+    redo(): boolean;
+  };
+  saves: {
+    list(): string[];
+    save(name: string): void;
+    // False when nothing is saved under the name.
+    load(name: string): boolean;
+    // The paths of the nodes that changed since the last save or load.
+    changes(): string[];
+    hash(): string;
+  };
+}
+
+// What the effect of a command works with. It reads the workspace as it is
+// now, and changes it only by dispatching commands.
+export type EffectContext = {
+  registry: CommandRegistry;
+  services: WorkspaceServices;
+  getState(): WorkspaceState;
+  dispatch(command: Command): Executed;
+  // Adds a line to what the command prints, before it is done.
+  print(text: string): void;
+  // Aborted when whoever ran the command no longer wants the result.
+  signal: AbortSignal;
+};
+// The text an effect prints, if any.
+export type EffectOutput = string | void;
 export type Suggestion = { value: string; detail?: string };
 
 export type CommandSpec = {
@@ -65,8 +113,11 @@ export type CommandSpec = {
   mutates: boolean;
   // File restores are undoable even when they only replace workspace context.
   history?: 'always';
-  // Handled by the store, not by `run`: history and persistence.
-  effect?: 'undo' | 'redo' | 'save' | 'load' | 'status';
+  // What the command does outside the workspace, after `run`. May be async.
+  effect?(
+    args: Record<string, any>,
+    ctx: EffectContext
+  ): EffectOutput | Promise<EffectOutput>;
   paneKinds?: string[];
   run?(
     state: WorkspaceState,
@@ -124,6 +175,8 @@ export function validateArgs(
       : value === null
         ? 'null'
         : typeof value;
+    if (schema.type === 'number' && !Number.isFinite(value))
+      return `${spec.name}: "${key}" must be a number.`;
     if (schema.type !== 'json' && type !== schema.type)
       return `${spec.name}: "${key}" must be ${schema.type}, got ${type}.`;
     if (schema.enum && !schema.enum.includes(value as string))
@@ -137,8 +190,26 @@ export function validateArgs(
   return null;
 }
 
+// Fills in the arguments that were left out and have a default.
+export function withDefaults(
+  spec: CommandSpec,
+  args: Record<string, Json> = {}
+): Record<string, Json> {
+  const filled = { ...args };
+  for (const [key, schema] of Object.entries(spec.args.properties))
+    if (filled[key] === undefined && schema.default !== undefined)
+      filled[key] = schema.default;
+  return filled;
+}
+
 export type Executed =
-  | { ok: true; state: WorkspaceState; output?: string }
+  | {
+      ok: true;
+      state: WorkspaceState;
+      output?: string;
+      // Set while an async effect is still running: resolves when it is done.
+      pending?: Promise<Executed>;
+    }
   | {
       ok: false;
       state: WorkspaceState;
@@ -163,7 +234,7 @@ export function execute(
       'unknown_command',
       `Unknown command "${command.name}". Try "help".`
     );
-  const args = command.args ?? {};
+  const args = withDefaults(spec, command.args);
   const invalid = validateArgs(spec, args);
   if (invalid) return error('invalid_args', invalid);
   if (!spec.run) return { ok: true, state };
@@ -191,46 +262,39 @@ export const PANE_KINDS = [
   'outline',
   'properties',
 ];
-const address: ArgSchema = { type: 'string', format: 'address' };
-const SIDES = ['left', 'right', 'up', 'down'];
+const SIDES = ['left', 'right', 'up', 'down'] as const;
 
-const paneArgsFor = (kinds: string[]): Record<string, ArgSchema> => ({
-  kind: {
-    type: 'string',
-    enum: kinds,
-    description: 'What the pane shows.',
-  },
-  name: { type: 'string', description: 'Name of the pane in its group.' },
-  cwd: {
-    type: 'string',
-    format: 'path',
-    description: 'Folder the pane works in.',
-  },
-  resource: {
-    type: 'object',
-    format: 'resource',
-    description: 'What the pane opens, as kind:id.',
-  },
-  renderer: {
-    type: 'string',
-    enum: ['visual', 'terminal'],
-    description: 'How the pane shows it.',
-  },
-  title: { type: 'string' },
-  follow: {
-    type: 'string',
-    description:
-      'Show the process of another pane: "active", or the address of one pane.',
-  },
-  link: {
-    ...address,
-    description: 'Pane that files opened from this one go to.',
-  },
-  targetable: {
-    type: 'string',
-    enum: ['true', 'false'],
-    description: 'Whether opened files may go in this pane.',
-  },
+const paneArgsFor = (kinds: string[]) => ({
+  kind: arg
+    .enum(kinds)
+    .positional()
+    .optional()
+    .describe('What the pane shows.'),
+  name: arg.string().optional().describe('Name of the pane in its group.'),
+  cwd: arg.path().optional().describe('Folder the pane works in.'),
+  resource: arg
+    .resource()
+    .optional()
+    .describe('What the pane opens, as kind:id.'),
+  renderer: arg
+    .enum(['visual', 'terminal'])
+    .optional()
+    .describe('How the pane shows it.'),
+  title: arg.string().optional(),
+  follow: arg
+    .string()
+    .optional()
+    .describe(
+      'Show the process of another pane: "active", or the address of one pane.'
+    ),
+  link: arg
+    .address()
+    .optional()
+    .describe('Pane that files opened from this one go to.'),
+  targetable: arg
+    .enum(['true', 'false'])
+    .optional()
+    .describe('Whether opened files may go in this pane.'),
 });
 
 // "active" is whichever process is in use; an address is that one pane's.
@@ -289,26 +353,17 @@ export function coreCommandsFor(
   };
   const paneArgs = paneArgsFor(kinds);
   return [
-    {
+    defineCommand({
       name: 'pane.insert',
       aliases: ['insert-pane', 'insert'],
       summary: 'Add a pane on one side of a pane.',
-      positional: ['side', 'kind'],
-      mutates: true,
       args: {
-        required: ['side'],
-        properties: {
-          side: {
-            type: 'string',
-            enum: SIDES,
-            description: 'Where the new pane goes.',
-          },
-          anchor: {
-            ...address,
-            description: 'Pane to insert beside. Default: the focused pane.',
-          },
-          ...paneArgs,
-        },
+        side: arg.enum(SIDES).positional().describe('Where the new pane goes.'),
+        anchor: arg
+          .address()
+          .optional()
+          .describe('Pane to insert beside. Default: the focused pane.'),
+        ...paneArgs,
       },
       run: (state, args) =>
         initialize(
@@ -319,27 +374,23 @@ export function coreCommandsFor(
             newPane(kinds, state, args, args.anchor)
           )
         ),
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.split',
       aliases: ['split'],
       summary:
         'Split a pane in two. The new pane goes right (row) or below (column).',
-      positional: ['direction', 'kind'],
-      mutates: true,
       args: {
-        properties: {
-          direction: {
-            type: 'string',
-            enum: ['row', 'column'],
-            description: 'Default: row.',
-          },
-          target: {
-            ...address,
-            description: 'Pane to split. Default: the focused pane.',
-          },
-          ...paneArgs,
-        },
+        direction: arg
+          .enum(['row', 'column'])
+          .positional()
+          .optional()
+          .describe('Default: row.'),
+        target: arg
+          .address()
+          .optional()
+          .describe('Pane to split. Default: the focused pane.'),
+        ...paneArgs,
       },
       run: (state, args) =>
         initialize(
@@ -350,101 +401,78 @@ export function coreCommandsFor(
             newPane(kinds, state, args, args.target)
           )
         ),
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.close',
       aliases: ['close'],
       summary: 'Close a pane, a split or a group.',
-      positional: ['target'],
-      mutates: true,
-      args: { properties: { target: address } },
-      run: (state, args) => closeNode(state, args.target),
-    },
-    {
+      args: { target: arg.address().positional().optional() },
+      run: (state, { target }) => closeNode(state, target),
+    }),
+    defineCommand({
       name: 'pane.move',
       aliases: ['move'],
       summary: 'Move a pane to one side of another pane.',
-      positional: ['side', 'anchor'],
-      mutates: true,
       args: {
-        required: ['side', 'anchor'],
-        properties: {
-          side: { type: 'string', enum: SIDES },
-          anchor: address,
-          target: {
-            ...address,
-            description: 'Pane to move. Default: the focused pane.',
-          },
-        },
+        side: arg.enum(SIDES).positional(),
+        anchor: arg.address().positional(),
+        target: arg
+          .address()
+          .optional()
+          .describe('Pane to move. Default: the focused pane.'),
       },
-      run: (state, args) =>
-        movePane(state, args.target, args.anchor, args.side),
-    },
-    {
+      run: (state, { target, anchor, side }) =>
+        movePane(state, target, anchor, side),
+    }),
+    defineCommand({
       name: 'pane.resize',
       aliases: ['resize'],
       summary:
         'Set the relative sizes of a split, for example "resize /split1 1,3".',
-      positional: ['split', 'sizes'],
-      mutates: true,
       args: {
-        required: ['split', 'sizes'],
-        properties: {
-          split: address,
-          sizes: { type: 'array', items: { type: 'number' } },
-        },
+        split: arg.address().positional(),
+        sizes: arg.array(arg.number()).positional(),
       },
-      run: (state, args) => resizeSplit(state, args.split, args.sizes),
-    },
-    {
+      run: (state, { split, sizes }) => resizeSplit(state, split, sizes),
+    }),
+    defineCommand({
       name: 'node.set',
       aliases: ['set'],
       summary:
         'Set one prop of a pane or split, for example "set sizes 1,3 --target /split1" or "set cwd /workspace".',
-      positional: ['prop', 'value'],
-      mutates: true,
       args: {
-        required: ['prop', 'value'],
-        properties: {
-          prop: { type: 'string' },
-          value: { type: 'json' },
-          target: {
-            ...address,
-            description: 'Pane or split. Default: the focused pane.',
-          },
-        },
+        prop: arg.string().positional(),
+        value: arg.json().positional(),
+        target: arg
+          .address()
+          .optional()
+          .describe('Pane or split. Default: the focused pane.'),
       },
-      run: (state, args) => setProp(state, args.target, args.prop, args.value),
-    },
-    {
+      run: (state, { target, prop, value }) =>
+        setProp(state, target, prop, value),
+    }),
+    defineCommand({
       name: 'pane.focus',
       aliases: ['focus'],
       summary: 'Focus a pane by address, or "next" / "prev".',
-      positional: ['target'],
-      mutates: true,
-      args: { required: ['target'], properties: { target: address } },
-      run: (state, args) => {
-        const word = leaf(args.target);
+      args: { target: arg.address().positional() },
+      run: (state, { target }) => {
+        const word = leaf(target);
         const step =
-          (word === 'next' || word === 'prev') &&
-          !nodeAt(state.graph, args.target);
-        return focus(state, step ? word : args.target);
+          (word === 'next' || word === 'prev') && !nodeAt(state.graph, target);
+        return focus(state, step ? word : target);
       },
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.tab',
       aliases: ['tab'],
       summary: 'Add a pane as a tab in the place of another pane.',
-      positional: ['kind'],
-      mutates: true,
       args: {
-        properties: {
-          target: {
-            ...address,
-            description: 'Pane to add a tab to. Default: the focused pane.',
-          },
-          ...paneArgs,
-        },
+        target: arg
+          .address()
+          .optional()
+          .describe('Pane to add a tab to. Default: the focused pane.'),
+        ...paneArgs,
       },
       run: (state, args) =>
         initialize(
@@ -454,61 +482,52 @@ export function coreCommandsFor(
             newPane(kinds, state, args, args.target)
           )
         ),
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.follow',
       aliases: ['follow'],
       summary:
         'Make a pane show the folder, file and selection of the active process ("follow active") or of one pane ("follow /app-tsx").',
-      positional: ['leader'],
-      mutates: true,
       args: {
-        properties: {
-          leader: {
-            type: 'string',
-            description: '"active", or the address of a pane. Default: active.',
-          },
-          target: {
-            ...address,
-            description: 'The follower. Default: the focused pane.',
-          },
-        },
+        leader: arg
+          .string()
+          .positional()
+          .default('active')
+          .describe('"active", or the address of a pane. Default: active.'),
+        target: arg
+          .address()
+          .optional()
+          .describe('The follower. Default: the focused pane.'),
       },
-      run: (state, args) => {
-        const pane = paneAt(state, args.target);
-        const process = processRef(state, args.leader ?? 'active');
+      run: (state, { target, leader }) => {
+        const pane = paneAt(state, target);
+        const process = processRef(state, leader);
         if (process === `${FOLLOW}${pane.id}`)
           throw new WorkspaceError('same_pane', 'A pane cannot follow itself.');
         return setContext(state, pane.address, { process });
       },
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.unfollow',
       aliases: ['unfollow'],
       summary: 'Give a follower its own process again.',
-      mutates: true,
-      args: { properties: { target: address } },
-      run: (state, args) =>
-        setContext(state, paneAt(state, args.target).address, {
+      args: { target: arg.address().optional() },
+      run: (state, { target }) =>
+        setContext(state, paneAt(state, target).address, {
           process: undefined,
         }),
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.link',
       aliases: ['link'],
       summary:
         'Send the files opened from a pane to one pane, instead of the target.',
-      positional: ['to'],
-      mutates: true,
       args: {
-        required: ['to'],
-        properties: {
-          to: { ...address, description: 'Pane the files open in.' },
-          target: {
-            ...address,
-            description: 'Pane that opens them. Default: the focused pane.',
-          },
-        },
+        to: arg.address().positional().describe('Pane the files open in.'),
+        target: arg
+          .address()
+          .optional()
+          .describe('Pane that opens them. Default: the focused pane.'),
       },
       run: (state, args) => {
         const pane = paneAt(state, args.target);
@@ -520,52 +539,44 @@ export function coreCommandsFor(
           );
         return setContext(state, pane.address, { linkTo: to.id });
       },
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.unlink',
       aliases: ['unlink'],
       summary: 'Send the files opened from a pane to the target again.',
-      mutates: true,
-      args: { properties: { target: address } },
-      run: (state, args) =>
-        setContext(state, paneAt(state, args.target).address, {
+      args: { target: arg.address().optional() },
+      run: (state, { target }) =>
+        setContext(state, paneAt(state, target).address, {
           linkTo: undefined,
         }),
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.pin',
       aliases: ['pin', 'keep'],
       summary: 'Keep a preview tab, so the next file opens beside it.',
-      positional: ['target'],
-      mutates: true,
-      args: { properties: { target: address } },
-      run: (state, args) =>
-        setContext(state, paneAt(state, args.target).address, {
+      args: { target: arg.address().positional().optional() },
+      run: (state, { target }) =>
+        setContext(state, paneAt(state, target).address, {
           preview: undefined,
         }),
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.select',
       // "select" is the data plugin's word.
       aliases: ['select-files'],
       summary: "Set what is selected in a pane's process: file paths.",
-      positional: ['paths'],
-      mutates: true,
       args: {
-        properties: {
-          paths: { type: 'array', items: { type: 'string' } },
-          target: address,
-        },
+        paths: arg.array(arg.string()).positional().default([]),
+        target: arg.address().optional(),
       },
-      run: (state, args) => select(state, args.target, args.paths ?? []),
-    },
-    {
+      run: (state, { target, paths }) => select(state, target, paths),
+    }),
+    defineCommand({
       name: 'workspace.processes',
       aliases: ['ps'],
       summary:
         'List each pane as a process: what it shows, who follows it, where its files open.',
       mutates: false,
-      args: { properties: {} },
       run: (state) => {
         const panes = allPanes(state.graph);
         const name = (id?: string | null) =>
@@ -590,127 +601,125 @@ export function coreCommandsFor(
         });
         return { state, output: lines.join('\n') };
       },
-    },
-    {
+    }),
+    defineCommand({
       name: 'pane.setRenderer',
       aliases: ['renderer'],
       summary: 'Show the same pane as a visual view or as a terminal.',
-      positional: ['renderer'],
-      mutates: true,
       args: {
-        required: ['renderer'],
-        properties: {
-          renderer: { type: 'string', enum: ['visual', 'terminal'] },
-          target: address,
-        },
+        renderer: arg.enum(['visual', 'terminal']).positional(),
+        target: arg.address().optional(),
       },
-      run: (state, args) =>
-        setContext(state, args.target, { renderer: args.renderer }),
-    },
-    {
+      run: (state, { target, renderer }) =>
+        setContext(state, target, { renderer }),
+    }),
+    defineCommand({
       name: 'pane.setTerminalMode',
       aliases: ['mode'],
       summary:
         'Set what a terminal pane accepts: workspace commands, or a shell.',
-      positional: ['mode'],
-      mutates: true,
       args: {
-        required: ['mode'],
-        properties: {
-          mode: { type: 'string', enum: ['command', 'shell'] },
-          target: address,
-        },
+        mode: arg.enum(['command', 'shell']).positional(),
+        target: arg.address().optional(),
       },
-      run: (state, args) =>
-        setContext(state, args.target, { terminalMode: args.mode }),
-    },
-    {
+      run: (state, { target, mode }) =>
+        setContext(state, target, { terminalMode: mode }),
+    }),
+    defineCommand({
       name: 'pane.group',
       aliases: ['group'],
       summary: 'Put a pane or a split into a group you can enter.',
-      positional: ['target'],
-      mutates: true,
-      args: { properties: { target: address, name: { type: 'string' } } },
-      run: (state, args) => groupNode(state, args.target, args.name),
-    },
-    {
+      args: {
+        target: arg.address().positional().optional(),
+        name: arg.string().optional(),
+      },
+      run: (state, { target, name }) => groupNode(state, target, name),
+    }),
+    defineCommand({
       name: 'nav.enter',
       aliases: ['enter'],
       summary: 'Go into a group (Enter).',
-      positional: ['target'],
-      mutates: true,
-      args: { properties: { target: address } },
-      run: (state, args) => enter(state, args.target),
-    },
-    {
+      args: { target: arg.address().positional().optional() },
+      run: (state, { target }) => enter(state, target),
+    }),
+    defineCommand({
       name: 'nav.up',
       aliases: ['up'],
       summary: 'Go up to the parent group (U).',
-      mutates: true,
-      args: { properties: {} },
       run: (state) => up(state),
-    },
-    {
+    }),
+    defineCommand({
       name: 'workspace.toggleTerminal',
       aliases: ['toggle-terminal'],
       summary: 'Open or close a terminal along the bottom (`).',
-      mutates: true,
-      args: { properties: {} },
       run: (state) => toggleTerminal(state),
-    },
-    {
+    }),
+    defineCommand({
       name: 'workspace.panes',
       aliases: ['panes'],
       summary: 'List the panes of the current group.',
       mutates: false,
-      args: { properties: {} },
       run: (state) => ({
         state,
         output: outline(state.graph, state.view.scope).join('\n') || '(empty)',
       }),
-    },
-    {
+    }),
+    defineCommand({
       name: 'history.undo',
       aliases: ['undo'],
       summary: 'Undo the last change to the workspace.',
-      mutates: false,
-      effect: 'undo',
-      args: { properties: {} },
-    },
-    {
+      effect(_, { services }) {
+        if (!services.history.undo())
+          throw new WorkspaceError('empty_history', 'Nothing to undo.');
+      },
+    }),
+    defineCommand({
       name: 'history.redo',
       aliases: ['redo'],
       summary: 'Redo the change that undo took back.',
-      mutates: false,
-      effect: 'redo',
-      args: { properties: {} },
-    },
-    {
+      effect(_, { services }) {
+        if (!services.history.redo())
+          throw new WorkspaceError('empty_history', 'Nothing to redo.');
+      },
+    }),
+    defineCommand({
       name: 'workspace.save',
       aliases: ['save'],
       summary: 'Save this workspace under a name.',
-      positional: ['name'],
-      mutates: false,
-      effect: 'save',
-      args: { properties: { name: { type: 'string' } } },
-    },
-    {
+      args: { name: arg.string().positional().default('default') },
+      effect({ name }, { services }) {
+        services.saves.save(name);
+        return `Saved "${name}".`;
+      },
+    }),
+    defineCommand({
       name: 'workspace.status',
       aliases: ['status'],
       summary: 'Show what changed since the workspace was saved or loaded.',
-      mutates: false,
-      effect: 'status',
-      args: { properties: {} },
-    },
-    {
+      effect(_, { services }) {
+        const paths = services.saves.changes();
+        return [
+          `Workspace ${services.saves.hash().slice(0, 12)}.`,
+          paths.length ? `Changed: ${paths.join(', ')}.` : 'Nothing changed.',
+        ].join(' ');
+      },
+    }),
+    defineCommand({
       name: 'workspace.load',
       aliases: ['load'],
       summary: 'Load a saved workspace.',
-      positional: ['name'],
-      mutates: true,
-      effect: 'load',
-      args: { properties: { name: { type: 'string' } } },
-    },
+      args: {
+        name: arg.string().positional().default('default'),
+      },
+      effect({ name }, { services }) {
+        if (!services.saves.load(name))
+          throw new WorkspaceError(
+            'not_found',
+            `No saved workspace "${name}".`
+          );
+        return `Loaded "${name}".`;
+      },
+    }),
   ];
 }
 
