@@ -41,3 +41,6 @@ building.reset
 ```
 
 The building also shows in the shared Inspector and Parameters panes.
+
+To see this plugin beside every other one in a single page, run the
+[Workspace demo](../workspace-demo) and pick the `building-studio` layout.
