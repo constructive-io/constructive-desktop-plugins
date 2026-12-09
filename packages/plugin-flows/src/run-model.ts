@@ -68,7 +68,7 @@ export function wireValues<T extends Graph>(graph: T, functions: Functions): T {
       const value = node.props?.find((prop) => prop.name === port)?.value;
       if (plainValue(value) == null) continue;
       const name = `${node.name} ${port}`;
-      nodes.push({ name, type: GRAPH_PROP, props: [{ name: 'value', type: 'any', value }] });
+      nodes.push({ name, type: GRAPH_PROP, props: [{ name: 'default', type: 'any', value }] });
       edges.push({ src: { node: name, port: 'value' }, dst: { node: node.name, port } });
     }
   }
@@ -163,7 +163,7 @@ export async function previewFlow(
             name: node.name, type: GRAPH_INPUT, context: 'js',
             props: [
               { name: 'portName', type: 'string', value: authoredName(node) },
-              { name: 'default', type: 'any', value: node.props?.find(({ name }) => name === 'value')?.value },
+              { name: 'default', type: 'any', value: node.props?.find(({ name }) => name === 'default')?.value },
             ],
           };
         }
