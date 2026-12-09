@@ -143,40 +143,6 @@ pane makes it the pane in use, and a command with no target, from the bar or
 the palette, acts on it. A saved workspace opens where it was left. A change
 to the context alone is not an undo step.
 
-### Targets, tabs and followers
-
-Every pane is a process: its folder (`cwd`), what it shows (`resource`) and
-what is selected in it (`selectionOf`). Its id is the process id, and stays
-the same when the pane moves or is grouped. `ps` lists them.
-
-The context node keeps three more pointers, all by pane id, and `pointed`
-keeps them true after every command:
-
-- `recent`: the panes in the order they were last used. A tab group
-  (`workspace:tabs`) shows whichever of its tabs was used last, so switching
-  tabs is not an undo step, and closing a tab shows the one used before it.
-- `target`: the last pane used that a file may open in. Editors and previews
-  are targetable; a tree, a terminal or a follower is not, so using one leaves
-  the target where it was (`set targetable false` changes it for one pane).
-- `active`: the last pane used that has a process of its own.
-
-`open` puts a file in, in order: the pane named with `--pane`, the pane that
-already shows it, the pane the opener is linked to (`link /editor --target
-/tree`), the target, a new pane. In that pane it takes over an empty editor or
-a preview tab, and is otherwise a new tab. `open --preview` (one click in the
-explorer) makes a preview tab, which the next preview replaces; opening the
-file again without it (a double click), or `pin`, keeps the tab.
-
-A follower shows another pane's process in place of its own: `follow active`
-(or `--follow active` on `insert`) for whichever process is in use, `follow
-/app-tsx` for one pane. `followed(state, pane)` gives a pane body the folder
-and file to show, so any pane kind can follow. A properties pane always does.
-
-When the pane a link points to closes, the link is dropped and the target is
-used. When the pane a follower is pinned to closes, the follower follows the
-active process. Both are part of the same change, so one undo brings back the
-pane and what pointed at it.
-
 ### Hashes
 
 Every node has a content hash made of its own values and the hashes of the

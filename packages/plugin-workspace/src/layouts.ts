@@ -16,7 +16,7 @@ export const LAYOUTS: Record<string, Layout> = {
     script: [
       'insert right explorer --cwd /workspace --name explorer',
       'open apps/web/src/app.tsx',
-      'open /workspace/packages/db/schema.sql --side right',
+      'open /workspace/packages/db/schema.sql',
       'insert right chat --name chat',
       'split column changes --cwd /workspace --name changes',
       'focus /app-tsx',
@@ -24,19 +24,6 @@ export const LAYOUTS: Record<string, Layout> = {
       'split row terminal --cwd /workspace/packages/db --name db',
       'resize /split1 2,5,4,3',
       'resize /split3 3,2',
-      'focus /app-tsx',
-    ],
-  },
-  follow: {
-    summary:
-      'Explorer, editor tabs, and two followers of the active process: properties and source.',
-    script: [
-      'insert right explorer --cwd /workspace --name explorer',
-      'open apps/web/src/app.tsx',
-      'open /workspace/packages/db/schema.sql',
-      'insert right properties --name properties',
-      'split column editor --name source --follow active',
-      'resize /split1 2,5,3',
       'focus /app-tsx',
     ],
   },
