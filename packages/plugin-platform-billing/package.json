@@ -4,13 +4,17 @@
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
-  "files": ["src", "!src/**/__tests__", "README.md"],
+  "files": [
+    "src",
+    "!src/**/__tests__",
+    "README.md"
+  ],
   "scripts": {
     "typecheck": "tsc --project tsconfig.json",
     "test": "node --experimental-strip-types --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@constructive-io/sdk": "1.24.0"
+    "@constructive-io/sdk": "1.24.4"
   },
   "devDependencies": {
     "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk"
