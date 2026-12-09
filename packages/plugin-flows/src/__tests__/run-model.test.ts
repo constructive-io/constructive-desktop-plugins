@@ -165,3 +165,12 @@ test('a run names the empty flow input that it would wait for', () => {
   assert.equal(emptyFlowInput(graph, 'out', {}), 'used');
   assert.equal(emptyFlowInput(graph, 'out', { used: 0 }), undefined);
 });
+
+test('a wired value is the graphProp default, the key the server and @fbp/evaluator read', () => {
+  const flow: Graph = {
+    name: 'flow', edges: [],
+    nodes: [{ name: 'keep', type: 'flow:filter', props: [typed('items', [1]), typed('expected', 3)] }],
+  };
+  const prop = wireValues(flow, library).nodes.find(({ name }) => name === 'keep items');
+  assert.deepEqual(prop?.props, [{ name: 'default', type: 'any', value: [1] }]);
+});
