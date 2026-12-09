@@ -2,13 +2,16 @@ import './dev.css';
 // What Desktop's installed-plugin list does: import each plugin. Each one
 // registers its panes with the workspace as it loads; nothing here names them
 // to the workspace.
+import '@constructive-desktop/plugin-building-studio';
 import '@constructive-desktop/plugin-data-studio';
+import '@constructive-desktop/plugin-depth-paint';
 import '@constructive-desktop/plugin-flow-graph';
 import '@constructive-desktop/plugin-flows';
 import '@constructive-desktop/plugin-inspector';
 import '@constructive-desktop/plugin-parameters';
 import '@constructive-desktop/plugin-platform-billing';
 import '@constructive-desktop/plugin-run-log';
+import '@constructive-desktop/plugin-vim3d';
 
 import {
   type PluginHost,

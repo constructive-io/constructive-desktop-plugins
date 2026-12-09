@@ -20,6 +20,12 @@ provided by Desktop at build time. Publishing the SDK through agentic-kit is
 planned so public contributors can develop against it without the Desktop
 source.
 
+To try every plugin in one page, run the [Workspace demo](packages/workspace-demo):
+
+```sh
+pnpm --filter @constructive-desktop/workspace-demo dev
+```
+
 ## Platform data
 
 Never hand-write GraphQL documents or response types. Use the published

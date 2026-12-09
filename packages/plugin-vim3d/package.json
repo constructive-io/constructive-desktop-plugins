@@ -20,17 +20,17 @@
     "dev": "vite dev --config dev/vite.config.ts"
   },
   "dependencies": {
-    "@fbp/spec": "^2.1.1",
-    "@fbp/types": "^2.0.2",
-    "@types/three": "^0.170.0",
-    "@vim3d/core": "0.16.1",
-    "@vim3d/threejs": "0.18.0",
-    "three": "^0.170.0"
+    "@fbp/spec": "^2.2.1",
+    "@fbp/types": "^2.0.5",
+    "@types/three": "^0.187.0",
+    "@vim3d/core": "0.20.0",
+    "@vim3d/threejs": "0.22.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
+    "@constructive-desktop/plugin-flow-graph": "workspace:*",
     "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk",
     "@constructive-desktop/plugin-workspace": "workspace:*",
-    "@constructive-desktop/plugin-flow-graph": "workspace:*",
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-react": "^5.0.0",
     "lucide-react": "^1.16.0",
@@ -40,9 +40,9 @@
     "vite": "^7.0.0"
   },
   "peerDependencies": {
+    "@constructive-desktop/plugin-flow-graph": "0.0.0",
     "@constructive-desktop/plugin-sdk": "0.0.0",
     "@constructive-desktop/plugin-workspace": "0.0.0",
-    "@constructive-desktop/plugin-flow-graph": "0.0.0",
     "@constructive-io/ui": "^0.17.0",
     "lucide-react": "^1.16.0",
     "motion": "^13.4.0",

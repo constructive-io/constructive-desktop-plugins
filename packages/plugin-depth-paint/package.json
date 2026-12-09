@@ -16,15 +16,15 @@
     "dev": "vite dev --config dev/vite.config.ts"
   },
   "dependencies": {
-    "@vim3d/core": "0.10.0",
-    "@vim3d/threejs": "0.11.0",
-    "three": "^0.170.0"
+    "@vim3d/core": "0.20.0",
+    "@vim3d/threejs": "0.22.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@constructive-desktop/plugin-sdk": "link:../../../constructive-desktop/packages/plugin-sdk",
     "@constructive-desktop/plugin-workspace": "workspace:*",
     "@tailwindcss/vite": "^4.1.0",
-    "@types/three": "^0.170.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^5.0.0",
     "lucide-react": "^1.16.0",
     "react": "^19.2.6",

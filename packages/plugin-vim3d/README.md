@@ -69,3 +69,6 @@ pnpm --filter @constructive-desktop/plugin-vim3d test
 The isolated Workspace renderer runs at `http://localhost:5194`. Desktop
 installs the plugin at build time using a pinned repository commit and its
 normal plugin manifest; there is no runtime plugin loader.
+
+To see this plugin beside every other one in a single page, run the
+[Workspace demo](../workspace-demo) and pick the `vim3d` layout.

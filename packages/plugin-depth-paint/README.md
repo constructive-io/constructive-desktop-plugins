@@ -73,3 +73,6 @@ build-time installed list. `depthPaintPlugin` supplies its own Workspace screen.
 - No arbitrary-mesh target picker, image import, NoData editing, pressure input
   or large-raster worker/tiling. Camera navigation is renderer-local, as in
   Vim3D; all authored map data and brush settings live in the Workspace graph.
+
+To see this plugin beside every other one in a single page, run the
+[Workspace demo](../workspace-demo) and pick the `depth-paint` layout.
