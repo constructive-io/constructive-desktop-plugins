@@ -46,6 +46,7 @@ import {
   GROUP,
   type LayoutNode,
   layoutOf,
+  labelOf,
   leaderOf,
   nodeAt,
 } from './model.ts';
@@ -543,13 +544,13 @@ export default function WorkspaceScreen({
                             })
                           }
                         >
-                          {tab.name}
+                          {labelOf(tab)}
                         </button>
                         <button
                           type="button"
                           className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-                          title={`Close ${tab.name}`}
-                          aria-label={`Close ${tab.name}`}
+                          title={`Close ${labelOf(tab)}`}
+                          aria-label={`Close ${labelOf(tab)}`}
                           onClick={() =>
                             send({
                               name: 'pane.close',
@@ -570,7 +571,7 @@ export default function WorkspaceScreen({
                   node.context.preview && send({ name: 'pane.pin', args: at })
                 }
               >
-                {node.name}
+                {labelOf(node)}
               </span>
             )}
             {state.view.target === node.id && (
@@ -590,7 +591,7 @@ export default function WorkspaceScreen({
               >
                 <Link2 className="size-3" />
                 {node.context.process === ACTIVE ? 'active: ' : ''}
-                {leader?.name ?? 'nothing'}
+                {leader ? labelOf(leader) : 'nothing'}
               </span>
             )}
             {linked && (
@@ -598,7 +599,7 @@ export default function WorkspaceScreen({
                 className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground"
                 title="Files opened from this pane go to that pane"
               >
-                opens in {linked.name}
+                opens in {labelOf(linked)}
               </span>
             )}
             {!node.context.process && node.context.cwd && (

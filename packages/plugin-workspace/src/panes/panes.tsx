@@ -23,6 +23,7 @@ import { keyOf } from '../keys.ts';
 import {
   ACTIVE,
   allPanes,
+  labelOf,
   leaderOf,
   outline,
   selectionOf,
@@ -328,7 +329,7 @@ function Properties({ store, pane }: PaneProps) {
       data-follows={leader.address}
     >
       <Panel
-        title={leader.name}
+        title={labelOf(leader)}
         description={
           pane.context.process === ACTIVE
             ? 'The process in use'

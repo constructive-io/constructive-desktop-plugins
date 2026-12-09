@@ -781,6 +781,14 @@ export function pointed(state: WorkspaceState): WorkspaceState {
   return same ? state : { graph, view: { ...view, target, active, recent } };
 }
 
+// What a pane is called on screen: the file it shows, since a preview tab
+// keeps its name (its address) while the file in it changes.
+export const labelOf = (pane: Pick<PaneEntry, 'name' | 'context'>) =>
+  pane.context.title ??
+  (pane.context.resource?.kind === 'file'
+    ? pane.context.resource.id.split('/').at(-1) || pane.name
+    : pane.name);
+
 // The pane a follower shows the folder, resource and selection of.
 export function leaderOf(
   state: WorkspaceState,
