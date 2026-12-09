@@ -28,7 +28,6 @@ test('readAll reports a partial read when the page budget runs out', async () =>
 test('every request goes to the usage service through the generated SDK, and failures surface', async () => {
   const calls: { service: string; document: string; variables?: Record<string, unknown> }[] = [];
   const host = {
-    project: null as null,
     async graphql<T>(service: string, document: string, variables?: Record<string, unknown>): Promise<T> {
       calls.push({ service, document, variables });
       if (document.includes('billingCustomerOverview')) throw new Error('permission denied');
@@ -53,7 +52,6 @@ test('every request goes to the usage service through the generated SDK, and fai
 test('trend, health and usage sync all read the usage service', async () => {
   const services: string[] = [];
   const host = {
-    project: null as null,
     async graphql<T>(service: string, document: string): Promise<T> {
       services.push(service);
       if (document.includes('billingRevenueTrend')) {
@@ -83,7 +81,6 @@ test('usage asks for the task and model dimensions the breakdowns read', async (
   const documents: string[] = [];
   const empty = { nodes: [] as unknown[], pageInfo: { hasNextPage: false, endCursor: null as string | null } };
   const host = {
-    project: null as null,
     async graphql<T>(_service: string, document: string): Promise<T> {
       documents.push(document);
       if (document.includes('platformComputeUsageSummaries')) return { platformComputeUsageSummaries: empty } as T;
@@ -105,7 +102,6 @@ test('usage storage reads both the platform rollup and the per-database rollup',
   const page = { hasNextPage: false, endCursor: null as string | null };
   const empty = { nodes: [] as unknown[], pageInfo: page };
   const host = {
-    project: null as null,
     async graphql<T>(_service: string, document: string): Promise<T> {
       if (document.includes('platformStorageUsageSummaries')) {
         return { platformStorageUsageSummaries: { nodes: [{ databaseId: 'platform', date: '2026-12-04', peakBytes: '10' }], pageInfo: page } } as T;
@@ -127,7 +123,6 @@ test('usage reads transfer from the transfer_mb ledger, not the transfer usage s
   const documents: { document: string; variables?: Record<string, unknown> }[] = [];
   const empty = { nodes: [] as unknown[], pageInfo: { hasNextPage: false, endCursor: null as string | null } };
   const host = {
-    project: null as null,
     async graphql<T>(_service: string, document: string, variables?: Record<string, unknown>): Promise<T> {
       documents.push({ document, variables });
       const field = ['platformComputeUsageSummaries', 'platformInferenceUsageSummaries', 'platformStorageUsageSummaries', 'storageUsageSummaries', 'ledgers']
@@ -145,7 +140,6 @@ test('usage reads transfer from the transfer_mb ledger, not the transfer usage s
 test('customers carry the provider payment state of their own entity', async () => {
   const page = { hasNextPage: false, endCursor: null as string | null };
   const host = {
-    project: null as null,
     async graphql<T>(_service: string, document: string): Promise<T> {
       return (document.includes('billingProviderStates')
         ? { billingProviderStates: { nodes: [{ entityId: 'b', providerStatus: 'past_due', pastDueSince: '2026-12-04' }], pageInfo: page } }
@@ -169,7 +163,6 @@ test('customers carry the provider payment state of their own entity', async () 
 test('revenue and customer rows carry the plan name from the plan catalog', async () => {
   const page = { hasNextPage: false, endCursor: null as string | null };
   const host = {
-    project: null as null,
     async graphql<T>(_service: string, document: string): Promise<T> {
       if (document.includes('billingRevenueSummary')) {
         return { billingRevenueSummary: { nodes: [{ planId: 'p1' }, { planId: 'gone' }, { planId: null }], pageInfo: page } } as T;

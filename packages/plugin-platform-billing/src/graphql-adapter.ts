@@ -1,7 +1,7 @@
 import type { PluginHost } from '@constructive-desktop/plugin-sdk';
 import { api, usage } from '@constructive-io/sdk';
 
-export function createUsageClient(host: PluginHost) {
+export function createUsageClient(host: Pick<PluginHost, 'graphql'>) {
   return usage.createClient({
     adapter: {
       async execute<T>(document: string, variables?: Record<string, unknown>): Promise<usage.QueryResult<T>> {
@@ -12,7 +12,7 @@ export function createUsageClient(host: PluginHost) {
   });
 }
 
-export function createPlatformClient(host: PluginHost) {
+export function createPlatformClient(host: Pick<PluginHost, 'graphql'>) {
   return api.createClient({
     adapter: {
       async execute<T>(document: string, variables?: Record<string, unknown>): Promise<api.QueryResult<T>> {

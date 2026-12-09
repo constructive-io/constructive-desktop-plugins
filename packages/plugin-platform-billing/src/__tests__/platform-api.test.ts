@@ -6,7 +6,6 @@ import { createPlatformApi } from '../platform-api.ts';
 test('platform database names come from the api service directory', async () => {
   const calls: { service: string; document: string; variables?: Record<string, unknown> }[] = [];
   const host = {
-    project: null as null,
     async graphql<T>(service: string, document: string, variables?: Record<string, unknown>): Promise<T> {
       calls.push({ service, document, variables });
       return {
@@ -27,7 +26,6 @@ test('platform database names come from the api service directory', async () => 
 
 test('a failed platform directory surfaces to the caller', async () => {
   const host = {
-    project: null as null,
     async graphql(): Promise<never> {
       throw new Error('permission denied');
     },
@@ -40,7 +38,6 @@ test('a failed platform directory surfaces to the caller', async () => {
 test('suspended databases come from listSuspendedDatabases, which covers every tenant', async () => {
   const documents: string[] = [];
   const host = {
-    project: null as null,
     async graphql<T>(_service: string, document: string): Promise<T> {
       documents.push(document);
       return {
