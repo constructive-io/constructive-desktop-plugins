@@ -191,7 +191,7 @@ export function parseLine(
 
 function names(node: LayoutNode | null): string[] {
   if (!node) return [];
-  return node.type === 'split'
+  return node.type === 'split' || node.type === 'tabs'
     ? [node.name, ...node.children.flatMap(names)]
     : [node.name];
 }

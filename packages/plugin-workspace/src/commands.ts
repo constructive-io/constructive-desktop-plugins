@@ -1,4 +1,9 @@
 import {
+  ACTIVE,
+  FOLLOW,
+  insertTab,
+  select,
+  selectionOf,
   allPanes,
   closeNode,
   enter,
@@ -11,6 +16,7 @@ import {
   movePane,
   nodeAt,
   outline,
+  pointed,
   paneKind,
   resizeSplit,
   setProp,
@@ -163,9 +169,10 @@ export function execute(
   if (!spec.run) return { ok: true, state };
   try {
     const result = spec.run(state, args, ctx);
+    // The next command of a script reads the target and the active process.
     return 'graph' in result
-      ? { ok: true, state: result }
-      : { ok: true, state: result.state, output: result.output };
+      ? { ok: true, state: pointed(result) }
+      : { ok: true, state: pointed(result.state), output: result.output };
   } catch (caught) {
     if (caught instanceof WorkspaceError)
       return error(caught.code, caught.message);
@@ -182,6 +189,7 @@ export const PANE_KINDS = [
   'changes',
   'log',
   'outline',
+  'properties',
 ];
 const address: ArgSchema = { type: 'string', format: 'address' };
 const SIDES = ['left', 'right', 'up', 'down'];
@@ -209,7 +217,40 @@ const paneArgsFor = (kinds: string[]): Record<string, ArgSchema> => ({
     description: 'How the pane shows it.',
   },
   title: { type: 'string' },
+  follow: {
+    type: 'string',
+    description:
+      'Show the process of another pane: "active", or the address of one pane.',
+  },
+  link: {
+    ...address,
+    description: 'Pane that files opened from this one go to.',
+  },
+  targetable: {
+    type: 'string',
+    enum: ['true', 'false'],
+    description: 'Whether opened files may go in this pane.',
+  },
 });
+
+// "active" is whichever process is in use; an address is that one pane's.
+function processRef(state: WorkspaceState, leader: string): string {
+  if (leader === 'active' || leaf(leader) === 'active') return ACTIVE;
+  const pane = paneAt(state, leader);
+  if (pane.context.process)
+    throw new WorkspaceError(
+      'invalid_target',
+      `${pane.address} is a follower. Follow the pane it follows.`
+    );
+  return `${FOLLOW}${pane.id}`;
+}
+
+function paneAt(state: WorkspaceState, target: string | null | undefined) {
+  const at = target ?? state.view.focus;
+  const pane = allPanes(state.graph).find((p) => p.address === at);
+  if (!pane) throw new WorkspaceError('not_found', `No pane at ${at}.`);
+  return pane;
+}
 
 function newPane(
   kinds: string[],
@@ -221,6 +262,11 @@ function newPane(
   const context: Record<string, Json> = {};
   for (const key of ['cwd', 'resource', 'renderer', 'title'])
     if (args[key] !== undefined) context[key] = args[key];
+  // A properties pane shows another pane's process, never its own.
+  if (args.follow) context.process = processRef(state, args.follow);
+  else if (args.kind === 'properties') context.process = ACTIVE;
+  if (args.link) context.linkTo = paneAt(state, args.link).id;
+  if (args.targetable) context.targetable = args.targetable === 'true';
   // A new pane is like the one beside it, unless that kind cannot be inserted.
   const like = from && isPane(from) ? paneKind(from) : 'terminal';
   return {
@@ -383,6 +429,166 @@ export function coreCommandsFor(
           (word === 'next' || word === 'prev') &&
           !nodeAt(state.graph, args.target);
         return focus(state, step ? word : args.target);
+      },
+    },
+    {
+      name: 'pane.tab',
+      aliases: ['tab'],
+      summary: 'Add a pane as a tab in the place of another pane.',
+      positional: ['kind'],
+      mutates: true,
+      args: {
+        properties: {
+          target: {
+            ...address,
+            description: 'Pane to add a tab to. Default: the focused pane.',
+          },
+          ...paneArgs,
+        },
+      },
+      run: (state, args) =>
+        initialize(
+          insertTab(
+            state,
+            paneAt(state, args.target).address,
+            newPane(kinds, state, args, args.target)
+          )
+        ),
+    },
+    {
+      name: 'pane.follow',
+      aliases: ['follow'],
+      summary:
+        'Make a pane show the folder, file and selection of the active process ("follow active") or of one pane ("follow /app-tsx").',
+      positional: ['leader'],
+      mutates: true,
+      args: {
+        properties: {
+          leader: {
+            type: 'string',
+            description: '"active", or the address of a pane. Default: active.',
+          },
+          target: {
+            ...address,
+            description: 'The follower. Default: the focused pane.',
+          },
+        },
+      },
+      run: (state, args) => {
+        const pane = paneAt(state, args.target);
+        const process = processRef(state, args.leader ?? 'active');
+        if (process === `${FOLLOW}${pane.id}`)
+          throw new WorkspaceError('same_pane', 'A pane cannot follow itself.');
+        return setContext(state, pane.address, { process });
+      },
+    },
+    {
+      name: 'pane.unfollow',
+      aliases: ['unfollow'],
+      summary: 'Give a follower its own process again.',
+      mutates: true,
+      args: { properties: { target: address } },
+      run: (state, args) =>
+        setContext(state, paneAt(state, args.target).address, {
+          process: undefined,
+        }),
+    },
+    {
+      name: 'pane.link',
+      aliases: ['link'],
+      summary:
+        'Send the files opened from a pane to one pane, instead of the target.',
+      positional: ['to'],
+      mutates: true,
+      args: {
+        required: ['to'],
+        properties: {
+          to: { ...address, description: 'Pane the files open in.' },
+          target: {
+            ...address,
+            description: 'Pane that opens them. Default: the focused pane.',
+          },
+        },
+      },
+      run: (state, args) => {
+        const pane = paneAt(state, args.target);
+        const to = paneAt(state, args.to);
+        if (to.id === pane.id)
+          throw new WorkspaceError(
+            'same_pane',
+            'A pane cannot link to itself.'
+          );
+        return setContext(state, pane.address, { linkTo: to.id });
+      },
+    },
+    {
+      name: 'pane.unlink',
+      aliases: ['unlink'],
+      summary: 'Send the files opened from a pane to the target again.',
+      mutates: true,
+      args: { properties: { target: address } },
+      run: (state, args) =>
+        setContext(state, paneAt(state, args.target).address, {
+          linkTo: undefined,
+        }),
+    },
+    {
+      name: 'pane.pin',
+      aliases: ['pin', 'keep'],
+      summary: 'Keep a preview tab, so the next file opens beside it.',
+      positional: ['target'],
+      mutates: true,
+      args: { properties: { target: address } },
+      run: (state, args) =>
+        setContext(state, paneAt(state, args.target).address, {
+          preview: undefined,
+        }),
+    },
+    {
+      name: 'pane.select',
+      // "select" is the data plugin's word.
+      aliases: ['select-files'],
+      summary: "Set what is selected in a pane's process: file paths.",
+      positional: ['paths'],
+      mutates: true,
+      args: {
+        properties: {
+          paths: { type: 'array', items: { type: 'string' } },
+          target: address,
+        },
+      },
+      run: (state, args) => select(state, args.target, args.paths ?? []),
+    },
+    {
+      name: 'workspace.processes',
+      aliases: ['ps'],
+      summary:
+        'List each pane as a process: what it shows, who follows it, where its files open.',
+      mutates: false,
+      args: { properties: {} },
+      run: (state) => {
+        const panes = allPanes(state.graph);
+        const name = (id?: string | null) =>
+          panes.find((p) => p.id === id)?.address ?? 'nothing';
+        const lines = panes.map((pane) => {
+          const { process, linkTo, cwd, resource } = pane.context;
+          const selection = selectionOf(state, pane);
+          return [
+            pane.id === state.view.active ? '*' : ' ',
+            pane.address,
+            process === ACTIVE
+              ? `follows active (${name(state.view.active)})`
+              : process
+                ? `follows ${name(process.slice(FOLLOW.length))}`
+                : [resource?.id, cwd && `cwd=${cwd}`].filter(Boolean).join(' '),
+            !process && selection.length && `selected=${selection.join(',')}`,
+            linkTo && `opens in ${name(linkTo)}`,
+            pane.id === state.view.target && 'target',
+          ]
+            .filter(Boolean)
+            .join('  ');
+        });
+        return { state, output: lines.join('\n') };
       },
     },
     {

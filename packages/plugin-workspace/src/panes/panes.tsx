@@ -6,6 +6,7 @@ import {
   GitCompare,
   Globe,
   ListTree,
+  ScanSearch,
   MessageSquare,
   ScrollText,
   TerminalSquare,
@@ -20,14 +21,22 @@ import {
 import { listDir, readFile } from '../fs.ts';
 import { keyOf } from '../keys.ts';
 import {
+  ACTIVE,
   allPanes,
+  labelOf,
+  leaderOf,
   outline,
+  selectionOf,
   type PaneEntry,
   type WorkspaceState,
 } from '../model.ts';
 import type { WorkspaceStore } from '../store.ts';
 import { Console } from './console.tsx';
-import { EmptyState, Panel } from '@constructive-io/ui/workspace-kit';
+import {
+  EmptyState,
+  KeyValueList,
+  Panel,
+} from '@constructive-io/ui/workspace-kit';
 import { Input } from '@constructive-io/ui/input';
 import { CodeEditor } from './code-editor.tsx';
 
@@ -62,16 +71,22 @@ const relative = (path: string, cwd = '/workspace') =>
 
 function Row({
   onClick,
+  onDoubleClick,
+  selected,
   children,
 }: {
   onClick?: () => void;
+  onDoubleClick?: () => void;
+  selected?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-current={selected || undefined}
+      className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? 'bg-primary/10 text-primary' : ''}`}
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
     >
       {children}
     </button>
@@ -82,10 +97,13 @@ function Tree({
   path,
   depth,
   open,
+  selected,
 }: {
   path: string;
   depth: number;
-  open(path: string): void;
+  // A click previews the file; a double click keeps it open.
+  open(path: string, keep: boolean): void;
+  selected: string[];
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   return (
@@ -99,8 +117,10 @@ function Tree({
                     ...all,
                     [entry.path]: !all[entry.path],
                   }))
-                : open(entry.path)
+                : open(entry.path, false)
             }
+            onDoubleClick={() => !entry.dir && open(entry.path, true)}
+            selected={selected.includes(entry.path)}
           >
             {entry.dir ? (
               <ChevronRight
@@ -112,7 +132,7 @@ function Tree({
             {entry.name}
           </Row>
           {entry.dir && expanded[entry.path] && (
-            <Tree path={entry.path} depth={1} open={open} />
+            <Tree path={entry.path} depth={1} open={open} selected={selected} />
           )}
         </div>
       ))}
@@ -146,7 +166,24 @@ function Explorer({ store, pane }: PaneProps) {
         key={cwd}
         path={cwd}
         depth={0}
-        open={(path) => act('ide.open', path)}
+        selected={selectionOf(store.getSnapshot(), pane)}
+        open={(path, keep) => {
+          const from = { focus: pane.address, source: 'click' };
+          store.dispatch(
+            {
+              name: 'pane.select',
+              args: { paths: [path], target: pane.address },
+            },
+            from
+          );
+          store.dispatch(
+            {
+              name: 'ide.open',
+              args: keep ? { path } : { path, preview: true },
+            },
+            from
+          );
+        }}
       />
     </div>
   );
@@ -261,6 +298,87 @@ function Changes({ store, pane }: PaneProps) {
           {relative(change.path, cwd)}
         </Row>
       ))}
+    </div>
+  );
+}
+
+// What the process a pane follows is showing: Airpage's Properties panel.
+function Properties({ store, pane }: PaneProps) {
+  const state = store.getSnapshot();
+  const leader = leaderOf(state, pane);
+  if (!leader || leader.id === pane.id)
+    return (
+      <EmptyState
+        icon={ScanSearch}
+        title="Nothing to follow yet"
+        description="Use a pane, or run “follow active” here, to see its folder, file and selection."
+      />
+    );
+  const selection = selectionOf(state, pane);
+  const files = [
+    ...new Set([
+      ...selection,
+      ...(leader.context.resource?.kind === 'file'
+        ? [leader.context.resource.id]
+        : []),
+    ]),
+  ];
+  return (
+    <div
+      className="min-h-0 flex-1 space-y-3 overflow-auto p-3 text-xs"
+      data-follows={leader.address}
+    >
+      <Panel
+        title={labelOf(leader)}
+        description={
+          pane.context.process === ACTIVE
+            ? 'The process in use'
+            : 'The process this pane is pinned to'
+        }
+      >
+        <KeyValueList
+          items={[
+            { key: 'pane', label: 'Pane', value: leader.address },
+            { key: 'kind', label: 'Kind', value: leader.kind },
+            {
+              key: 'cwd',
+              label: 'Folder',
+              value: leader.context.cwd ?? 'None',
+            },
+            {
+              key: 'resource',
+              label: 'Showing',
+              value: leader.context.resource?.id ?? 'Nothing',
+            },
+            {
+              key: 'selection',
+              label: 'Selected',
+              value: selection.join(', ') || 'Nothing',
+            },
+          ]}
+        />
+      </Panel>
+      {files.map((path) => {
+        const text = readFile(path);
+        return (
+          <Panel key={path} title={path.split('/').at(-1)} description={path}>
+            <KeyValueList
+              items={[
+                {
+                  key: 'lines',
+                  label: 'Lines',
+                  value: String(text?.trimEnd().split('\n').length ?? 0),
+                },
+                {
+                  key: 'size',
+                  label: 'Characters',
+                  value: String(text?.length ?? 0),
+                },
+              ]}
+            />
+          </Panel>
+        );
+      })}
     </div>
   );
 }
@@ -387,6 +505,23 @@ export const PANES: Record<string, PaneDefinition> = {
     icon: ScrollText,
     Visual: Log,
     text: ({ store }) => logText(store),
+  },
+  properties: {
+    title: 'Properties',
+    icon: ScanSearch,
+    Visual: Properties,
+    text: ({ store, pane }) => {
+      const state = store.getSnapshot();
+      const leader = leaderOf(state, pane);
+      return leader
+        ? [
+            `pane      ${leader.address}`,
+            `folder    ${leader.context.cwd ?? ''}`,
+            `showing   ${leader.context.resource?.id ?? ''}`,
+            `selected  ${selectionOf(state, pane).join(', ')}`,
+          ].join('\n')
+        : 'Nothing to follow.';
+    },
   },
   outline: {
     title: 'Outline',

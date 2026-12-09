@@ -16,12 +16,27 @@ export type PaneContext = {
   title?: string;
   // The bottom terminal that toggle-terminal opens and closes.
   panel?: boolean;
+  // Whether a file that is opened may go here. Default: editors and previews.
+  targetable?: boolean;
+  // A tab that the next preview takes the place of.
+  preview?: boolean;
+  // Whose folder, resource and selection the pane shows: its own when unset,
+  // '@active' for the process in use, '@follow:<pane id>' for one pane's.
+  process?: string;
+  // The id of the pane this one opens files in, instead of the target.
+  linkTo?: string;
 };
 export type Direction = 'row' | 'column';
 export type Side = 'left' | 'right' | 'up' | 'down';
 export type View = {
   scope: string;
   focus: string | null;
+  // The pane a file opens in: the last pane in use that is targetable.
+  target?: string | null;
+  // The id of the pane whose process is the active one.
+  active?: string | null;
+  // Pane ids, the one used last first. A tab group shows its first of these.
+  recent?: string[];
   // What each extension shows of its data: a selection, the last results.
   docs?: Record<string, Record<string, Json>>;
 };
@@ -46,6 +61,14 @@ export type LayoutNode =
       direction: Direction;
       sizes: number[];
       children: LayoutNode[];
+    }
+  | {
+      type: 'tabs';
+      address: string;
+      name: string;
+      // The name of the child that is shown.
+      active: string;
+      children: LayoutNode[];
     };
 
 export const ROOT = 'root';
@@ -53,6 +76,8 @@ export const ROOT = 'root';
 export const GRAPH_CONTEXT = 'js';
 // What Workspace's own nodes are, named the FBP way, category:name.
 export const SPLIT = 'workspace:split';
+// Panes that share one place, one shown at a time. Which one is a prop.
+export const TABS = 'workspace:tabs';
 // A group is an FBP subnet: a node that holds its own nodes and edges.
 export const GROUP = SUBNET;
 // An extension's data: a folder of nodes that is not on screen.
@@ -104,7 +129,13 @@ function contextNode(view: View): Node {
   return {
     name: HOME,
     type: CONTEXT,
-    props: valued({ scope: view.scope, focus: view.focus }),
+    props: valued({
+      scope: view.scope,
+      focus: view.focus,
+      target: view.target ?? null,
+      active: view.active ?? null,
+      recent: view.recent ?? [],
+    }),
     ...(shown.length ? { nodes: shown } : {}),
   };
 }
@@ -112,7 +143,8 @@ function contextNode(view: View): Node {
 const isContext = (node: Node) => node.name === HOME && node.type === CONTEXT;
 
 // Writes the view into the context node, so the graph holds all of it.
-export function settled(state: WorkspaceState): WorkspaceState {
+export function settled(given: WorkspaceState): WorkspaceState {
+  const state = pointed(given);
   const next = contextNode(state.view);
   const at = state.graph.nodes.find(isContext);
   if (at && JSON.stringify(at) === JSON.stringify(next)) return state;
@@ -129,11 +161,16 @@ export function settled(state: WorkspaceState): WorkspaceState {
 
 function viewFrom(graph: Graph): View {
   const context = graph.nodes.find(isContext);
-  const { scope, focus } = valuesOf(context);
+  const { scope, focus, target, active, recent } = valuesOf(context);
   const docs = (context.nodes ?? []).map((node) => [node.name, valuesOf(node)]);
   return {
     scope: (scope as string) ?? '/',
     focus: (focus as string) ?? null,
+    ...(target ? { target: target as string } : {}),
+    ...(active ? { active: active as string } : {}),
+    ...(Array.isArray(recent) && recent.length
+      ? { recent: recent as string[] }
+      : {}),
     ...(docs.length ? { docs: Object.fromEntries(docs) } : {}),
   };
 }
@@ -274,6 +311,14 @@ export const workspaceDefinitions = (kinds: string[]): NodeDefinition[] => [
       { name: 'direction', type: 'string', options: ['row', 'column'] },
       { name: 'sizes', type: 'json' },
     ],
+  },
+  {
+    context: GRAPH_CONTEXT,
+    category: 'workspace',
+    name: 'tabs',
+    description: 'Panes in one place, one shown at a time.',
+    inputs: children,
+    outputs: element,
   },
   {
     context: GRAPH_CONTEXT,
@@ -465,6 +510,9 @@ function insertBeside(
   side: Side,
   node: Node
 ): Scope {
+  // Beside a tab is beside the tabs it is one of.
+  const holder = scope.nodes.find((n) => n.name === parentOf(scope, anchor));
+  if (holder?.type === TABS) anchor = holder.name;
   const direction: Direction =
     side === 'left' || side === 'right' ? 'row' : 'column';
   const before = side === 'left' || side === 'up';
@@ -512,7 +560,7 @@ function detach(scope: Scope, name: string): Scope {
     ),
     edges: scope.edges.filter((e) => e.src.node !== name),
   };
-  if (container?.type !== SPLIT) return next;
+  if (container?.type !== SPLIT && container?.type !== TABS) return next;
   const rest = childrenOf(next, container.name);
   if (rest.length > 1) return next;
   next = {
@@ -529,6 +577,21 @@ function detach(scope: Scope, name: string): Scope {
   return next;
 }
 
+// The child of a tabs node that is shown: the one used last.
+function shownTab(
+  scope: Scope,
+  tabs: Node,
+  recent: string[] = []
+): string | undefined {
+  const names = childrenOf(scope, tabs.name);
+  const used = (name: string) => {
+    const node = scope.nodes.find((n) => n.name === name);
+    const at = node ? recent.indexOf(prop(node, 'id', '')) : -1;
+    return at < 0 ? Infinity : at;
+  };
+  return [...names].sort((a, b) => used(a) - used(b))[0];
+}
+
 function subtree(scope: Scope, name: string): string[] {
   return [
     name,
@@ -540,6 +603,7 @@ function firstPane(scope: Scope, name: string | undefined): string | null {
   if (!name) return null;
   const node = scope.nodes.find((n) => n.name === name);
   if (!node) return null;
+  if (node.type === TABS) return firstPane(scope, shownTab(scope, node));
   if (node.type !== SPLIT) return name;
   return firstPane(scope, childrenOf(scope, name)[0]);
 }
@@ -614,7 +678,7 @@ export function closeNode(
   const left = scope.nodes.filter(
     (n) =>
       !gone.has(n.name) &&
-      ![SPLIT, FOLDER, CONTEXT].includes(n.type) &&
+      ![SPLIT, TABS, FOLDER, CONTEXT].includes(n.type) &&
       n.name !== ROOT
   );
   if (!left.length && scopePath === '/')
@@ -642,7 +706,201 @@ export function closeNode(
     view: {
       ...state.view,
       scope: viewScope,
-      focus: focusKept ? state.view.focus : firstFocus(graph, viewScope),
+      focus: focusKept
+        ? state.view.focus
+        : (lastUsed(graph, viewScope, state.view.recent) ??
+          firstFocus(graph, viewScope)),
+    },
+  };
+}
+
+// The pane in a group that was in use most recently.
+function lastUsed(
+  graph: Graph,
+  scope: string,
+  recent: string[] = []
+): string | null {
+  const panes = allPanes(graph).filter((p) => parentScope(p.address) === scope);
+  for (const id of recent) {
+    const pane = panes.find((p) => p.id === id);
+    if (pane) return pane.address;
+  }
+  return null;
+}
+
+// Default: a file opens in an editor or a preview that shows its own
+// process, not in a tree, a terminal or a follower.
+export const targetable = (pane: Pick<PaneEntry, 'kind' | 'context'>) =>
+  pane.context.targetable ??
+  (['editor', 'preview'].includes(pane.kind) &&
+    !pane.context.process &&
+    !pane.context.panel);
+
+export const ACTIVE = '@active';
+export const FOLLOW = '@follow:';
+
+// Keeps the pointers true after any change: the tab in use is the one shown,
+// the target and the active process are panes that still exist, and a pane
+// that followed or linked to a closed pane is let go.
+export function pointed(state: WorkspaceState): WorkspaceState {
+  let graph = state.graph;
+  let panes = allPanes(graph);
+  const ids = new Set(panes.map((p) => p.id));
+  for (const pane of panes) {
+    const { process, linkTo } = pane.context;
+    const patch: Partial<PaneContext> = {};
+    if (process?.startsWith(FOLLOW) && !ids.has(process.slice(FOLLOW.length)))
+      patch.process = ACTIVE;
+    if (linkTo && !ids.has(linkTo)) patch.linkTo = undefined;
+    if ('process' in patch || 'linkTo' in patch)
+      graph = setContext(
+        { graph, view: state.view },
+        pane.address,
+        patch
+      ).graph;
+  }
+  if (graph !== state.graph) panes = allPanes(graph);
+  const { view } = state;
+  const focused = panes.find((p) => p.address === view.focus);
+  const recent = [
+    ...(focused ? [focused.id] : []),
+    ...(view.recent ?? []).filter((id) => ids.has(id) && id !== focused?.id),
+  ];
+  const first = (fits: (pane: PaneEntry) => boolean) =>
+    recent.map((id) => panes.find((p) => p.id === id)).find(fits)?.id ??
+    panes.find((p) => parentScope(p.address) === view.scope && fits(p))?.id ??
+    null;
+  const target = first(targetable);
+  const active = first((pane) => !pane.context.process);
+  const same =
+    graph === state.graph &&
+    target === (view.target ?? null) &&
+    active === (view.active ?? null) &&
+    recent.length === (view.recent ?? []).length &&
+    recent.every((id, at) => id === view.recent?.[at]);
+  return same ? state : { graph, view: { ...view, target, active, recent } };
+}
+
+// What a pane is called on screen: the file it shows, since a preview tab
+// keeps its name (its address) while the file in it changes.
+export const labelOf = (pane: Pick<PaneEntry, 'name' | 'context'>) =>
+  pane.context.title ??
+  (pane.context.resource?.kind === 'file'
+    ? pane.context.resource.id.split('/').at(-1) || pane.name
+    : pane.name);
+
+// The pane a follower shows the folder, resource and selection of.
+export function leaderOf(
+  state: WorkspaceState,
+  pane: PaneEntry,
+  seen: string[] = []
+): PaneEntry | null {
+  const { process } = pane.context;
+  if (!process) return pane;
+  const id = process.startsWith(FOLLOW)
+    ? process.slice(FOLLOW.length)
+    : state.view.active;
+  const leader = allPanes(state.graph).find((p) => p.id === id) ?? null;
+  // A pane that began to follow after it was followed: go on to its leader.
+  if (leader?.context.process && !seen.includes(leader.id))
+    return leaderOf(state, leader, [...seen, pane.id]);
+  return leader;
+}
+
+// A follower as its body sees it: itself, showing its leader's process.
+export function followed(state: WorkspaceState, pane: PaneEntry): PaneEntry {
+  if (!pane.context.process) return pane;
+  const leader = leaderOf(state, pane);
+  const { cwd, resource } = leader?.context ?? {};
+  // One selected file stands for the resource of a pane that has none.
+  const selection = selectionOf(state, pane);
+  const picked =
+    selection.length === 1 ? { kind: 'file', id: selection[0] } : undefined;
+  return {
+    ...pane,
+    context: { ...pane.context, cwd, resource: resource ?? picked },
+  };
+}
+
+// What is selected in a pane's process: file paths. It is what the pane
+// shows, so it is kept under /workspace and is not an undo step.
+export function selectionOf(state: WorkspaceState, pane: PaneEntry): string[] {
+  const leader = leaderOf(state, pane);
+  const all = viewOf<Record<string, string[]>>(state, 'selection');
+  return (leader && all?.[leader.id]) || [];
+}
+
+export function select(
+  state: WorkspaceState,
+  target: string | null | undefined,
+  paths: string[]
+): WorkspaceState {
+  const address = target ?? state.view.focus;
+  requireNode(state.graph, address);
+  const pane = allPanes(state.graph).find((p) => p.address === address);
+  const leader = pane && leaderOf(state, pane);
+  if (!leader) fail('invalid_target', 'Select in a pane.');
+  const all = viewOf<Record<string, string[]>>(state, 'selection') ?? {};
+  return setAt(
+    state,
+    '/workspace/selection',
+    shown('selection', { ...all, [leader.id]: paths })
+  );
+}
+
+// The other tabs of the tab group a pane is in.
+export function tabsWith(state: WorkspaceState, address: string): PaneEntry[] {
+  const scopePath = parentScope(address);
+  const scope = scopeAt(state.graph, scopePath);
+  const holder = scope.nodes.find(
+    (n) => n.name === parentOf(scope, leaf(address))
+  );
+  if (holder?.type !== TABS) return [];
+  const names = childrenOf(scope, holder.name);
+  return allPanes(state.graph).filter(
+    (p) =>
+      parentScope(p.address) === scopePath &&
+      p.address !== address &&
+      names.includes(p.name)
+  );
+}
+
+// Adds a pane as a tab beside `anchor`, which becomes a tab if it was not.
+export function insertTab(
+  state: WorkspaceState,
+  anchor: string,
+  pane: NewPane
+): WorkspaceState {
+  const scopePath = parentScope(anchor);
+  const scope = scopeAt(state.graph, scopePath);
+  const at = requireNode(state.graph, anchor);
+  if (!isPane(at)) fail('invalid_target', 'A tab opens beside a pane.');
+  const node = paneNode(scope, pane);
+  const graph = updateScope(state.graph, scopePath, (s) => {
+    const holder = s.nodes.find((n) => n.name === parentOf(s, at.name));
+    const withNode = { nodes: [...s.nodes, node], edges: s.edges };
+    if (holder?.type === TABS)
+      return placeBeside(withNode, at.name, node.name, false, 0.5);
+    const tabs: Node = { name: nextName(withNode, 'tabs1'), type: TABS };
+    return {
+      nodes: [...withNode.nodes, tabs],
+      edges: [
+        ...withNode.edges.map((e) =>
+          e.src.node === at.name
+            ? { ...e, src: { ...e.src, node: tabs.name } }
+            : e
+        ),
+        edge(at.name, tabs.name),
+        edge(node.name, tabs.name),
+      ],
+    };
+  });
+  return {
+    graph,
+    view: {
+      ...state.view,
+      scope: scopePath,
+      focus: join(scopePath, node.name),
     },
   };
 }
@@ -669,7 +927,9 @@ export function movePane(
   const container = parentOf(scope, node.name);
   const siblings = container ? childrenOf(scope, container) : [];
   const anchorName =
-    other.name === container && other.type === SPLIT && siblings.length === 2
+    other.name === container &&
+    (other.type === SPLIT || other.type === TABS) &&
+    siblings.length === 2
       ? siblings.find((name) => name !== node.name)
       : other.name;
   const graph = updateScope(state.graph, scopePath, (s) => {
@@ -776,6 +1036,13 @@ export function setProp(
     );
     return { ...state, graph };
   }
+  if (isPane(node) && name === 'targetable') {
+    if (![true, false, 'true', 'false'].includes(value as string))
+      fail('invalid_args', 'targetable is true or false.');
+    return setContext(state, address, {
+      targetable: value === true || value === 'true',
+    });
+  }
   if (isPane(node) && name in PANE_PROPS && typeof value === 'string') {
     const allowed = PANE_PROPS[name];
     if (allowed && !allowed.includes(value))
@@ -783,7 +1050,11 @@ export function setProp(
     return setContext(state, address, { [name]: value });
   }
   const known =
-    node.type === SPLIT ? ['sizes', 'direction'] : Object.keys(PANE_PROPS);
+    node.type === SPLIT
+      ? ['sizes', 'direction']
+      : node.type === TABS
+        ? []
+        : [...Object.keys(PANE_PROPS), 'targetable'];
   return fail(
     'invalid_args',
     `${address} has no "${name}" to set to that. It has: ${known.join(', ')}.`
@@ -798,7 +1069,12 @@ export function setContext(
   const address = target ?? state.view.focus;
   const node = requireNode(state.graph, address);
   if (!isPane(node)) fail('not_a_pane', `${address} is not a pane.`);
-  const context = { ...contextOf(node), ...patch } as Json;
+  // A field set to undefined is taken away.
+  const context = Object.fromEntries(
+    Object.entries({ ...contextOf(node), ...patch }).filter(
+      ([, value]) => value !== undefined
+    )
+  ) as Json;
   const graph = updateScope(state.graph, parentScope(address), (s) => ({
     edges: s.edges,
     nodes: s.nodes.map((n) =>
@@ -814,10 +1090,13 @@ export function groupNode(
   target: string | null | undefined,
   name?: string
 ): WorkspaceState {
-  const address = target ?? state.view.focus;
-  const node = requireNode(state.graph, address);
-  const scopePath = parentScope(address);
+  const asked = target ?? state.view.focus;
+  const at = requireNode(state.graph, asked);
+  const scopePath = parentScope(asked);
   const scope = scopeAt(state.graph, scopePath);
+  // A group is not a tab: grouping a tab groups the tabs it is one of.
+  const holder = scope.nodes.find((n) => n.name === parentOf(scope, at.name));
+  const node = holder?.type === TABS ? holder : at;
   const inside = new Set(subtree(scope, node.name));
   const group: Node = {
     name: nextName(scope, name ?? 'group'),
@@ -912,6 +1191,14 @@ export function focus(state: WorkspaceState, target: string): WorkspaceState {
   // A pane's children are saved data, not a scope the workspace can render.
   scopeAt(state.graph, parentScope(target));
   const node = requireNode(state.graph, target);
+  if (node.type === TABS) {
+    const shown = shownTab(
+      scopeAt(state.graph, parentScope(target)),
+      node,
+      state.view.recent
+    );
+    return focus(state, join(parentScope(target), shown ?? ''));
+  }
   if (!isPane(node) && node.type !== GROUP && node.type !== SPLIT)
     fail(
       'invalid_target',
@@ -925,6 +1212,7 @@ export function focus(state: WorkspaceState, target: string): WorkspaceState {
 
 export function layoutOf(graph: Graph, scopePath: string): LayoutNode | null {
   const scope = scopeAt(graph, scopePath);
+  const recent = viewFrom(graph).recent;
   function build(name: string): LayoutNode {
     const node = scope.nodes.find((n) => n.name === name);
     const address = join(scopePath, name);
@@ -935,6 +1223,14 @@ export function layoutOf(graph: Graph, scopePath: string): LayoutNode | null {
         name,
         direction: prop<Direction>(node, 'direction', 'row'),
         sizes: sizesOf(scope, node),
+        children: childrenOf(scope, name).map(build),
+      };
+    if (node.type === TABS)
+      return {
+        type: 'tabs',
+        address,
+        name,
+        active: shownTab(scope, node, recent) ?? '',
         children: childrenOf(scope, name).map(build),
       };
     if (node.type === GROUP)
@@ -965,6 +1261,8 @@ function focusOrder(graph: Graph, scopePath: string): string[] {
   (function walk(node: LayoutNode | null) {
     if (!node) return;
     if (node.type === 'split') node.children.forEach(walk);
+    else if (node.type === 'tabs')
+      walk(node.children.find((child) => child.name === node.active) ?? null);
     else out.push(node.address);
   })(layoutOf(graph, scopePath));
   return out;
@@ -1010,14 +1308,19 @@ export function outline(graph: Graph, scopePath = '/'): string[] {
         `${pad}${node.name}/  ${node.direction} ${node.sizes.map((s) => +s.toFixed(2)).join(':')}`
       );
       node.children.forEach((child) => walk(child, depth + 1));
+    } else if (node.type === 'tabs') {
+      lines.push(`${pad}${node.name}/  tabs, showing ${node.active}`);
+      node.children.forEach((child) => walk(child, depth + 1));
     } else if (node.type === 'group') {
       lines.push(`${pad}${node.name}/  group, ${node.panes} panes`);
     } else {
-      const { cwd, resource, renderer } = node.context;
+      const { cwd, resource, renderer, preview, process } = node.context;
       const detail = [
         resource && `${resource.kind}:${resource.id}`,
         cwd && `cwd=${cwd}`,
         renderer,
+        preview && 'preview',
+        process && `process=${process}`,
       ]
         .filter(Boolean)
         .join('  ');
