@@ -55,6 +55,13 @@ function workspace(lines: string[] = []) {
   return store;
 }
 
+// Where the view is. It also keeps the target, the active process and the
+// order of use, which have their own tests.
+const where = (store: ReturnType<typeof workspace>) => {
+  const { scope, focus } = store.getSnapshot().view;
+  return { scope, focus };
+};
+
 const order = (store: ReturnType<typeof workspace>) => {
   const layout = layoutOf(store.getSnapshot().graph, '/');
   return layout?.type === 'split'
@@ -152,7 +159,7 @@ test('each pane keeps its own folder', () => {
 test('enter goes into a group and up comes back to it', () => {
   const store = workspace(['layout debug']);
   assert.equal(store.runLine('enter /servers').ok, true);
-  assert.deepEqual(store.getSnapshot().view, {
+  assert.deepEqual(where(store), {
     scope: '/servers',
     focus: '/servers/api',
   });
@@ -163,7 +170,7 @@ test('enter goes into a group and up comes back to it', () => {
     '  db  terminal  cwd=/workspace/packages/db',
   ]);
   store.runLine('up');
-  assert.deepEqual(store.getSnapshot().view, { scope: '/', focus: '/servers' });
+  assert.deepEqual(where(store), { scope: '/', focus: '/servers' });
   const leafEnter = store.runLine('enter /server-ts');
   assert.equal(leafEnter.ok === false && leafEnter.error.code, 'not_a_group');
 });
@@ -279,12 +286,12 @@ test('closing or grouping a split keeps the view on something that exists', () =
   ]);
   // /split2 holds b and the group the view is inside.
   assert.equal(closing.runLine('close /split2').ok, true);
-  assert.deepEqual(closing.getSnapshot().view, { scope: '/', focus: '/a' });
+  assert.deepEqual(where(closing), { scope: '/', focus: '/a' });
 
   const grouping = workspace(['layout debug', 'enter /servers']);
   const ids = allPanes(grouping.getSnapshot().graph).map((p) => p.id);
   assert.equal(grouping.runLine('group /split1 --name outer').ok, true);
-  assert.deepEqual(grouping.getSnapshot().view, {
+  assert.deepEqual(where(grouping), {
     scope: '/outer/servers',
     focus: '/outer/servers/api',
   });
@@ -684,9 +691,13 @@ test('the pane in use is a prop of the context node, saved but not an undo step'
   ])
     assert.equal(store.runLine(line).ok, true, line);
   const context = () => nodeAt(store.getSnapshot().graph, '/workspace');
+  const [a, b] = allPanes(store.getSnapshot().graph).map((p) => p.id);
   assert.deepEqual(context().props, [
     { name: 'scope', type: 'json', value: '/' },
     { name: 'focus', type: 'json', value: '/a' },
+    // No pane here is one a file opens in.
+    { name: 'active', type: 'json', value: a },
+    { name: 'recent', type: 'json', value: [a, b] },
   ]);
   assert.deepEqual(store.issues(), []);
 
@@ -836,10 +847,11 @@ test('a change moves the hash of its node and of the folders above it only', () 
   assert.equal(store.hash('/a'), before.a);
   assert.equal(store.hash('/g'), before.g);
 
-  // Moving back gives the hashes it had: nothing changed.
+  // Moving back does not: the context keeps which pane was used last.
   store.runLine('focus /g');
-  assert.equal(store.hash(), before.root);
-  assert.deepEqual(store.changes(), []);
+  assert.deepEqual(store.changes(), ['/workspace']);
+  assert.equal(store.hash('/a'), before.a);
+  assert.equal(store.hash('/g'), before.g);
 
   // A change inside a group is listed with the group above it.
   store.runLine('split row terminal --name c', { focus: '/g/b' });

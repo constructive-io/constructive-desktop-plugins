@@ -4,6 +4,8 @@ import {
   allPanes,
   contextOf,
   insertPane,
+  insertTab,
+  tabsWith,
   nodeAt,
   parentScope,
   setContext,
@@ -101,9 +103,20 @@ export const ideCommands: CommandSpec[] = [
         side: {
           type: 'string',
           enum: ['left', 'right', 'up', 'down'],
-          description: 'Default: right.',
+          description: 'Open in a new pane on this side, not as a tab.',
         },
         renderer: { type: 'string', enum: ['visual', 'terminal'] },
+        pane: {
+          type: 'string',
+          format: 'address',
+          description:
+            'Pane to open it in. Default: the pane this one is linked to, else the target.',
+        },
+        preview: {
+          type: 'boolean',
+          description:
+            'Open in a tab that the next preview takes the place of.',
+        },
       },
     },
     complete: entries,
@@ -120,32 +133,76 @@ export const ideCommands: CommandSpec[] = [
       if (!kind)
         throw new WorkspaceError('not_found', `open: nothing at ${target}.`);
       const resource = { kind: url ? 'url' : 'file', id: target };
+      const panes = allPanes(state.graph);
+      const from = panes.find((pane) => pane.address === state.view.focus);
       // Only panes in the group on screen: focusing a hidden pane would send
       // the next commands to something the user cannot see.
-      const open = allPanes(state.graph).find(
+      const here = panes.filter(
+        (pane) => parentScope(pane.address) === state.view.scope
+      );
+      const keep = (current: WorkspaceState, address: string) =>
+        args.preview
+          ? current
+          : setContext(current, address, { preview: undefined });
+      const open = here.find(
         (pane) =>
-          parentScope(pane.address) === state.view.scope &&
           pane.kind === kind &&
+          !pane.context.process &&
           (kind === 'explorer'
             ? pane.context.cwd
             : pane.context.resource?.id) === target
       );
-      if (open)
-        return { ...state, view: { ...state.view, focus: open.address } };
-      const context =
-        kind === 'explorer'
+      // Opening a file that is in a preview tab for good keeps the tab.
+      if (open && !args.pane)
+        return keep(
+          { ...state, view: { ...state.view, focus: open.address } },
+          open.address
+        );
+      const context = {
+        ...(kind === 'explorer'
           ? { cwd: target }
-          : { resource, cwd: url ? undefined : resolvePath(target, '..') };
-      return insertPane(state, null, args.side ?? 'right', {
+          : { resource, cwd: url ? undefined : resolvePath(target, '..') }),
+        ...(args.renderer ? { renderer: args.renderer } : {}),
+        ...(args.preview ? { preview: true } : {}),
+      };
+      const pane = {
         kind,
         name:
           target.split('/').at(-1).replace(/\W+/g, '-').replace(/^-|-$/g, '') ||
           kind,
-        context: {
-          ...context,
-          ...(args.renderer ? { renderer: args.renderer } : {}),
-        },
-      });
+        context,
+      };
+      // Where it goes: the pane that was named, else the pane the opener is
+      // linked to, else the workspace target. A folder is not a tab.
+      const explicit = args.pane
+        ? panes.find((p) => p.address === args.pane)
+        : undefined;
+      if (args.pane && !explicit)
+        throw new WorkspaceError('not_found', `No pane at ${args.pane}.`);
+      const to =
+        explicit ??
+        (kind === 'explorer' || args.side
+          ? undefined
+          : (here.find((p) => p.id === from?.context.linkTo) ??
+            here.find((p) => p.id === state.view.target)));
+      if (!to) return insertPane(state, null, args.side ?? 'right', pane);
+      // A pane with nothing in it, or a preview tab, is taken over. The
+      // preview tab of the same tab group counts, whichever tab is shown.
+      const taken = [to, ...tabsWith(state, to.address)].find(
+        (p) =>
+          p.kind === kind &&
+          !p.context.process &&
+          (p.context.preview || !p.context.resource)
+      );
+      if (taken) {
+        const { preview: _, ...rest } = taken.context;
+        return setContext(
+          { ...state, view: { ...state.view, focus: taken.address } },
+          taken.address,
+          { ...rest, ...context, preview: args.preview ? true : undefined }
+        );
+      }
+      return insertTab(state, to.address, pane);
     },
   },
 ];

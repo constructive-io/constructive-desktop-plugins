@@ -2,6 +2,9 @@ import {
   ArrowUp,
   Boxes,
   Columns2,
+  Crosshair,
+  Link2,
+  Pin,
   Command as CommandIcon,
   Eye,
   Redo2,
@@ -36,7 +39,16 @@ import type {
   PluginHost,
 } from '@constructive-desktop/plugin-sdk';
 import { keyOf, keysOf, workspaceKeyMode } from './keys.ts';
-import { allPanes, GROUP, type LayoutNode, layoutOf, nodeAt } from './model.ts';
+import {
+  ACTIVE,
+  allPanes,
+  followed,
+  GROUP,
+  type LayoutNode,
+  layoutOf,
+  leaderOf,
+  nodeAt,
+} from './model.ts';
 import { CommandPalette } from './palette.tsx';
 import { PaneBoundary } from './pane-boundary.ts';
 import { PaneBody, PANES } from './panes/panes.tsx';
@@ -357,7 +369,17 @@ export default function WorkspaceScreen({
     window.addEventListener('pointerup', stop);
   }
 
-  function frame(node: LayoutNode, size: number, bodyOnly = false): ReactNode {
+  function frame(
+    node: LayoutNode,
+    size: number,
+    bodyOnly = false,
+    // The tab group the pane is the shown tab of.
+    tabs?: LayoutNode[]
+  ): ReactNode {
+    if (node.type === 'tabs' && (!shell || bodyOnly)) {
+      const tab = node.children.find((child) => child.name === node.active);
+      return tab ? frame(tab, size, bodyOnly, node.children) : null;
+    }
     if (shell && !bodyOnly) {
       const { Pane, Split } = shell;
       const total =
@@ -397,13 +419,19 @@ export default function WorkspaceScreen({
         ) : (
           frame(node, 100, true)
         );
+      const shown =
+        node.type === 'tabs'
+          ? node.children.find((child) => child.name === node.active)
+          : node;
       return (
         <Pane
           key={node.type === 'pane' ? node.id : node.address}
           id={node.type === 'pane' ? node.id : node.address}
           size={size}
           surfaceId={
-            node.type === 'pane' ? definitions[node.kind]?.surfaceId : undefined
+            shown?.type === 'pane'
+              ? definitions[shown.kind]?.surfaceId
+              : undefined
           }
         >
           {body}
@@ -461,12 +489,15 @@ export default function WorkspaceScreen({
           </p>
         </div>
       );
+    if (node.type !== 'pane') return null;
     const definition = definitions[node.kind];
     if (shell && definition?.surfaceId && !controls)
       return <Slot host={hostOf(node.id)} onActivate={focusIt} />;
     const Icon = definition?.icon ?? Boxes;
     const terminal = node.context.renderer === 'terminal';
     const at = { target: node.address };
+    const leader = node.context.process ? leaderOf(state, node) : null;
+    const linked = panes.find((p) => p.id === node.context.linkTo);
     return (
       <section
         key={node.address}
@@ -480,8 +511,97 @@ export default function WorkspaceScreen({
         <SurfaceBody className="flex min-h-0 flex-1 flex-col">
           <header className="flex min-h-9 max-h-full shrink-0 flex-wrap items-center gap-2 overflow-auto border-b border-dashed border-border bg-muted/30 px-3 py-1 text-xs">
             <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate font-medium">{node.name}</span>
-            {node.context.cwd && (
+            {tabs ? (
+              <div role="tablist" className="flex min-w-0 items-center gap-0.5">
+                {tabs.map(
+                  (tab) =>
+                    tab.type === 'pane' && (
+                      <span
+                        key={tab.id}
+                        className={`flex min-w-0 items-center rounded-md ${tab.address === node.address ? 'bg-card shadow-2xs' : 'text-muted-foreground hover:bg-muted'}`}
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={tab.address === node.address}
+                          title={
+                            tab.context.preview
+                              ? 'Preview: the next file you click opens here. Double-click to keep it.'
+                              : tab.context.resource?.id
+                          }
+                          className={`truncate px-2 py-0.5 font-medium ${tab.context.preview ? 'italic' : ''}`}
+                          onClick={() =>
+                            send({
+                              name: 'pane.focus',
+                              args: { target: tab.address },
+                            })
+                          }
+                          onDoubleClick={() =>
+                            send({
+                              name: 'pane.pin',
+                              args: { target: tab.address },
+                            })
+                          }
+                        >
+                          {tab.name}
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                          title={`Close ${tab.name}`}
+                          aria-label={`Close ${tab.name}`}
+                          onClick={() =>
+                            send({
+                              name: 'pane.close',
+                              args: { target: tab.address },
+                            })
+                          }
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </span>
+                    )
+                )}
+              </div>
+            ) : (
+              <span
+                className={`truncate font-medium ${node.context.preview ? 'italic' : ''}`}
+                onDoubleClick={() =>
+                  node.context.preview && send({ name: 'pane.pin', args: at })
+                }
+              >
+                {node.name}
+              </span>
+            )}
+            {state.view.target === node.id && (
+              <span title="Files you open go here" data-target="">
+                <Crosshair className="size-3 shrink-0 text-primary" />
+              </span>
+            )}
+            {node.context.process && (
+              <span
+                className="flex shrink-0 items-center gap-1 rounded bg-primary/10 px-1 text-[10px] text-primary"
+                title={
+                  node.context.process === ACTIVE
+                    ? 'Follows whichever pane is in use'
+                    : 'Follows one pane'
+                }
+                data-follower={leader?.address ?? ''}
+              >
+                <Link2 className="size-3" />
+                {node.context.process === ACTIVE ? 'active: ' : ''}
+                {leader?.name ?? 'nothing'}
+              </span>
+            )}
+            {linked && (
+              <span
+                className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground"
+                title="Files opened from this pane go to that pane"
+              >
+                opens in {linked.name}
+              </span>
+            )}
+            {!node.context.process && node.context.cwd && (
               <span
                 className="truncate rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground"
                 title="This pane's folder"
@@ -490,6 +610,35 @@ export default function WorkspaceScreen({
               </span>
             )}
             <span className="flex-1" />
+            {node.context.process && (
+              <button
+                type="button"
+                className={ICON_BUTTON}
+                title={
+                  node.context.process === ACTIVE
+                    ? 'Stay on the pane shown now'
+                    : 'Follow the pane in use again'
+                }
+                aria-pressed={node.context.process !== ACTIVE}
+                disabled={!leader}
+                onClick={() =>
+                  send({
+                    name: 'pane.follow',
+                    args: {
+                      ...at,
+                      leader:
+                        node.context.process === ACTIVE
+                          ? leader?.address
+                          : 'active',
+                    },
+                  })
+                }
+              >
+                <Pin
+                  className={`size-3.5 ${node.context.process === ACTIVE ? '' : 'text-primary'}`}
+                />
+              </button>
+            )}
             {node.kind !== 'terminal' && definition?.text && (
               <button
                 type="button"
@@ -810,7 +959,7 @@ export default function WorkspaceScreen({
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
                   <PaneBody
                     store={store}
-                    pane={pane}
+                    pane={followed(state, pane)}
                     definitions={definitions}
                   />
                 </div>
