@@ -47,11 +47,11 @@ importers:
         specifier: ^0.17.0
         version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       '@vim3d/core':
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.20.0
+        version: 0.20.0
       '@vim3d/threejs':
-        specifier: 0.11.0
-        version: 0.11.0(three@0.170.0)
+        specifier: 0.22.0
+        version: 0.22.0(three@0.170.0)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -133,11 +133,11 @@ importers:
         specifier: ^0.17.0
         version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
       '@vim3d/core':
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.20.0
+        version: 0.20.0
       '@vim3d/threejs':
-        specifier: 0.11.0
-        version: 0.11.0(three@0.170.0)
+        specifier: 0.22.0
+        version: 0.22.0(three@0.170.0)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -356,11 +356,11 @@ importers:
         specifier: ^0.170.0
         version: 0.170.0
       '@vim3d/core':
-        specifier: 0.16.1
-        version: 0.16.1
+        specifier: 0.20.0
+        version: 0.20.0
       '@vim3d/threejs':
-        specifier: 0.18.0
-        version: 0.18.0(three@0.170.0)
+        specifier: 0.22.0
+        version: 0.22.0(three@0.170.0)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2356,25 +2356,14 @@ packages:
     peerDependencies:
       react: '>= 16.8.0'
 
-  '@vim3d/core@0.10.0':
-    resolution: {integrity: sha512-8smrobzfGh1grdK3kxbBRdqw1Nu7l2v0mDfqK4JnDsNB8C6oscre79r0f6L3Ei5T4B14Eh5Y+5fOp1FM3fYHCA==}
+  '@vim3d/core@0.20.0':
+    resolution: {integrity: sha512-rnWR4IyufnbXGE6ZMvd3LfHRMP2wHVORYcGKoFYmKXlO7UeKS11UCE8kiQLXvl+Hjdra0rCCRIswTU1h7xHs5g==}
 
-  '@vim3d/core@0.16.1':
-    resolution: {integrity: sha512-DKIkaxwrhZTDeIVa6mxZ9GOumSrq7x5Mbk0uhO6uM6J4A171ZP/I4eXGE5ar03aSIUOGOmPI7yn+7pJDQonNmQ==}
+  '@vim3d/parser@0.8.0':
+    resolution: {integrity: sha512-22CLFTvBEerlIyrSJq6+t/yvivljkrq5AUdqZfQRjkGM93PAiVRTsAg9I8SPcHh+gRbWNG43I2fFwrNbc+EdUg==}
 
-  '@vim3d/parser@0.6.0':
-    resolution: {integrity: sha512-ibjCxto5mf0WytEM+17fBzMKYkW5VfcpBw+XPq5dzqBe0MqFKJs54ho+RfuLh+wZ/F5LAjuFELMLXfldaGIoAQ==}
-
-  '@vim3d/parser@0.7.0':
-    resolution: {integrity: sha512-ffG3i8wIHlEaon7+XMGENCY3nHq4Jqg4BiraeIak6J27ibSbJGRZQnJBHWAl9C4yQUEa4tLsKXO+AY5ub9reRA==}
-
-  '@vim3d/threejs@0.11.0':
-    resolution: {integrity: sha512-tbm+/TktFJiNzWgsxHy9ecREhc2HPnThompU9//BO04L+D9VdvsuJY+Lqq/ndaG2wmZ1ph5bC5C8Pwv5fE7Pwg==}
-    peerDependencies:
-      three: '>=0.170.0 <1.0.0'
-
-  '@vim3d/threejs@0.18.0':
-    resolution: {integrity: sha512-xy937q9L06NvM1yiibQBTOCQF4MKsiD2EbMje6nVzft/wSSyFMzguA9G1+CyAJBCG40w6npsoTmVWMJyG9bF6g==}
+  '@vim3d/threejs@0.22.0':
+    resolution: {integrity: sha512-nK63OcZX6wkyUCJIFTSfTKob2VO/MkaSMFtm1RcmptrRvucm5FaMp0ucSgGkqJx6vJLEPE/pCDprN8Euaz2ydg==}
     peerDependencies:
       three: '>=0.170.0 <1.0.0'
 
@@ -7534,27 +7523,16 @@ snapshots:
       '@use-gesture/core': 10.3.1
       react: 19.3.1
 
-  '@vim3d/core@0.10.0':
+  '@vim3d/core@0.20.0':
     dependencies:
-      '@vim3d/parser': 0.6.0
-
-  '@vim3d/core@0.16.1':
-    dependencies:
-      '@vim3d/parser': 0.7.0
+      '@vim3d/parser': 0.8.0
       earcut: 2.2.4
 
-  '@vim3d/parser@0.6.0': {}
+  '@vim3d/parser@0.8.0': {}
 
-  '@vim3d/parser@0.7.0': {}
-
-  '@vim3d/threejs@0.11.0(three@0.170.0)':
+  '@vim3d/threejs@0.22.0(three@0.170.0)':
     dependencies:
-      '@vim3d/core': 0.10.0
-      three: 0.170.0
-
-  '@vim3d/threejs@0.18.0(three@0.170.0)':
-    dependencies:
-      '@vim3d/core': 0.16.1
+      '@vim3d/core': 0.20.0
       three: 0.170.0
       three-bvh-csg: 0.0.17(three-mesh-bvh@0.8.3(three@0.170.0))(three@0.170.0)
       three-mesh-bvh: 0.8.3(three@0.170.0)
