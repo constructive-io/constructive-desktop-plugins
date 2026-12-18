@@ -5,7 +5,11 @@ import type {
   PaneDefinition,
   PaneProps,
 } from '@constructive-desktop/plugin-workspace/kit';
-import { Vim3DPlayer, Vim3DViewControls, type ViewState } from '@vim3d/threejs';
+import {
+  Constructive3DPlayer,
+  Constructive3DViewControls,
+  type ViewState,
+} from '@constructive-3d/threejs';
 import { nodeAt } from '@constructive-desktop/plugin-workspace/kit';
 import { buildingOf, report } from './commands.ts';
 import {
@@ -297,8 +301,8 @@ function ModelPane({ store }: PaneProps) {
       setError(compiled.diagnostics.map((d) => d.message).join('\n'));
       return;
     }
-    let player: Vim3DPlayer,
-      controls: Vim3DViewControls,
+    let player: Constructive3DPlayer,
+      controls: Constructive3DViewControls,
       observer: ResizeObserver;
     try {
       // One WebGL context for the life of the pane; only the scene changes.
@@ -306,11 +310,13 @@ function ModelPane({ store }: PaneProps) {
         canvas: canvas.current,
         antialias: true,
       });
-      player = new Vim3DPlayer(compiled.value, {
+      player = new Constructive3DPlayer(compiled.value, {
         canvas: canvas.current,
         renderer: renderer.current,
       });
-      controls = new Vim3DViewControls(player, canvas.current, { fly: false });
+      controls = new Constructive3DViewControls(player, canvas.current, {
+        fly: false,
+      });
       const resize = () => {
         const element = canvas.current;
         if (!element) return;

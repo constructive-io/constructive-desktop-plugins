@@ -1,4 +1,7 @@
-import type { Vim3DEditRequest, Vim3DEditResult } from '@vim3d/threejs';
+import type {
+  Constructive3DEditRequest,
+  Constructive3DEditResult,
+} from '@constructive-3d/threejs';
 import type { WorkspaceStore } from '@constructive-desktop/plugin-workspace/kit';
 
 // Controls request edits; only Workspace's command registry changes data.
@@ -6,9 +9,9 @@ import type { WorkspaceStore } from '@constructive-desktop/plugin-workspace/kit'
 export function editRequest(
   store: WorkspaceStore,
   target: string,
-  request: Vim3DEditRequest,
+  request: Constructive3DEditRequest,
   insert: () => void
-): Vim3DEditResult {
+): Constructive3DEditResult {
   if (request.action === 'insert') {
     queueMicrotask(insert);
     return { ok: true };
@@ -19,10 +22,10 @@ export function editRequest(
   if (request.action === 'nudge' && angle === 0) return { ok: true };
   const result =
     request.action === 'undo' || request.action === 'redo'
-      ? store.runLine(request.action, { source: 'vim3d' })
+      ? store.runLine(request.action, { source: 'c3d' })
       : store.dispatch(
           {
-            name: request.action === 'reseed' ? 'vim3d.reseed' : 'vim3d.edit',
+            name: request.action === 'reseed' ? 'c3d.reseed' : 'c3d.edit',
             args: {
               target,
               ...(request.path ? { path: request.path } : {}),
@@ -36,7 +39,7 @@ export function editRequest(
                 : {}),
             },
           },
-          { source: 'vim3d' }
+          { source: 'c3d' }
         );
   return result.ok === false
     ? { ok: false, error: result.error.message }

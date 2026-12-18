@@ -23,7 +23,7 @@ Open `http://localhost:5197`. The **Layouts** bar at the top switches screens:
 | `graph`, `control`, `subnet`            | The flow-graph canvas                                        |
 | `pipeline`                              | A flow with Parameters, Inspector and Run log panes          |
 | `asset`                                 | A subnet with promoted parameters and its parameter window   |
-| `vim3d`                                 | The Vim3D scene editor                                       |
+| `c3d`                                   | The Constructive3D scene editor                              |
 | `building-studio`                       | A parametric building: plan, 3D model and schedule           |
 | `depth-paint`                           | Paint a depth map and see it as terrain                      |
 
@@ -40,5 +40,5 @@ layouts are defined here because they combine several plugins.
 There is no backend: the stand-in host answers every platform query with an
 empty list, so Flows and Platform billing show their empty states.
 
-The 3D plugins must share one version of `@vim3d/core`, `@vim3d/threejs` and
+The 3D plugins must share one version of `@constructive-3d/core`, `@constructive-3d/threejs` and
 `three`. Two versions on one page break each other's scenes.

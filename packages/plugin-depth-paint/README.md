@@ -1,7 +1,7 @@
 # Depth paint (experimental spike)
 
 A small Workspace plugin: an elevation picker, a 2D numeric depth-map editor and
-a larger live Vim3D terrain pane. Desktop core and Vim3D source are unchanged. Install at build time like
+a larger live Constructive3D terrain pane. Desktop core and Constructive3D source are unchanged. Install at build time like
 the other first-party plugins, or run its independent browser harness:
 
 ```sh
@@ -32,7 +32,7 @@ cleared before stroke commit, and are ignored after an external map edit.
 The extension registers that path as transient with the Workspace kit, so
 unfinished strokes never enter saved workspaces or undo/redo snapshots.
 `heightGrid(map)` from `@constructive-desktop/plugin-depth-paint/model` returns
-the **published Vim3D `HeightGrid` contract**:
+the **published Constructive3D `HeightGrid` contract**:
 
 ```ts
 { columns: 49, rows: 49, heights: number[], extent: [-10, -10, 10, 10] }
@@ -56,7 +56,7 @@ load terrain
 
 The same commands are callable as `{name,args}` through `store.dispatch`.
 `sceneText(map)` and `compileMap(map)` from the `/scene` export produce a
-portable Vim3D scene and compiled scene respectively. Both panes register with
+portable Constructive3D scene and compiled scene respectively. Both panes register with
 `depthExtension`; compose it with other extensions or import the plugin in a
 build-time installed list. `depthPaintPlugin` supplies its own Workspace screen.
 
@@ -67,12 +67,12 @@ build-time installed list. `depthPaintPlugin` supplies its own Workspace screen.
   Both pane previews and scene compilation are capped at one animation frame,
   not once per pixel or pointer event; history records one completed stroke.
   The WebGL context and orbit view are reused across previews.
-- The published `@vim3d/core` 0.10.0 heightfield and drape nodes do the geometry
+- The published `@constructive-3d/core` heightfield and drape nodes do the geometry
   work. Webby's projection-map and terraform nodes are separate upstream work;
   this spike does not pretend they are already in that release.
 - No arbitrary-mesh target picker, image import, NoData editing, pressure input
   or large-raster worker/tiling. Camera navigation is renderer-local, as in
-  Vim3D; all authored map data and brush settings live in the Workspace graph.
+  Constructive3D; all authored map data and brush settings live in the Workspace graph.
 
 To see this plugin beside every other one in a single page, run the
 [Workspace demo](../workspace-demo) and pick the `depth-paint` layout.

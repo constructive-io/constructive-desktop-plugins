@@ -84,7 +84,7 @@ export function Canvas({ store, pane }: PaneProps) {
     <div className="flex min-h-0 flex-1 flex-col text-xs">
       {source ? (
         <div className="flex items-center gap-3 border-b border-border p-2">
-          <span>Scene graph · edit in Vim3D</span>
+          <span>Scene graph · edit in Constructive3D</span>
           <button className={BUTTON} onClick={() => run('graph.open')}>
             Return to flow
           </button>
@@ -340,7 +340,7 @@ export function Canvas({ store, pane }: PaneProps) {
             title={source ? 'No nodes in this group' : 'Build your first flow'}
             description={
               source
-                ? 'Use Vim3D to edit this scene.'
+                ? 'Use Constructive3D to edit this scene.'
                 : 'Start with a number, then connect nodes to transform it.'
             }
             className="m-auto max-w-md pt-16"

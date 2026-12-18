@@ -1,4 +1,4 @@
-import type { HeightGrid } from '@vim3d/core';
+import type { HeightGrid } from '@constructive-3d/core';
 
 export type Point = [number, number];
 export type Brush = 'level' | 'raise' | 'lower' | 'flatten' | 'smooth';

@@ -1,7 +1,7 @@
-import * as core from '@vim3d/core';
+import * as core from '@constructive-3d/core';
 import { plainValue, storedValue, SUBNET } from '@fbp/spec';
 import type { Graph, Node, NodeDefinition } from '@fbp/types';
-import type { Vim3DMode } from '@vim3d/threejs';
+import type { Constructive3DMode } from '@constructive-3d/threejs';
 import {
   allPanes,
   insertPane,
@@ -20,14 +20,14 @@ import {
 } from '@constructive-desktop/plugin-workspace/kit';
 import { checkScene, compileText, SAMPLE } from './scene.ts';
 
-export const KIND = 'vim3d.editor';
+export const KIND = 'c3d.editor';
 export type EditorView = {
   selection?: string;
   viewer?: Json;
-  mode?: Exclude<Vim3DMode, 'command'>;
+  mode?: Exclude<Constructive3DMode, 'command'>;
 };
 
-// Literal-escape values at the Workspace boundary; Vim3D receives its public
+// Literal-escape values at the Workspace boundary; Constructive3D receives its public
 // StorageGraph unchanged on the way out. No parallel source/command log.
 function values<T>(given: T, encode: boolean): T {
   const tree = given as {
@@ -62,7 +62,10 @@ export function paneOf(state: WorkspaceState, target?: string): PaneEntry {
     (p) => p.address === (target ?? state.view.focus) && p.kind === KIND
   );
   if (!pane)
-    throw new WorkspaceError('no_target', 'Select a Vim3D pane first.');
+    throw new WorkspaceError(
+      'no_target',
+      'Select a Constructive3D pane first.'
+    );
   return pane;
 }
 
@@ -70,7 +73,7 @@ export const editorView = (
   state: WorkspaceState,
   pane: PaneEntry
 ): EditorView =>
-  (viewOf<Record<string, Json>>(state, 'vim3d')?.[pane.id] as EditorView) ?? {};
+  (viewOf<Record<string, Json>>(state, 'c3d')?.[pane.id] as EditorView) ?? {};
 
 export function sceneOf(
   state: WorkspaceState,
@@ -87,11 +90,13 @@ export function sceneOf(
   collect(node.nodes ?? []);
   return values(
     {
-      context: 'vim3d',
+      context: 'constructive-3d',
       nodes: node.nodes ?? [],
       edges: node.edges ?? [],
       definitions: (state.graph.definitions ?? []).filter(
-        (d) => d.context === 'vim3d' && types.has(`${d.category}:${d.name}`)
+        (d) =>
+          d.context === 'constructive-3d' &&
+          types.has(`${d.category}:${d.name}`)
       ),
     },
     false
@@ -106,7 +111,7 @@ function putScene(
   graph = checkScene(graph);
   const node = nodeAt(state.graph, pane.address);
   // FBP has exactly one definitions table, at the workspace root. Give
-  // Vim3D's per-scene generated types stable content identities so two scenes
+  // Constructive3D's per-scene generated types stable content identities so two scenes
   // with different port declarations never overwrite one another's types.
   const types = new Map<string, string>();
   const definitions = graph.definitions.map((d) => {
@@ -123,7 +128,7 @@ function putScene(
   const scene: Node = {
     name: 'scene',
     type: SUBNET,
-    context: 'vim3d',
+    context: 'constructive-3d',
     nodes: rename(values(graph, true).nodes),
     edges: [...graph.edges],
   };
@@ -142,7 +147,7 @@ function putScene(
   const table = new Map<string, NodeDefinition>();
   for (const d of [...(state.graph.definitions ?? []), ...definitions]) {
     if (
-      d.context === 'vim3d' &&
+      d.context === 'constructive-3d' &&
       d.name.startsWith('workspace-') &&
       !used.has(`${d.category}:${d.name}`)
     )
@@ -155,12 +160,25 @@ function putScene(
 function putView(state: WorkspaceState, pane: PaneEntry, changes: EditorView) {
   return setAt(
     state,
-    '/workspace/vim3d',
-    shown('vim3d', {
-      ...viewOf<Record<string, Json>>(state, 'vim3d'),
+    '/workspace/c3d',
+    shown('c3d', {
+      ...viewOf<Record<string, Json>>(state, 'c3d'),
       [pane.id]: { ...editorView(state, pane), ...changes } as Json,
     })
   );
+}
+
+// A replaced scene starts from its own camera with nothing selected.
+function replaceScene(
+  state: WorkspaceState,
+  pane: PaneEntry,
+  graph: core.StorageGraph
+) {
+  const next = putScene(state, pane, graph);
+  const { selection, viewer } = editorView(next, pane);
+  return selection || viewer
+    ? putView(next, pane, { viewer: null, selection: '' })
+    : next;
 }
 
 export const initializeScene = (state: WorkspaceState, pane: PaneEntry) =>
@@ -168,25 +186,25 @@ export const initializeScene = (state: WorkspaceState, pane: PaneEntry) =>
 
 const target = {
   type: 'string' as const,
-  description: 'Vim3D pane path. Default: the active pane.',
+  description: 'Constructive3D pane path. Default: the active pane.',
 };
-export const vim3dCommands: CommandSpec[] = [
+export const c3dCommands: CommandSpec[] = [
   {
-    name: 'vim3d.open',
-    aliases: ['vim3d'],
-    summary: 'Open a Vim3D editor pane.',
+    name: 'c3d.open',
+    aliases: ['c3d'],
+    summary: 'Open a Constructive3D editor pane.',
     mutates: true,
     args: { properties: {} },
     run: (state) => {
       const next = insertPane(state, null, 'right', {
         kind: KIND,
-        name: 'vim3d',
+        name: 'c3d',
       });
       return putScene(next, paneOf(next), compileText(SAMPLE));
     },
   },
   {
-    name: 'vim3d.source',
+    name: 'c3d.source',
     summary:
       'Compile scene text and replace the active scene in one undo step.',
     mutates: true,
@@ -195,22 +213,23 @@ export const vim3dCommands: CommandSpec[] = [
       required: ['text'],
     },
     run: (state, args) =>
-      putScene(state, paneOf(state, args.target), compileText(args.text)),
+      replaceScene(state, paneOf(state, args.target), compileText(args.text)),
   },
   {
-    name: 'vim3d.import',
-    summary: 'Replace the scene from a standalone Vim3D storage graph.',
+    name: 'c3d.import',
+    summary:
+      'Replace the scene from a standalone Constructive3D storage graph.',
     mutates: true,
     args: {
       properties: { graph: { type: 'object' }, target },
       required: ['graph'],
     },
     run: (state, args) =>
-      putScene(state, paneOf(state, args.target), args.graph),
+      replaceScene(state, paneOf(state, args.target), args.graph),
   },
   {
-    name: 'vim3d.select',
-    summary: 'Select an object by its Vim3D node path.',
+    name: 'c3d.select',
+    summary: 'Select an object by its Constructive3D node path.',
     mutates: true,
     args: { properties: { path: { type: 'string' }, target } },
     run: (state, args) =>
@@ -219,7 +238,7 @@ export const vim3dCommands: CommandSpec[] = [
       }),
   },
   {
-    name: 'vim3d.view',
+    name: 'c3d.view',
     summary: 'Save camera and display state in the workspace context.',
     mutates: true,
     args: {
@@ -230,7 +249,7 @@ export const vim3dCommands: CommandSpec[] = [
       putView(state, paneOf(state, args.target), { viewer: args.viewer }),
   },
   {
-    name: 'vim3d.mode',
+    name: 'c3d.mode',
     summary: 'Set this pane’s input mode.',
     mutates: true,
     positional: ['mode'],
@@ -248,8 +267,9 @@ export const vim3dCommands: CommandSpec[] = [
       putView(state, paneOf(state, args.target), { mode: args.mode }),
   },
   {
-    name: 'vim3d.edit',
-    summary: 'Run a Vim3D modeling command on the resulting scene graph.',
+    name: 'c3d.edit',
+    summary:
+      'Run a Constructive3D modeling command on the resulting scene graph.',
     mutates: true,
     positional: ['line'],
     args: {
@@ -278,7 +298,7 @@ export const vim3dCommands: CommandSpec[] = [
     },
   },
   {
-    name: 'vim3d.reseed',
+    name: 'c3d.reseed',
     summary: 'Increment the selected procedural node’s seed.',
     mutates: true,
     args: { properties: { path: { type: 'string' }, target } },
@@ -303,12 +323,12 @@ export const vim3dCommands: CommandSpec[] = [
         );
       return ctx.run(
         state,
-        `vim3d.edit ${JSON.stringify(`set seed ${seed + 1}`)} --target ${JSON.stringify(pane.address)} --path ${JSON.stringify(path)}`
+        `c3d.edit ${JSON.stringify(`set seed ${seed + 1}`)} --target ${JSON.stringify(pane.address)} --path ${JSON.stringify(path)}`
       );
     },
   },
   {
-    name: 'vim3d.graph',
+    name: 'c3d.graph',
     summary:
       'Open the selected object in the Flows pane without copying the scene.',
     mutates: true,
@@ -322,7 +342,7 @@ export const vim3dCommands: CommandSpec[] = [
     },
   },
   {
-    name: 'vim3d.restore',
+    name: 'c3d.restore',
     summary:
       'Restore a whole .fbp workspace, including its scenes and active pane.',
     mutates: true,

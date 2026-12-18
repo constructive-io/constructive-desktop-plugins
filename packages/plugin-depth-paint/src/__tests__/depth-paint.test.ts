@@ -5,8 +5,8 @@ import {
   type PaneDefinition,
   type WorkspaceExtension,
 } from '@constructive-desktop/plugin-workspace/kit';
-import { Heightfield, evaluateFrame } from '@vim3d/core';
-import { Vim3DPlayer } from '@vim3d/threejs';
+import { Heightfield, evaluateFrame } from '@constructive-3d/core';
+import { Constructive3DPlayer } from '@constructive-3d/threejs';
 import {
   depthCommands,
   depthDefinitions,
@@ -115,7 +115,7 @@ test('lower, flatten and smooth stay finite and never change distant samples', (
   }
 });
 
-test('Vim3D evaluates the painted terrain and reprojects a 2D path onto its rendered triangles', () => {
+test('Constructive3D evaluates the painted terrain and reprojects a 2D path onto its rendered triangles', () => {
   const map = paint(initialMap(), [
     [0.25, 0.5],
     [0.75, 0.5],
@@ -218,7 +218,7 @@ test('the player initially renders through the overview camera above the flat te
   const compiled = compileMap(initialMap());
   assert.ok('value' in compiled);
   let renderedHeight = 0;
-  const player = new Vim3DPlayer(compiled.value, {
+  const player = new Constructive3DPlayer(compiled.value, {
     renderer: {
       render(_scene, camera) {
         renderedHeight = camera.position.y;

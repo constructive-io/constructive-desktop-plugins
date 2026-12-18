@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Vim3DPlayer, Vim3DThreeScene } from '@vim3d/threejs';
+import {
+  Constructive3DPlayer,
+  Constructive3DThreeScene,
+} from '@constructive-3d/threejs';
 import { Frustum, Matrix4, Vector3, type Mesh, type PointLight } from 'three';
 import {
   evaluateFrame,
   fromStorageGraph,
   serializeStorageGraph,
-} from '@vim3d/core';
+} from '@constructive-3d/core';
 import {
   allPanes,
   createWorkspaceStore,
@@ -29,14 +32,14 @@ import {
   initializeScene,
   paneOf,
   sceneOf,
-  vim3dCommands,
+  c3dCommands,
 } from '../state.ts';
 
 const extensions: WorkspaceExtension[] = [
   {
-    id: 'vim3d',
-    commands: vim3dCommands,
-    panes: { 'vim3d.editor': { initialize: initializeScene } as never },
+    id: 'c3d',
+    commands: c3dCommands,
+    panes: { 'c3d.editor': { initialize: initializeScene } as never },
   },
   {
     id: 'graph',
@@ -47,7 +50,7 @@ const extensions: WorkspaceExtension[] = [
 function make() {
   const persistence = memoryPersistence();
   const store = createWorkspaceStore({ extensions, persistence });
-  assert.equal(store.runLine('vim3d').ok, true);
+  assert.equal(store.runLine('c3d').ok, true);
   return { store, persistence };
 }
 
@@ -60,20 +63,14 @@ name overview
 position 20 15 -25
 camera lookat 0 0 0
 view camera overview`;
-  assert.equal(
-    store.dispatch({ name: 'vim3d.source', args: { text } }).ok,
-    true
-  );
+  assert.equal(store.dispatch({ name: 'c3d.source', args: { text } }).ok, true);
   const cameraOf = (state: ReturnType<typeof store.getSnapshot>) => {
     const result = fromStorageGraph(sceneOf(state, paneOf(state)));
     assert.ok('value' in result);
     return result.value.view?.camera;
   };
   assert.equal(cameraOf(store.getSnapshot()), '/obj/overview');
-  assert.equal(
-    store.runLine('vim3d.edit "m 1 0 0" --path /obj/block').ok,
-    true
-  );
+  assert.equal(store.runLine('c3d.edit "m 1 0 0" --path /obj/block').ok, true);
   assert.equal(cameraOf(store.getSnapshot()), '/obj/overview');
   assert.equal(store.runLine('workspace.save camera').ok, true);
   const loaded = createWorkspaceStore({ extensions, persistence });
@@ -101,7 +98,7 @@ light point`)
   assert.ok(mesh);
   assert.ok(lamp?.light);
   const colors = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-  const scene = new Vim3DThreeScene();
+  const scene = new Constructive3DThreeScene();
   try {
     scene.applyFrameSnapshot({
       ...result.value,
@@ -151,7 +148,7 @@ light point`)
 test('focusing pane-owned scene data is rejected without leaving a renderable layout', () => {
   const { store } = make();
   const before = store.hash();
-  assert.equal(store.runLine('focus /vim3d/scene').ok, false);
+  assert.equal(store.runLine('focus /c3d/scene').ok, false);
   assert.equal(store.hash(), before);
   assert.ok(
     layoutOf(store.getSnapshot().graph, store.getSnapshot().view.scope)
@@ -164,7 +161,9 @@ test('the starter scene frames all geometry after its storage round trip, withou
     sceneOf(store.getSnapshot(), paneOf(store.getSnapshot()))
   );
   assert.ok('value' in compiled);
-  const player = new Vim3DPlayer(compiled.value, { renderer: { render() {} } });
+  const player = new Constructive3DPlayer(compiled.value, {
+    renderer: { render() {} },
+  });
   try {
     assert.ok('value' in player.renderFrame(0));
     const camera = player.getSceneCamera();
@@ -242,7 +241,7 @@ test('control nudges apply relative edits at full paths, preserve other objects 
   );
   assert.equal(sceneHash(), moved);
   const hash = store.hash();
-  assert.equal(store.runLine('vim3d.edit "not-a-command"').ok, false);
+  assert.equal(store.runLine('c3d.edit "not-a-command"').ok, false);
   assert.equal(store.hash(), hash);
 });
 
@@ -262,8 +261,8 @@ test('reseed changes the selected procedural seed once and undoes, never an unse
   assert.equal(store.hash(), hash);
   assert.equal(
     store.dispatch({
-      name: 'vim3d.source',
-      args: { text: 'node /geo/lots geo:noise\nset seed 7' },
+      name: 'c3d.source',
+      args: { text: 'add /geo/lots noise\nset seed 7' },
     }).ok,
     true
   );
@@ -311,17 +310,17 @@ test('scene is a playable content-hashed subnet inside the pane, not a source co
 test('whole workspace file restores splits, active pane, view and standalone scenes with one undo', async () => {
   const { store } = make();
   const pane = paneOf(store.getSnapshot());
-  assert.equal(store.runLine('vim3d.mode rotate').ok, true);
+  assert.equal(store.runLine('c3d.mode rotate').ok, true);
   store.runLine('split column terminal --name console');
   store.dispatch({
-    name: 'vim3d.view',
+    name: 'c3d.view',
     args: {
       target: pane.address,
       viewer: { position: [1, 2, 3], target: [0, 0, 0] },
     },
   });
   store.dispatch({
-    name: 'vim3d.select',
+    name: 'c3d.select',
     args: { target: pane.address, path: '/obj/block' },
   });
   const graph = JSON.parse(JSON.stringify(store.getSnapshot().graph));
@@ -347,13 +346,12 @@ test('edits are atomic, undoable and local to the owning pane', () => {
   const { store } = make();
   const first = paneOf(store.getSnapshot());
   const hash = store.hash(`${first.address}/scene`);
-  assert.equal(store.runLine('vim3d').ok, true);
+  assert.equal(store.runLine('c3d').ok, true);
   const second = paneOf(store.getSnapshot());
   assert.notEqual(first.id, second.id);
   const before = store.hash();
   assert.equal(
-    store.dispatch({ name: 'vim3d.source', args: { text: 'not-a-command' } })
-      .ok,
+    store.dispatch({ name: 'c3d.source', args: { text: 'not-a-command' } }).ok,
     false
   );
   assert.equal(store.hash(), before);
@@ -361,7 +359,7 @@ test('edits are atomic, undoable and local to the owning pane', () => {
     JSON.stringify(compileText('add cube\nname changed'))
   );
   assert.equal(
-    store.dispatch({ name: 'vim3d.import', args: { graph } }).ok,
+    store.dispatch({ name: 'c3d.import', args: { graph } }).ok,
     true
   );
   assert.equal(store.hash(`${first.address}/scene`), hash);
@@ -381,7 +379,7 @@ test('edits are atomic, undoable and local to the owning pane', () => {
 test('generic insert/split initialize a complete scene in the command, with one undo and no mounted pane', () => {
   const { store } = make();
   const original = store.hash();
-  assert.equal(store.runLine('split row vim3d.editor').ok, true);
+  assert.equal(store.runLine('split row c3d.editor').ok, true);
   const pane = paneOf(store.getSnapshot());
   assert.ok(sceneOf(store.getSnapshot(), pane));
   assert.deepEqual(store.issues(), []);
@@ -394,7 +392,7 @@ test('generic insert/split initialize a complete scene in the command, with one 
   const scene = sceneOf(store.getSnapshot(), pane);
   assert.equal(
     store.dispatch({
-      name: 'vim3d.import',
+      name: 'c3d.import',
       args: { graph: JSON.parse(JSON.stringify(scene)) },
     }).ok,
     true
@@ -406,8 +404,8 @@ test('open in graph shows the original scene in Flows and keeps it read-only', (
   const { store } = make();
   const pane = paneOf(store.getSnapshot());
   const hash = store.hash(`${pane.address}/scene`);
-  store.dispatch({ name: 'vim3d.select', args: { path: '/obj/block' } });
-  const result = store.runLine('vim3d.graph');
+  store.dispatch({ name: 'c3d.select', args: { path: '/obj/block' } });
+  const result = store.runLine('c3d.graph');
   assert.equal(result.ok, true, JSON.stringify(result));
   const doc = flowOf(store.getSnapshot());
   assert.equal(doc.source, `${pane.address}/scene`);
@@ -429,11 +427,11 @@ test('open in graph shows the original scene in Flows and keeps it read-only', (
   assert.equal(flowOf(store.getSnapshot()).source, undefined);
 });
 
-test('Vim3D scene definitions never become addable JavaScript flow types', () => {
+test('Constructive3D scene definitions never become addable JavaScript flow types', () => {
   const { store } = make();
-  assert.equal(store.runLine('vim3d.graph').ok, true);
+  assert.equal(store.runLine('c3d.graph').ok, true);
   const sceneType = flowOf(store.getSnapshot()).types[0];
-  assert.equal(sceneType.context, 'vim3d');
+  assert.equal(sceneType.context, 'constructive-3d');
   assert.equal(store.runLine('graph.open').ok, true);
   assert.ok(flowOf(store.getSnapshot()).types.every((d) => d.context === 'js'));
   assert.equal(
@@ -446,10 +444,10 @@ test('Vim3D scene definitions never become addable JavaScript flow types', () =>
 
 test('open in graph reveals an existing graph pane inside a different group', () => {
   const { store } = make();
-  assert.equal(store.runLine('vim3d.graph').ok, true);
+  assert.equal(store.runLine('c3d.graph').ok, true);
   assert.equal(store.runLine('group /flows --name inspect').ok, true);
-  assert.equal(store.runLine('focus /vim3d').ok, true);
-  assert.equal(store.runLine('vim3d.graph').ok, true);
+  assert.equal(store.runLine('focus /c3d').ok, true);
+  assert.equal(store.runLine('c3d.graph').ok, true);
   assert.equal(store.getSnapshot().view.scope, '/inspect');
   assert.equal(store.getSnapshot().view.focus, '/inspect/flows');
   assert.equal(layoutOf(store.getSnapshot().graph, '/inspect').type, 'pane');
@@ -460,9 +458,9 @@ test('restoring a file that differs only in viewer state is still one undo step'
   const pane = paneOf(store.getSnapshot());
   const original = store.hash();
   const graph = JSON.parse(JSON.stringify(store.getSnapshot().graph));
-  assert.equal(store.runLine('vim3d.mode rotate').ok, true);
+  assert.equal(store.runLine('c3d.mode rotate').ok, true);
   assert.equal(
-    store.dispatch({ name: 'vim3d.restore', args: { graph } }).ok,
+    store.dispatch({ name: 'c3d.restore', args: { graph } }).ok,
     true
   );
   assert.equal(editorView(store.getSnapshot(), pane).mode, undefined);
@@ -479,7 +477,7 @@ test('a modeling edit recreates the player at the saved frame and playback state
   const create = () => {
     const scene = fromStorageGraph(sceneOf(store.getSnapshot(), pane));
     assert.ok('value' in scene);
-    return new Vim3DPlayer(scene.value, {
+    return new Constructive3DPlayer(scene.value, {
       renderer: { render() {} },
       scheduler: { request: () => 1, cancel() {} },
     });
@@ -490,13 +488,10 @@ test('a modeling edit recreates the player at the saved frame and playback state
   const saved = playbackOf(before);
   before.dispose();
   assert.equal(
-    store.dispatch({ name: 'vim3d.view', args: { viewer: saved } }).ok,
+    store.dispatch({ name: 'c3d.view', args: { viewer: saved } }).ok,
     true
   );
-  assert.equal(
-    store.runLine('vim3d.edit "m 1 0 0" --path /obj/block').ok,
-    true
-  );
+  assert.equal(store.runLine('c3d.edit "m 1 0 0" --path /obj/block').ok, true);
   const after = create();
   try {
     restorePlayback(
@@ -518,13 +513,13 @@ test('workspace save and file capture flush the live playback frame before takin
   const pane = paneOf(store.getSnapshot());
   const compiled = fromStorageGraph(sceneOf(store.getSnapshot(), pane));
   assert.ok('value' in compiled);
-  const player = new Vim3DPlayer(compiled.value, {
+  const player = new Constructive3DPlayer(compiled.value, {
     renderer: { render() {} },
     scheduler: { request: () => 1, cancel() {} },
   });
   const stop = store.beforeCapture(() => {
     store.dispatch({
-      name: 'vim3d.view',
+      name: 'c3d.view',
       args: { viewer: playbackOf(player) },
     });
   });
@@ -552,4 +547,24 @@ test('workspace save and file capture flush the live playback frame before takin
     stop();
     player.dispose();
   }
+});
+
+test('replacing the scene clears the selection and saved camera', () => {
+  const { store } = make();
+  const pane = () => paneOf(store.getSnapshot());
+  assert.equal(store.runLine('c3d.select --path /obj/sphere').ok, true);
+  assert.equal(
+    store.dispatch({ name: 'c3d.view', args: { viewer: { camera: 'x' } } }).ok,
+    true
+  );
+  assert.equal(
+    store.dispatch({
+      name: 'c3d.source',
+      args: { text: 'add cube\nname changed' },
+    }).ok,
+    true
+  );
+  const view = editorView(store.getSnapshot(), pane());
+  assert.equal(view.selection, '');
+  assert.equal(view.viewer, null);
 });

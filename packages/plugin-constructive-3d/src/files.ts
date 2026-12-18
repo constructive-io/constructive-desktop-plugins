@@ -6,10 +6,10 @@ export async function fileCommand(
   target: string
 ): Promise<Command> {
   const text = await file.text();
-  if (/\.vim3d$/i.test(file.name))
-    return { name: 'vim3d.source', args: { text, target } };
+  if (/\.c3d$/i.test(file.name))
+    return { name: 'c3d.source', args: { text, target } };
   const graph = JSON.parse(text);
-  return graph.context === 'vim3d'
-    ? { name: 'vim3d.import', args: { graph, target } }
-    : { name: 'vim3d.restore', args: { graph } };
+  return graph.context === 'constructive-3d'
+    ? { name: 'c3d.import', args: { graph, target } }
+    : { name: 'c3d.restore', args: { graph } };
 }

@@ -1,4 +1,8 @@
-import { compileScene, type CompiledScene, type Result } from '@vim3d/core';
+import {
+  compileScene,
+  type CompiledScene,
+  type Result,
+} from '@constructive-3d/core';
 import {
   type Building,
   footprint,
@@ -22,7 +26,7 @@ function solid(
   color: string
 ) {
   return [
-    `node /geo/${name} geo:extrude`,
+    `add /geo/${name} extrude`,
     `set /geo/${name}/footprint ${json(points)}`,
     `set /geo/${name}/base ${base}`,
     `set /geo/${name}/height ${height}`,
@@ -61,7 +65,7 @@ function glass(b: Building) {
     }
   return positions.length
     ? [
-        'node /geo/windows geo:mesh',
+        'add /geo/windows mesh',
         `set /geo/windows/positions ${json(positions.map((v) => Math.round(v * 1000) / 1000))}`,
         `set /geo/windows/indices ${json(indices)}`,
         'add geo',
@@ -73,7 +77,7 @@ function glass(b: Building) {
     : [];
 }
 
-// The building as plain Vim3D scene text, made only of published geometry
+// The building as plain Constructive3D scene text, made only of published geometry
 // nodes: an extruded body, a slab line per floor, one window mesh and a roof.
 export function sceneText(b: Building): string {
   const plan = footprint(b);
@@ -109,7 +113,7 @@ export function sceneText(b: Building): string {
     ...(roof === 'flat'
       ? []
       : [
-          `node /geo/roof geo:${roof}`,
+          `add /geo/roof ${roof}`,
           `set /geo/roof/width ${b.width}`,
           `set /geo/roof/depth ${b.depth}`,
           `set /geo/roof/height ${roofHeight(b)}`,
@@ -133,4 +137,4 @@ export function sceneText(b: Building): string {
   ].join('\n');
 }
 export const compileBuilding = (b: Building): Result<CompiledScene> =>
-  compileScene({ path: 'building.vim3d', text: sceneText(b) });
+  compileScene({ path: 'building.c3d', text: sceneText(b) });

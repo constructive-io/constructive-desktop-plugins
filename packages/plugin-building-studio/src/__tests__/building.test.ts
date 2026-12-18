@@ -7,7 +7,7 @@ import {
   propsOf,
   type WorkspaceExtension,
 } from '@constructive-desktop/plugin-workspace/kit';
-import { evaluateFrame } from '@vim3d/core';
+import { evaluateFrame } from '@constructive-3d/core';
 import {
   buildingCommands,
   buildingDefinitions,
@@ -91,7 +91,7 @@ test('the schedule follows floors, walls and windows', () => {
   assert.match(report(b), /IfcSlab/);
 });
 
-test('Vim3D evaluates every plan and roof as a scene', () => {
+test('Constructive3D evaluates every plan and roof as a scene', () => {
   for (const plan of PLANS)
     for (const roof of ['flat', 'gable', 'hip'] as const) {
       const compiled = compileBuilding({ ...defaults, plan, roof });

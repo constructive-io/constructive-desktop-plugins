@@ -43,15 +43,15 @@ importers:
 
   packages/plugin-building-studio:
     dependencies:
+      '@constructive-3d/core':
+        specifier: 0.25.0
+        version: 0.25.0
+      '@constructive-3d/threejs':
+        specifier: 0.29.0
+        version: 0.29.0(three@0.187.0)
       '@constructive-io/ui':
         specifier: ^0.17.0
         version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
-      '@vim3d/core':
-        specifier: 0.20.0
-        version: 0.20.0
-      '@vim3d/threejs':
-        specifier: 0.22.0
-        version: 0.22.0(three@0.187.0)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -71,6 +71,64 @@ importers:
       '@types/three':
         specifier: ^0.187.0
         version: 0.187.0
+      '@vitejs/plugin-react':
+        specifier: ^5.0.0
+        version: 5.2.0(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+      lucide-react:
+        specifier: ^1.16.0
+        version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.2.6
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.3.1(react@19.3.1)
+      tailwindcss:
+        specifier: ^4.1.0
+        version: 4.3.5
+      vite:
+        specifier: ^7.0.0
+        version: 7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)
+
+  packages/plugin-constructive-3d:
+    dependencies:
+      '@constructive-3d/core':
+        specifier: 0.25.0
+        version: 0.25.0
+      '@constructive-3d/threejs':
+        specifier: 0.29.0
+        version: 0.29.0(three@0.187.0)
+      '@constructive-io/ui':
+        specifier: ^0.17.0
+        version: 0.17.2(ec4f411a190cec1fb495e33f710e6354)
+      '@fbp/spec':
+        specifier: ^2.2.1
+        version: 2.2.1
+      '@fbp/types':
+        specifier: ^2.0.5
+        version: 2.0.5
+      '@types/three':
+        specifier: ^0.187.0
+        version: 0.187.0
+      motion:
+        specifier: ^13.4.0
+        version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
+    devDependencies:
+      '@constructive-desktop/plugin-flow-graph':
+        specifier: workspace:*
+        version: link:../plugin-flow-graph
+      '@constructive-desktop/plugin-sdk':
+        specifier: link:../../../constructive-desktop/packages/plugin-sdk
+        version: link:../../../constructive-desktop/packages/plugin-sdk
+      '@constructive-desktop/plugin-workspace':
+        specifier: workspace:*
+        version: link:../plugin-workspace
+      '@tailwindcss/vite':
+        specifier: ^4.1.0
+        version: 4.3.5(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
       '@vitejs/plugin-react':
         specifier: ^5.0.0
         version: 5.2.0(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
@@ -129,15 +187,15 @@ importers:
 
   packages/plugin-depth-paint:
     dependencies:
+      '@constructive-3d/core':
+        specifier: 0.25.0
+        version: 0.25.0
+      '@constructive-3d/threejs':
+        specifier: 0.29.0
+        version: 0.29.0(three@0.187.0)
       '@constructive-io/ui':
         specifier: ^0.17.0
         version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
-      '@vim3d/core':
-        specifier: 0.20.0
-        version: 0.20.0
-      '@vim3d/threejs':
-        specifier: 0.22.0
-        version: 0.22.0(three@0.187.0)
       motion:
         specifier: ^13.4.0
         version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -363,64 +421,6 @@ importers:
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
 
-  packages/plugin-vim3d:
-    dependencies:
-      '@constructive-io/ui':
-        specifier: ^0.17.0
-        version: 0.17.0(ec4f411a190cec1fb495e33f710e6354)
-      '@fbp/spec':
-        specifier: ^2.2.1
-        version: 2.2.1
-      '@fbp/types':
-        specifier: ^2.0.5
-        version: 2.0.5
-      '@types/three':
-        specifier: ^0.187.0
-        version: 0.187.0
-      '@vim3d/core':
-        specifier: 0.20.0
-        version: 0.20.0
-      '@vim3d/threejs':
-        specifier: 0.22.0
-        version: 0.22.0(three@0.187.0)
-      motion:
-        specifier: ^13.4.0
-        version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      three:
-        specifier: ^0.187.0
-        version: 0.187.0
-    devDependencies:
-      '@constructive-desktop/plugin-flow-graph':
-        specifier: workspace:*
-        version: link:../plugin-flow-graph
-      '@constructive-desktop/plugin-sdk':
-        specifier: link:../../../constructive-desktop/packages/plugin-sdk
-        version: link:../../../constructive-desktop/packages/plugin-sdk
-      '@constructive-desktop/plugin-workspace':
-        specifier: workspace:*
-        version: link:../plugin-workspace
-      '@tailwindcss/vite':
-        specifier: ^4.1.0
-        version: 4.3.5(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
-      '@vitejs/plugin-react':
-        specifier: ^5.0.0
-        version: 5.2.0(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
-      lucide-react:
-        specifier: ^1.16.0
-        version: 1.85.0(@types/react@19.3.3)(react@19.3.1)
-      react:
-        specifier: ^19.2.6
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.2.6
-        version: 19.3.1(react@19.3.1)
-      tailwindcss:
-        specifier: ^4.1.0
-        version: 4.3.5
-      vite:
-        specifier: ^7.0.0
-        version: 7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)
-
   packages/plugin-workspace:
     dependencies:
       '@codemirror/commands':
@@ -511,6 +511,9 @@ importers:
       '@constructive-desktop/plugin-building-studio':
         specifier: workspace:*
         version: link:../plugin-building-studio
+      '@constructive-desktop/plugin-constructive-3d':
+        specifier: workspace:*
+        version: link:../plugin-constructive-3d
       '@constructive-desktop/plugin-data-studio':
         specifier: workspace:*
         version: link:../plugin-data-studio
@@ -538,9 +541,6 @@ importers:
       '@constructive-desktop/plugin-sdk':
         specifier: link:../../../constructive-desktop/packages/plugin-sdk
         version: link:../../../constructive-desktop/packages/plugin-sdk
-      '@constructive-desktop/plugin-vim3d':
-        specifier: workspace:*
-        version: link:../plugin-vim3d
       '@constructive-desktop/plugin-workspace':
         specifier: workspace:*
         version: link:../plugin-workspace
@@ -841,6 +841,17 @@ packages:
 
   '@codemirror/view@6.43.0':
     resolution: {integrity: sha512-V7ZCLQO3Jus9hzh2jVCCPW3mO4IBMr43O37PqSUYautJSnnJF41YlgLw21x0fLJTYvJ+Vkm6Gp+qKGH9pltgXA==}
+
+  '@constructive-3d/core@0.25.0':
+    resolution: {integrity: sha512-S8gcETIurPrnIJUXKnsd6oksC6yLzP2sYBJKVHWQaPnMdHWGZbgZn50RndLrQDTfHneap2LWFJ936/SALgV9Gg==}
+
+  '@constructive-3d/parser@0.11.0':
+    resolution: {integrity: sha512-2Ohc9mdatuFRbtxp2SwoU7fb6IQ3nJBegz/FOioVgghARuB70EvNxPbumz0/8p6+LFIFIFhN957ssjvpxjVoJQ==}
+
+  '@constructive-3d/threejs@0.29.0':
+    resolution: {integrity: sha512-z1JV+pewe6mvrFwHKH2dW6RivSVQ6CIyONbIcY8JEce2r4WEiArxDyOb4Fm/+xstaELC4PY6x5SsS7rvrseVeg==}
+    peerDependencies:
+      three: '>=0.170.0 <1.0.0'
 
   '@constructive-io/bucket-provisioner@0.33.2':
     resolution: {integrity: sha512-f74MMhX27+vKhOBhTrmIvMCZKjDm9qzni3FqXgSDBnUG4Bdh6QJLbWVdGWZA3xaLudtfj1ZKvBkhRidQXHm5kw==}
@@ -2452,17 +2463,6 @@ packages:
     resolution: {integrity: sha512-Yy19y6O2GJq8f7CHf7L0nxL8bf4PZCPaVOCgJrusOeFHY1LvHgYXnmnXg6N5iwAnbgbZCDjo60SiM6IPJi9C5g==}
     peerDependencies:
       react: '>= 16.8.0'
-
-  '@vim3d/core@0.20.0':
-    resolution: {integrity: sha512-rnWR4IyufnbXGE6ZMvd3LfHRMP2wHVORYcGKoFYmKXlO7UeKS11UCE8kiQLXvl+Hjdra0rCCRIswTU1h7xHs5g==}
-
-  '@vim3d/parser@0.8.0':
-    resolution: {integrity: sha512-22CLFTvBEerlIyrSJq6+t/yvivljkrq5AUdqZfQRjkGM93PAiVRTsAg9I8SPcHh+gRbWNG43I2fFwrNbc+EdUg==}
-
-  '@vim3d/threejs@0.22.0':
-    resolution: {integrity: sha512-nK63OcZX6wkyUCJIFTSfTKob2VO/MkaSMFtm1RcmptrRvucm5FaMp0ucSgGkqJx6vJLEPE/pCDprN8Euaz2ydg==}
-    peerDependencies:
-      three: '>=0.170.0 <1.0.0'
 
   '@vitejs/plugin-react@5.2.0':
     resolution: {integrity: sha512-YmKkfhOAi3wsB1PhJq5Scj3GXMn3WvtQ/JC0xoopuHoXSdmtdStOpFrYaT1kie2YgFBcIe64ROzMYRjCrYOdYw==}
@@ -6222,6 +6222,20 @@ snapshots:
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
 
+  '@constructive-3d/core@0.25.0':
+    dependencies:
+      '@constructive-3d/parser': 0.11.0
+      earcut: 2.2.4
+
+  '@constructive-3d/parser@0.11.0': {}
+
+  '@constructive-3d/threejs@0.29.0(three@0.187.0)':
+    dependencies:
+      '@constructive-3d/core': 0.25.0
+      three: 0.187.0
+      three-bvh-csg: 0.0.17(three-mesh-bvh@0.8.3(three@0.187.0))(three@0.187.0)
+      three-mesh-bvh: 0.8.3(three@0.187.0)
+
   '@constructive-io/bucket-provisioner@0.33.2':
     dependencies:
       '@aws-sdk/client-s3': 3.1183.0
@@ -7970,20 +7984,6 @@ snapshots:
     dependencies:
       '@use-gesture/core': 10.3.1
       react: 19.3.1
-
-  '@vim3d/core@0.20.0':
-    dependencies:
-      '@vim3d/parser': 0.8.0
-      earcut: 2.2.4
-
-  '@vim3d/parser@0.8.0': {}
-
-  '@vim3d/threejs@0.22.0(three@0.187.0)':
-    dependencies:
-      '@vim3d/core': 0.20.0
-      three: 0.187.0
-      three-bvh-csg: 0.0.17(three-mesh-bvh@0.8.3(three@0.187.0))(three@0.187.0)
-      three-mesh-bvh: 0.8.3(three@0.187.0)
 
   '@vitejs/plugin-react@5.2.0(vite@7.3.8(@types/node@25.9.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))':
     dependencies:
