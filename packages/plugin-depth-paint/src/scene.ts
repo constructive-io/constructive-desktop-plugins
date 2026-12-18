@@ -1,11 +1,15 @@
-import { compileScene, type Result, type CompiledScene } from '@vim3d/core';
+import {
+  compileScene,
+  type Result,
+  type CompiledScene,
+} from '@constructive-3d/core';
 import { heightGrid, type DepthMap } from './field.ts';
 
 // Plain scene text is portable; no renderer state is stored alongside the map.
 export function sceneText(map: DepthMap): string {
   const vertices = map.path.map(([u, v]) => [u * 20 - 10, 0, v * 20 - 10]);
   return [
-    'node /geo/terrain geo:heightfield',
+    'add /geo/terrain heightfield',
     `set /geo/terrain/grid ${JSON.stringify(heightGrid(map))}`,
     'add geo',
     'name terrain',
@@ -14,7 +18,7 @@ export function sceneText(map: DepthMap): string {
     'connect /geo/terrain/geometry /obj/terrain/geometry',
     ...(vertices.length > 1
       ? [
-          'node /geo/stroke geo:drape',
+          'add /geo/stroke drape',
           `set /geo/stroke/feature ${JSON.stringify({ kind: 'curve', vertices })}`,
           'set /geo/stroke/offset 0.06',
           'connect /geo/terrain/heightfield /geo/stroke/heightfield',
@@ -35,4 +39,4 @@ export function sceneText(map: DepthMap): string {
   ].join('\n');
 }
 export const compileMap = (map: DepthMap): Result<CompiledScene> =>
-  compileScene({ path: 'paint.vim3d', text: sceneText(map) });
+  compileScene({ path: 'paint.c3d', text: sceneText(map) });

@@ -1,0 +1,26 @@
+{
+  "skills": {
+    "constructive-3d-city-gis": {
+      "commit": "fd5c79525529dcf28e7cef3c113a4319dcbce61d",
+      "computedHash": "71da29ecec9d9873718b1368a2107f15832406613a796428d3002f5c16ae1e20",
+      "skillPath": ".agents/skills/constructive-3d-city-gis/SKILL.md",
+      "source": "constructive-io/constructive-3d",
+      "sourceType": "github"
+    },
+    "constructive-3d-public-data": {
+      "commit": "fd5c79525529dcf28e7cef3c113a4319dcbce61d",
+      "computedHash": "e478811af44eff6595df2b3f47a8792eae01e3dc7f428d30cdfcf87ba093c2f6",
+      "skillPath": ".agents/skills/constructive-3d-public-data/SKILL.md",
+      "source": "constructive-io/constructive-3d",
+      "sourceType": "github"
+    },
+    "constructive-3d-scenes": {
+      "commit": "fd5c79525529dcf28e7cef3c113a4319dcbce61d",
+      "computedHash": "b60038b70fbdeecf16f2f37133379b366a41321fe17903107d96bd2eede50e8e",
+      "skillPath": ".agents/skills/constructive-3d-scenes/SKILL.md",
+      "source": "constructive-io/constructive-3d",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -9,7 +9,7 @@ export const depthPaintPlugin = defineDesktopPlugin({
   title: 'Depth paint',
   icon: Paintbrush,
   description:
-    'Experimental: paint numeric depth maps and project them into Vim3D.',
+    'Experimental: paint numeric depth maps and project them into Constructive3D.',
   Screen: lazy(() => import('./screen.tsx')),
 });
 registerWorkspaceExtension(depthExtension);

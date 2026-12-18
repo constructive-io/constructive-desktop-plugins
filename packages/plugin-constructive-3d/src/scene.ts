@@ -3,7 +3,7 @@ import {
   fromStorageGraph,
   toStorageGraph,
   type StorageGraph,
-} from '@vim3d/core';
+} from '@constructive-3d/core';
 import { WorkspaceError } from '@constructive-desktop/plugin-workspace/kit';
 
 export const SAMPLE = `add cube
@@ -21,13 +21,13 @@ name sun
 light directional
 position -20 35 -30
 diffuse 1 1 1 1
-s /obj/Cam0
+select /obj/Cam0
 position 29 23 -37
 camera lookat 4 3 0
 view camera Cam0`;
 
 export function compileText(text: string): StorageGraph {
-  const result = compileScene({ path: 'scene.vim3d', text });
+  const result = compileScene({ path: 'scene.c3d', text });
   if ('diagnostics' in result)
     throw new WorkspaceError(
       'invalid_scene',

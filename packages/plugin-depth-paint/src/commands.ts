@@ -166,7 +166,7 @@ export const depthCommands: CommandSpec[] = [
 export const depthLayouts: Record<string, Layout> = {
   'depth-paint': {
     summary:
-      'Paint a depth map beside its Vim3D heightfield and projected stroke.',
+      'Paint a depth map beside its Constructive3D heightfield and projected stroke.',
     script: [
       'depth.configure',
       'insert right depth.picker --name picker',

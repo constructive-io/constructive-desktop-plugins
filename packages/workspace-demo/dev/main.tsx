@@ -11,7 +11,7 @@ import '@constructive-desktop/plugin-inspector';
 import '@constructive-desktop/plugin-parameters';
 import '@constructive-desktop/plugin-platform-billing';
 import '@constructive-desktop/plugin-run-log';
-import '@constructive-desktop/plugin-vim3d';
+import '@constructive-desktop/plugin-constructive-3d';
 
 import {
   type PluginHost,

@@ -11,7 +11,11 @@ import type {
   PaneDefinition,
   PaneProps,
 } from '@constructive-desktop/plugin-workspace/kit';
-import { Vim3DPlayer, Vim3DViewControls, type ViewState } from '@vim3d/threejs';
+import {
+  Constructive3DPlayer,
+  Constructive3DViewControls,
+  type ViewState,
+} from '@constructive-3d/threejs';
 import { finishStroke, mapOf, previewOf } from './commands.ts';
 import { BRUSHES, clamp, fit, type DepthMap, type Point } from './field.ts';
 import { compileMap } from './scene.ts';
@@ -325,8 +329,8 @@ function ScenePane({ store }: PaneProps) {
       setError(compiled.diagnostics.map((d) => d.message).join('\n'));
       return;
     }
-    let player: Vim3DPlayer,
-      controls: Vim3DViewControls,
+    let player: Constructive3DPlayer,
+      controls: Constructive3DViewControls,
       observer: ResizeObserver;
     try {
       // Reuse a single WebGL context through live previews; only the scene's
@@ -335,11 +339,13 @@ function ScenePane({ store }: PaneProps) {
         canvas: canvas.current,
         antialias: true,
       });
-      player = new Vim3DPlayer(compiled.value, {
+      player = new Constructive3DPlayer(compiled.value, {
         canvas: canvas.current,
         renderer: renderer.current,
       });
-      controls = new Vim3DViewControls(player, canvas.current, { fly: false });
+      controls = new Constructive3DViewControls(player, canvas.current, {
+        fly: false,
+      });
       const resize = () => {
         const element = canvas.current;
         if (!element) return;
@@ -379,11 +385,11 @@ function ScenePane({ store }: PaneProps) {
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <div className="p-3 text-xs text-muted-foreground">
-        Vim3D · drag to orbit · scroll to zoom · F to frame
+        Constructive3D · drag to orbit · scroll to zoom · F to frame
       </div>
       <canvas
         ref={canvas}
-        aria-label="Vim3D terrain projection"
+        aria-label="Constructive3D terrain projection"
         className="min-h-0 w-full flex-1"
       />
       <p className="p-3 text-xs text-muted-foreground">
@@ -408,5 +414,9 @@ export const depthPanes: Record<string, PaneDefinition> = {
     Visual: PickerPane,
   },
   'depth.paint': { title: 'Depth map', icon: Paintbrush, Visual: PaintPane },
-  'depth.scene': { title: 'Vim3D terrain', icon: Mountain, Visual: ScenePane },
+  'depth.scene': {
+    title: 'Constructive3D terrain',
+    icon: Mountain,
+    Visual: ScenePane,
+  },
 };

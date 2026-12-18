@@ -26,14 +26,14 @@ minimumReleaseAgeExclude:
   - "@pgsql/*"
   - 12factor-env
   - "@agentic-kit/metering"
+  - "@constructive-3d/core"
+  - "@constructive-3d/parser"
+  - "@constructive-3d/threejs"
   - "@fbp/evaluator"
   - "@fbp/examples"
   - "@fbp/spec"
   - "@fbp/tree"
   - "@fbp/types"
-  - "@vim3d/core"
-  - "@vim3d/parser"
-  - "@vim3d/threejs"
   - blocks-renderer
   - gql-ast
   - graphile-bucket-provisioner-plugin
