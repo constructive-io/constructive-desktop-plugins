@@ -313,21 +313,6 @@ export function Constructive3DPane({ store, pane }: PaneProps) {
         {active ? 'Active pane' : 'Inactive'} · : commands · ? keys · Ctrl+W
         then h/j/k/l: panes, s/v: split
       </div>
-      {error && (
-        <div
-          role="alert"
-          className="absolute left-3 right-3 top-14 z-50 rounded border border-destructive bg-background p-3 text-xs text-destructive"
-        >
-          {error}
-          <button
-            className="float-right"
-            aria-label="Dismiss error"
-            onClick={() => setError('')}
-          >
-            ×
-          </button>
-        </div>
-      )}
       {source !== null && (
         <div
           role="dialog"
@@ -360,6 +345,21 @@ export function Constructive3DPane({ store, pane }: PaneProps) {
               Cancel
             </button>
           </div>
+        </div>
+      )}
+      {error && (
+        <div
+          role="alert"
+          className="absolute left-3 right-3 top-14 z-50 rounded border border-destructive bg-background p-3 text-xs text-destructive"
+        >
+          {error}
+          <button
+            className="float-right"
+            aria-label="Dismiss error"
+            onClick={() => setError('')}
+          >
+            ×
+          </button>
         </div>
       )}
     </div>

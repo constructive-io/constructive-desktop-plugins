@@ -548,3 +548,23 @@ test('workspace save and file capture flush the live playback frame before takin
     player.dispose();
   }
 });
+
+test('replacing the scene clears the selection and saved camera', () => {
+  const { store } = make();
+  const pane = () => paneOf(store.getSnapshot());
+  assert.equal(store.runLine('c3d.select --path /obj/sphere').ok, true);
+  assert.equal(
+    store.dispatch({ name: 'c3d.view', args: { viewer: { camera: 'x' } } }).ok,
+    true
+  );
+  assert.equal(
+    store.dispatch({
+      name: 'c3d.source',
+      args: { text: 'add cube\nname changed' },
+    }).ok,
+    true
+  );
+  const view = editorView(store.getSnapshot(), pane());
+  assert.equal(view.selection, '');
+  assert.equal(view.viewer, null);
+});

@@ -168,6 +168,19 @@ function putView(state: WorkspaceState, pane: PaneEntry, changes: EditorView) {
   );
 }
 
+// A replaced scene starts from its own camera with nothing selected.
+function replaceScene(
+  state: WorkspaceState,
+  pane: PaneEntry,
+  graph: core.StorageGraph
+) {
+  const next = putScene(state, pane, graph);
+  const { selection, viewer } = editorView(next, pane);
+  return selection || viewer
+    ? putView(next, pane, { viewer: null, selection: '' })
+    : next;
+}
+
 export const initializeScene = (state: WorkspaceState, pane: PaneEntry) =>
   putScene(state, pane, compileText(SAMPLE));
 
@@ -200,7 +213,7 @@ export const c3dCommands: CommandSpec[] = [
       required: ['text'],
     },
     run: (state, args) =>
-      putScene(state, paneOf(state, args.target), compileText(args.text)),
+      replaceScene(state, paneOf(state, args.target), compileText(args.text)),
   },
   {
     name: 'c3d.import',
@@ -212,7 +225,7 @@ export const c3dCommands: CommandSpec[] = [
       required: ['graph'],
     },
     run: (state, args) =>
-      putScene(state, paneOf(state, args.target), args.graph),
+      replaceScene(state, paneOf(state, args.target), args.graph),
   },
   {
     name: 'c3d.select',
