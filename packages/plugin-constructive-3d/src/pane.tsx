@@ -146,7 +146,7 @@ export function Constructive3DPane({ store, pane }: PaneProps) {
           selection: current.selection || undefined,
         });
         restorePlayback(player, current.viewer as Partial<Playback>);
-      }
+      } else if (!compiled.value.view?.camera) controls.frameScene();
       controls.select(current.selection || undefined);
       resize = new ResizeObserver(fit);
       resize.observe(canvas.current);
